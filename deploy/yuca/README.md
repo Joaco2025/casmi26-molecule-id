@@ -59,8 +59,8 @@ deploy/yuca/pull_results.sh pool   # además el pool completo (~5 GB) para subir
 
 Kaggle no es alcanzable desde yuca. Para publicar el pool completo:
 1. Renombra `data/artifacts/candidates_full.parquet` a `candidates.parquet`.
-2. Corre `scripts/stage_kaggle_assets.sh`.
-3. Corre `.venv/bin/kaggle datasets version -p kaggle/assets --dir-mode zip -m "full pool"`.
+2. Corre `scripts/stage_kaggle_assets.sh` (crea `kaggle/assets/v<fecha>` nuevo; no borra nada).
+3. Corre `.venv/bin/kaggle datasets version -p kaggle/assets/<v...> --dir-mode zip -m "full pool"`.
 
 ## Seguridad
 

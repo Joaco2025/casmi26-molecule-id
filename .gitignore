@@ -21,6 +21,7 @@ kaggle/assets/code/
 kaggle/assets/library/
 kaggle/assets/candidates.parquet
 kaggle/assets/SOURCES.md
+kaggle/assets/v*/
 logs/
 vendor/
 dist/
