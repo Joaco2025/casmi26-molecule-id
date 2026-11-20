@@ -51,7 +51,7 @@ def build(external, train, out, memory_limit='8GB', temp_dir='data/tmp', threads
         return f"read_csv('{external / name}', delim='\t', header=false, quote='', escape='', columns={{{spec}}})"
 
     if not pubchem:
-        con.execute("CREATE TEMP TABLE pubchem (ik14 VARCHAR, smiles VARCHAR, formula VARCHAR, "
+        con.execute("CREATE TEMP TABLE pubchem (cid BIGINT, ik14 VARCHAR, smiles VARCHAR, formula VARCHAR, "
                     "mono_mass DOUBLE, n_sid INTEGER, n_pmid INTEGER)")
     else:
         _pubchem_table(con, external, tsv)
@@ -62,7 +62,7 @@ def build(external, train, out, memory_limit='8GB', temp_dir='data/tmp', threads
 def _pubchem_table(con, external, tsv):
     con.execute(f"""
     CREATE TEMP TABLE pubchem AS
-    SELECT left(k.ik, 14) AS ik14, s.smiles, m.formula, m.mono AS mono_mass,
+    SELECT cid, left(k.ik, 14) AS ik14, s.smiles, m.formula, m.mono AS mono_mass,
            coalesce(n.n_sid, 0) AS n_sid, coalesce(p.n_pmid, 0) AS n_pmid
     FROM {tsv('CID-Mass.gz', [('cid', 'BIGINT'), ('formula', 'VARCHAR'), ('mono', 'DOUBLE'), ('exact', 'DOUBLE')])} m
     JOIN {tsv('CID-SMILES.gz', [('cid', 'BIGINT'), ('smiles', 'VARCHAR')])} s USING (cid)
@@ -75,6 +75,7 @@ def _pubchem_table(con, external, tsv):
       AND regexp_full_match(m.formula, '{FORMULA_RE}')
       AND regexp_matches(m.formula, '^C([^a-z]|$)')
       AND strpos(s.smiles, '.') = 0
+      AND NOT regexp_matches(s.smiles, '\\[[0-9]')  -- isotopically labelled CIDs share ik14 but not the mass
     """)
 
 
@@ -82,10 +83,12 @@ def _write(con, out, row_group_size):
     con.execute(f"""
     COPY (
       WITH u AS (
-        SELECT ik14, smiles, formula, mono_mass, n_sid, n_pmid, false AS in_coconut, false AS in_train, 2 AS prio
+        -- tie-break key: source priority (train < pubchem < coconut), then lowest PubChem CID
+        SELECT ik14, smiles, formula, mono_mass, n_sid, n_pmid, false AS in_coconut, false AS in_train,
+               2 * 10000000000 + cid AS prio
         FROM pubchem
-        UNION ALL SELECT ik14, smiles, formula, mono_mass, 0, 0, true, false, 3 FROM coconut
-        UNION ALL SELECT ik14, smiles, formula, mono_mass, 0, 0, false, true, 1 FROM train
+        UNION ALL SELECT ik14, smiles, formula, mono_mass, 0, 0, true, false, 3 * 10000000000 FROM coconut
+        UNION ALL SELECT ik14, smiles, formula, mono_mass, 0, 0, false, true, 1 * 10000000000 FROM train
       ), g AS (
         SELECT ik14, arg_min(smiles, prio) AS smiles, arg_min(formula, prio) AS formula,
                arg_min(mono_mass, prio) AS mono_mass, max(n_sid)::INTEGER AS n_sid,

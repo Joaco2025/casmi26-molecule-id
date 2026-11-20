@@ -28,13 +28,17 @@ def tiny_external(tmp_path):
                               '7\tC2H6O\t46.04186\t46.04186',                     # below 150 Da: dropped
                               '99\tC8H10N4O2\t194.08037556\t194.08037556',        # same skeleton, other CID
                               '55\tC10H12O3\t180.0786\t180.0786',                 # non-train compound
-                              '66\tC8H10N4O2\t194.08037556\t194.08037556'])       # salt SMILES: dropped
+                              '66\tC8H10N4O2\t194.08037556\t194.08037556',       # salt SMILES: dropped
+                              '3\tC8H10N4O2\t197.09921356\t197.09921356',         # caffeine-d3: dropped
+                              '54\tC10H12O3\t180.0786\t180.0786'])                # same ik14 as 55, lower CID
     _gz(ext / 'CID-SMILES.gz', [f'2519\t{CAFFEINE}', '1\tCC[N+](C)(C)C', '7\tCCO',
-                                f'99\t{CAFFEINE}', '55\tCOc1ccc(CC(C)=O)cc1O', '66\tCN1C=NC2=C1C(=O)N(C)C(=O)N2C.Cl'])
+                                f'99\t{CAFFEINE}', '55\tCOc1ccc(CC(C)=O)cc1O', '66\tCN1C=NC2=C1C(=O)N(C)C(=O)N2C.Cl',
+                                '3\t[2H]C([2H])([2H])n1cnc2c1c(=O)n(C)c(=O)n2C', '54\tCOC1=CC(CC(C)=O)=CC=C1O'])
     _gz(ext / 'cid_ik.tsv.gz', ['2519\tRYYVLZVUVIJVGH-UHFFFAOYSA-N', '1\tAAAAAAAAAAAAAA-UHFFFAOYSA-O',
                                 '7\tLFQSCWFLJHTTHZ-UHFFFAOYSA-N', '99\tRYYVLZVUVIJVGH-XXXXXXXXSA-N',
-                                '55\tBBBBBBBBBBBBBB-UHFFFAOYSA-N', '66\tCCCCCCCCCCCCCC-UHFFFAOYSA-N'])
-    _gz(ext / 'cid_nsid.tsv.gz', ['2519\t500', '99\t40', '55\t7'])
+                                '55\tBBBBBBBBBBBBBB-UHFFFAOYSA-N', '66\tCCCCCCCCCCCCCC-UHFFFAOYSA-N',
+                                '3\tRYYVLZVUVIJVGH-FIBGUPNXSA-N', '54\tBBBBBBBBBBBBBB-UHFFFAOYSA-N'])
+    _gz(ext / 'cid_nsid.tsv.gz', ['3\t9000', '2519\t500', '54\t2', '55\t7', '99\t40'])
     _gz(ext / 'CID-PMID.gz', ['2519\t111\t1', '2519\t222\t1', '2519\t222\t2', '99\t333\t1'])
     _gz(ext / 'coconut_lite.csv.gz', [
         'canonical_smiles,standard_inchi_key,molecular_formula',
@@ -59,6 +63,8 @@ def test_build_pool_filters_dedups_and_flags(tiny_external, tmp_path):
     assert caf.n_sid == 500 and caf.n_pmid == 2 and caf.in_coconut and caf.in_train
     assert caf.mono_mass == pytest.approx(194.080376, abs=1e-6)
     assert df.mono_mass.is_monotonic_increasing
+    assert not df.smiles.str.contains('[2H]', regex=False).any()
+    assert df.set_index('ik14').loc['BBBBBBBBBBBBBB'].smiles == 'COC1=CC(CC(C)=O)=CC=C1O'
     assert len(CandidateIndex(out).query(194.080376, 10)) == 1
 
 
