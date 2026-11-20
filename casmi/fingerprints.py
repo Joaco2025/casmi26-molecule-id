@@ -21,14 +21,11 @@ def morgan_packed(smiles_list):
     """(n, 32) uint64; invalid SMILES -> zero row."""
     gen = _generator()
     bits = np.zeros((len(smiles_list), N_BITS), dtype=np.uint8)
-    RDLogger.DisableLog('rdApp.*')
-    try:
-        for i, smi in enumerate(smiles_list):
-            mol = MolFromSmiles(smi) if isinstance(smi, str) else None
-            if mol is not None:
-                bits[i] = gen.GetFingerprintAsNumPy(mol)
-    finally:
-        RDLogger.EnableLog('rdApp.*')
+    RDLogger.DisableLog('rdApp.*')   # global, like casmi/metric.py; never re-enabled (invalid SMILES are expected)
+    for i, smi in enumerate(smiles_list):
+        mol = MolFromSmiles(smi) if isinstance(smi, str) else None
+        if mol is not None:
+            bits[i] = gen.GetFingerprintAsNumPy(mol)
     return np.packbits(bits, axis=1, bitorder='little').view(np.uint64)
 
 

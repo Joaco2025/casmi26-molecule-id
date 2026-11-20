@@ -25,3 +25,11 @@ def test_matrix_agrees_with_one_to_many():
     m = tanimoto_matrix(fp, fp)
     assert np.allclose(np.diag(m), 1.0) and np.allclose(m[1], tanimoto_one_to_many(fp[1], fp))
     assert m.dtype == np.float32
+
+
+def test_morgan_packed_does_not_reenable_rdkit_logging():
+    import re
+    from rdkit import rdBase
+    import casmi.metric  # noqa: F401  (disables rdApp.* globally at import)
+    morgan_packed(['C1CC(', CAFFEINE])
+    assert re.search(r'rdApp\.error:\s*disabled', rdBase.LogStatus())
