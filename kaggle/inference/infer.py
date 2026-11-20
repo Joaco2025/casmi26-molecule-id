@@ -13,8 +13,9 @@ from pathlib import Path
 
 T0 = time.time()
 
-# Ranker weights used for the submission; chosen in Fase 1.5 with the local harness (reports/fase1_ledger.md).
-DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=10'
+# Ranker weights used for the submission. PROVISIONAL (honest config, no analogs) until the analog controls pass:
+# the phase-1.5 gain at analog=10 is unresolved (reports/fase1_ledger.md, section Fase 1.5).
+DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=0'
 
 
 def find(pattern: str) -> Path:
@@ -34,6 +35,14 @@ def materialize(assets: Path, name: str) -> Path:
         z.extractall(dest)
     inner = dest / name
     return inner if inner.is_dir() else dest
+
+
+def analog_warning(weights, analogs_path):
+    """Warning text when analog weight is nonzero but the analogs/ asset is missing (None otherwise)."""
+    if weights.analog != 0 and analogs_path is None:
+        return (f'WARNING: weights have analog={weights.analog:g} but no analogs/ asset was found '
+                '(Kaggle dataset lacks analogs/ or --analogs not given): ranking WITHOUT analog scores')
+    return None
 
 
 def kaggle_setup():
@@ -88,6 +97,9 @@ def main():
     lib = SpectralLibrary.load(paths['library'], mmap=True)
     idx = CandidateIndex(paths['candidates'])
     weights = RankWeights.parse(args.weights)
+    warn = analog_warning(weights, paths['analogs'])
+    if warn:
+        print(warn, file=sys.stderr, flush=True)
     analogs = AnalogIndex.load(paths['analogs'], mmap=True) if paths['analogs'] and weights.analog != 0 else None
     print(f'weights={weights} analogs={"on" if analogs is not None else "off"}', flush=True)
     test = pd.read_parquet(paths['test'])
