@@ -5,6 +5,7 @@ from rdkit import Chem
 from rdkit.Chem.rdMolDescriptors import CalcMolFormula
 
 from casmi.data import LIBRARY_COLUMNS, iter_spectra
+from casmi.fingerprints import morgan_packed
 from casmi.library import SpectralLibrary
 from casmi.metric import identity
 from casmi.validation import Holdout, build_holdout, evaluate
@@ -12,6 +13,7 @@ from conftest import _row
 
 ALCOHOLS = ['C' * n + 'O' for n in range(10, 40)]
 TINY_NP = {identity(s) for s in ALCOHOLS[5:]}
+ENVEDA_ONLY = ['C' * n + 'O' for n in range(40, 45)]
 
 
 @pytest.fixture
@@ -26,6 +28,11 @@ def val_train(tmp_path):
             prec = mz if adduct == '[M+H]+' else mz - 1.007276 + 22.989221
             rows.append(_row(smi, formula, f'IK{i:012d}', adduct, 'positive', prec,
                              [41.04 + j, 55.05, 69.07, 83.08], [0.5, 1.0, 0.7, 0.3], lib))
+    for k, smi in enumerate(ENVEDA_ONLY):  # appended last: enveda-180-only structures (class 2b candidates)
+        formula = CalcMolFormula(Chem.MolFromSmiles(smi))
+        mz = 14.01565 * (k + 40) + 18.010565 + 1.007276
+        rows.append(_row(smi, formula, f'IK{k + 100:012d}', '[M+H]+', 'positive', mz,
+                         [41.04, 55.05, 69.07, 83.08], [0.5, 1.0, 0.7, 0.3], 'enveda-180'))
     path = tmp_path / 'val_train.parquet'
     pd.DataFrame(rows).to_parquet(path)
     return str(path)
@@ -90,3 +97,74 @@ def test_evaluate_per_class(val_meta, val_train):
     r = evaluate(perfect, h)
     assert r['mrr_c1'] == r['mrr_c2'] == r['mrr_c3'] == r['mrr_mean'] == 1.0 and r['n'] == 15
     assert evaluate({}, h)['mrr_mean'] == 0.0
+
+
+def _same_queries(a, b):
+    drop = ['ms2_mzs', 'ms2_normalized_intensities']
+    return a.queries.drop(columns=drop).equals(b.queries.drop(columns=drop))
+
+
+def test_v1_holdout_unchanged_by_new_defaults(val_meta, val_train):
+    a = build_holdout(val_meta, val_train, TINY_NP, 5, 0)
+    b = build_holdout(val_meta, val_train, TINY_NP, 5, 0, n_c2b=0)
+    assert _same_queries(a, b)
+    assert {k: set(v) for k, v in a.exclude_rows.items()} == {k: set(v) for k, v in b.exclude_rows.items()}
+    assert a.exclude_ik14 == b.exclude_ik14 and a.exclude_ident == b.exclude_ident
+    assert set(a.queries.cls) == {1, 2, 3}
+    assert all(not v for k, v in a.exclude_lib_ik.items() if k.startswith('h1_'))
+
+
+def test_class2b_does_not_change_v1_picks(val_meta, val_train):
+    a = build_holdout(val_meta, val_train, TINY_NP, 5, 0)
+    b = build_holdout(val_meta, val_train, TINY_NP, 5, 0, n_c2b=3)
+    drop = ['ms2_mzs', 'ms2_normalized_intensities']
+    assert a.queries.drop(columns=drop).equals(b.queries[b.queries.cls != 4].reset_index(drop=True).drop(columns=drop))
+
+
+def test_class2b_is_enveda180_only_and_hidden(val_meta, val_train):
+    h = build_holdout(val_meta, val_train, TINY_NP, 5, 0, n_c2b=3)
+    q = h.queries[h.queries.cls == 4]
+    assert q.molecule_id.nunique() == 3 and set(q.molecule_id) == {'h4_0000', 'h4_0001', 'h4_0002'}
+    truths = {identity(s) for s in q.truth_smiles}
+    assert not truths & {identity(s) for s in h.queries[h.queries.cls != 4].truth_smiles}
+    for mid, g in q.groupby('molecule_id'):
+        ik = identity(g.truth_smiles.iat[0])
+        assert set(val_meta.ingest_lib[val_meta.ik == ik]) == {'enveda-180'}
+        assert set(h.exclude_rows[mid]) == set(val_meta.row[val_meta.ik == ik])
+        assert h.exclude_lib_ik[mid] == {ik} and mid not in h.exclude_ik14 and mid not in h.exclude_ident
+
+
+def test_class2b_requires_all_rows_enveda180(val_meta, val_train):
+    # only the 5 enveda-180-only alcohols qualify; asking for more yields at most 5
+    h = build_holdout(val_meta, val_train, TINY_NP, 5, 0, n_c2b=50)
+    assert h.queries[h.queries.cls == 4].molecule_id.nunique() == 5
+
+
+def test_class3_neighbours_are_hidden_from_library(val_meta, val_train):
+    iks = val_meta.drop_duplicates('ik')
+    fps = (iks.ik.to_numpy(), morgan_packed(iks.smiles.tolist()))
+    h = build_holdout(val_meta, val_train, TINY_NP, 5, 0, lib_fps=fps, c3_neighbour_tanimoto=0.7)
+    mid = h.queries[h.queries.cls == 3].molecule_id.iat[0]
+    ik = identity(h.queries[h.queries.molecule_id == mid].truth_smiles.iat[0])
+    assert ik in h.exclude_lib_ik[mid] and len(h.exclude_lib_ik[mid]) > 1
+    assert set(val_meta.row[val_meta.ik.isin(h.exclude_lib_ik[mid])]) <= set(h.exclude_rows[mid])
+    assert h.exclude_ident[mid] == {ik}  # pool exclusions stay truth-only
+    m2 = h.queries[h.queries.cls == 2].molecule_id.iat[0]
+    assert len(h.exclude_lib_ik[m2]) == 1
+
+
+def test_c3_neighbours_without_fps_raises(val_meta, val_train):
+    with pytest.raises(ValueError):
+        build_holdout(val_meta, val_train, TINY_NP, 5, 0, c3_neighbour_tanimoto=0.7)
+
+
+def test_load_v1_exclusions_without_lib_ik(tmp_path, val_meta, val_train):
+    import json
+    h = build_holdout(val_meta, val_train, TINY_NP, 5, 0)
+    h.save(tmp_path / 'h')
+    assert Holdout.load(tmp_path / 'h').exclude_lib_ik == h.exclude_lib_ik
+    f = tmp_path / 'h' / 'exclusions.json'
+    ex = json.loads(f.read_text())
+    ex.pop('lib_ik')
+    f.write_text(json.dumps(ex))
+    assert Holdout.load(tmp_path / 'h').exclude_lib_ik == {}

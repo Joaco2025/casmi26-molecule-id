@@ -2,7 +2,13 @@
 
 Class 1: enveda-np-examples spectra (timsTOF) queried while the structure's other-library spectra stay in the library.
 Class 2: natural products with every reference spectrum hidden; the structure stays in the candidate pool.
-Class 3: as class 2, and the structure is also removed from the pool and from the ranker output.
+Class 3: as class 2, and the structure is also removed from the pool and from the ranker output. Optionally
+  (`c3_neighbour_tanimoto`) every library structure with Morgan Tanimoto >= t to the truth is hidden as well.
+Class 2b (cls == 4, timsTOF): structures whose library rows are ALL enveda-180 (timsTOF-only); every row of the
+  structure is hidden, the structure stays in the pool. Disjoint from classes 1-3, drawn after them.
+
+`exclude_lib_ik[mid]` lists the identities an analog index must ignore for that molecule (classes 2, 2b, 3: the
+truth; class 3 also its neighbours; class 1: none).
 
 Known biases (read before tuning anything on this harness):
 - Every class-2/3 truth is a train structure and a COCONUT entry, so `in_train` is a perfect label leak and
@@ -19,6 +25,7 @@ import pandas as pd
 
 from casmi.chem import ADDUCT_DELTA
 from casmi.data import iter_spectra
+from casmi.fingerprints import morgan_packed, tanimoto_one_to_many
 from casmi.metric import mrr_at_k, std_ik14
 
 TEST_COLUMNS = ['ms2_mzs', 'ms2_normalized_intensities', 'base_peak_intensity', 'adduct', 'ionization_mode',
@@ -34,6 +41,7 @@ class Holdout:
     exclude_rows: dict = field(default_factory=dict)
     exclude_ik14: dict = field(default_factory=dict)
     exclude_ident: dict = field(default_factory=dict)
+    exclude_lib_ik: dict = field(default_factory=dict)
 
     def save(self, path) -> None:
         path = Path(path)
@@ -42,7 +50,8 @@ class Holdout:
         (path / 'exclusions.json').write_text(json.dumps({
             'rows': {k: [int(x) for x in v] for k, v in self.exclude_rows.items()},
             'ik14': {k: sorted(v) for k, v in self.exclude_ik14.items()},
-            'ident': {k: sorted(v) for k, v in self.exclude_ident.items()}}))
+            'ident': {k: sorted(v) for k, v in self.exclude_ident.items()},
+            'lib_ik': {k: sorted(v) for k, v in self.exclude_lib_ik.items()}}))
 
     @classmethod
     def load(cls, path) -> 'Holdout':
@@ -51,7 +60,8 @@ class Holdout:
         return cls(pd.read_parquet(path / 'queries.parquet'),
                    {k: np.asarray(v, np.int64) for k, v in ex['rows'].items()},
                    {k: set(v) for k, v in ex['ik14'].items()},
-                   {k: set(v) for k, v in ex['ident'].items()})
+                   {k: set(v) for k, v in ex['ident'].items()},
+                   {k: set(v) for k, v in ex.get('lib_ik', {}).items()})
 
 
 def _pick(rows: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
@@ -63,7 +73,10 @@ def _pick(rows: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
 
 
 def build_holdout(meta: pd.DataFrame, train_path: str, np_iks: set, n_per_class: int = 200,
-                  seed: int = 0) -> Holdout:
+                  seed: int = 0, n_c2b: int = 0, lib_fps=None, c3_neighbour_tanimoto=None) -> Holdout:
+    """lib_fps = (iks, fps) with fps (n, 32) packed Morgan; required when c3_neighbour_tanimoto is given."""
+    if c3_neighbour_tanimoto is not None and lib_fps is None:
+        raise ValueError('c3_neighbour_tanimoto requires lib_fps')
     rng = np.random.default_rng(seed)
     eligible = meta[meta['adduct'].isin(ADDUCT_DELTA.keys()) & meta['struct_mass'].between(*MASS_RANGE)]
     np_lib = eligible[eligible['ingest_lib'] == 'enveda-np-examples']
@@ -74,21 +87,42 @@ def build_holdout(meta: pd.DataFrame, train_path: str, np_iks: set, n_per_class:
            [(3, ik) for ik in pool[n_per_class:2 * n_per_class]]
 
     by_ik = meta.groupby('ik')['row'].apply(np.asarray)
+    if lib_fps is not None:
+        fp_iks, fps = np.asarray(lib_fps[0]).astype(str), np.asarray(lib_fps[1])
+        fp_index = {ik: i for i, ik in enumerate(fp_iks)}
     picks, h = [], Holdout(queries=pd.DataFrame())
-    counters = {1: 0, 2: 0, 3: 0}
-    for cls, ik in plan:
-        mid = f'h{cls}_{counters[cls]:04d}'
-        counters[cls] += 1
-        src_rows = np_lib[np_lib['ik'] == ik] if cls == 1 else eligible[eligible['ik'] == ik]
-        chosen = _pick(src_rows, rng)
-        picks.append(chosen.assign(molecule_id=mid, cls=cls))
-        if cls == 1:
-            h.exclude_rows[mid] = np_lib.loc[np_lib['ik'] == ik, 'row'].to_numpy(np.int64)
-        else:
+    counters = {1: 0, 2: 0, 3: 0, 4: 0}
+
+    def run(steps):
+        for cls, ik in steps:
+            mid = f'h{cls}_{counters[cls]:04d}'
+            counters[cls] += 1
+            src_rows = np_lib[np_lib['ik'] == ik] if cls == 1 else eligible[eligible['ik'] == ik]
+            chosen = _pick(src_rows, rng)
+            picks.append(chosen.assign(molecule_id=mid, cls=cls))
+            if cls == 1:
+                h.exclude_rows[mid] = np_lib.loc[np_lib['ik'] == ik, 'row'].to_numpy(np.int64)
+                continue
             h.exclude_rows[mid] = by_ik[ik].astype(np.int64)
-        if cls == 3:
-            h.exclude_ik14[mid] = {std_ik14(chosen['smiles'].iat[0])}
-            h.exclude_ident[mid] = {ik}
+            h.exclude_lib_ik[mid] = {ik}
+            if cls == 3:
+                h.exclude_ik14[mid] = {std_ik14(chosen['smiles'].iat[0])}
+                h.exclude_ident[mid] = {ik}
+                if c3_neighbour_tanimoto is not None:
+                    q = fps[fp_index[ik]] if ik in fp_index else morgan_packed([chosen['smiles'].iat[0]])[0]
+                    sim = tanimoto_one_to_many(q, fps)
+                    near = set(fp_iks[sim >= c3_neighbour_tanimoto]) | {ik}
+                    h.exclude_lib_ik[mid] = near
+                    rows = [by_ik[n] for n in sorted(near) if n in by_ik.index]
+                    h.exclude_rows[mid] = np.unique(np.concatenate(rows)).astype(np.int64)
+
+    run(plan)
+    if n_c2b > 0:  # drawn after the v1 plan so the class 1-3 picks are identical to phase 1
+        not_env = set(meta.loc[meta['ingest_lib'] != 'enveda-180', 'ik'])
+        used = {ik for _, ik in plan}
+        cand = sorted(set(eligible['ik']) - not_env - used)
+        cand = [cand[i] for i in rng.permutation(len(cand))]
+        run([(4, ik) for ik in cand[:n_c2b]])
     picks = pd.concat(picks, ignore_index=True)
 
     wanted = set(picks['src'])
