@@ -1,4 +1,6 @@
 """Phase-1 rule ranker: library matches first, then the mass-matched pool ordered by the popularity prior."""
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 
@@ -10,6 +12,29 @@ PROTON = ADDUCT_DELTA['[M+H]+']
 PPM_LADDER = (10.0, 20.0, 50.0)
 SHORTLIST = 60
 MAX_OUT = 25
+
+
+@dataclass(frozen=True)
+class RankWeights:
+    """Linear score weights; `in_train` is deliberately not a weight (it would leak holdout truths)."""
+    pop: float = 1.0
+    coconut: float = 1.0
+    lib: float = 2.0
+    analog: float = 0.0
+
+    @classmethod
+    def parse(cls, spec: str) -> 'RankWeights':
+        """Parse 'pop=1,coconut=0,lib=2,analog=3'; missing keys keep their defaults."""
+        vals = {}
+        for part in spec.split(','):
+            key, sep, val = part.strip().partition('=')
+            if not sep or key not in cls.__dataclass_fields__:
+                raise ValueError(f'invalid rank weight {part!r}; keys: pop, coconut, lib, analog')
+            try:
+                vals[key] = float(val)
+            except ValueError:
+                raise ValueError(f'invalid rank weight value in {part!r}') from None
+        return cls(**vals)
 
 
 def molecule_mass(group: pd.DataFrame):
@@ -43,7 +68,8 @@ def library_hits(group: pd.DataFrame, lib, mass: float, exclude_rows=None) -> pd
 
 
 def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows=None,
-                  exclude_ik14=None, exclude_ident=None) -> list:
+                  exclude_ik14=None, exclude_ident=None,
+                  weights: RankWeights = RankWeights(), analogs=None, exclude_lib_ik=None) -> list:
     mass = molecule_mass(group)
     hits = library_hits(group, lib, mass, exclude_rows)
 
@@ -52,10 +78,10 @@ def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows
     lib_cos = {}
     for smi, cos in zip(hits['smiles'], hits['lib_cos']):
         lib_cos.setdefault(std_ik14(smi), (cos, smi))
-    score = pool['pop'].to_numpy(float) + pool['in_coconut'].to_numpy(float) + \
-        2.0 * np.array([lib_cos.get(k, (0.0, None))[0] for k in pool['ik14']])
+    score = pool['pop'].to_numpy(float) * weights.pop + pool['in_coconut'].to_numpy(float) * weights.coconut + \
+        weights.lib * np.array([lib_cos.get(k, (0.0, None))[0] for k in pool['ik14']])
     rest = pd.DataFrame({'smiles': pool['smiles'], 'score': score})
-    only_lib = [(s, 2.0 * c) for k, (c, s) in lib_cos.items() if k not in set(pool['ik14'])]
+    only_lib = [(s, weights.lib * c) for k, (c, s) in lib_cos.items() if k not in set(pool['ik14'])]
     if only_lib:
         rest = pd.concat([rest, pd.DataFrame(only_lib, columns=['smiles', 'score'])], ignore_index=True)
     rest = rest.sort_values('score', ascending=False, kind='stable')['smiles'].tolist()

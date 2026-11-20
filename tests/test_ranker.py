@@ -4,8 +4,8 @@ import pytest
 
 from casmi.candidates import CandidateIndex, write_candidates
 from casmi.metric import identity
-from casmi.ranker import rank_molecule
-from conftest import CAFF_FRAGS, CAFF_INTS, CAFFEINE, tiny_pool_frame
+from casmi.ranker import RankWeights, rank_molecule
+from conftest import CAFF_FRAGS, CAFF_INTS, CAFFEINE, ISOCAFFEINE, tiny_pool_frame
 
 
 def _group(prec, mzs, ints, adduct='[M+H]+', mode='positive', n=2):
@@ -104,3 +104,40 @@ def test_exclusions_respected(tiny_library, tiny_index, caffeine_group):
     out = rank_molecule(caffeine_group, tiny_library, tiny_index, exclude_rows=rows,
                         exclude_ik14={'RYYVLZVUVIJVGH'}, exclude_ident={caf})
     assert caf not in {identity(s) for s in out} and len(out) >= 1
+
+
+def _coconut_index(tmp_path, name, flags):
+    pool = pd.DataFrame({
+        'smiles': [CAFFEINE, ISOCAFFEINE], 'ik14': ['RYYVLZVUVIJVGH', 'ISOMER_OF_CAFF'],
+        'formula': ['C8H10N4O2'] * 2, 'mono_mass': [194.080376] * 2, 'n_sid': [0, 0], 'n_pmid': [0, 0],
+        'in_coconut': flags, 'in_train': [False, False]})
+    path = tmp_path / f'{name}.parquet'
+    write_candidates(pool, path, row_group_size=2)
+    return CandidateIndex(path)
+
+
+def test_default_weights_reproduce_phase1(tiny_library, tiny_index, caffeine_group):
+    assert rank_molecule(caffeine_group, tiny_library, tiny_index) == \
+        rank_molecule(caffeine_group, tiny_library, tiny_index, weights=RankWeights())
+
+
+def test_coconut_weight_zero_ignores_flag(tiny_library, tmp_path, empty_peaks_group):
+    a = _coconut_index(tmp_path, 'a', [True, False])
+    b = _coconut_index(tmp_path, 'b', [False, True])
+    zero = RankWeights(coconut=0.0)
+    assert rank_molecule(empty_peaks_group, tiny_library, a, weights=zero) == \
+        rank_molecule(empty_peaks_group, tiny_library, b, weights=zero)
+    # sanity: with the default weight the flag does decide the order
+    assert rank_molecule(empty_peaks_group, tiny_library, a) != rank_molecule(empty_peaks_group, tiny_library, b)
+
+
+def test_weights_parse():
+    w = RankWeights.parse('pop=1,coconut=0,lib=2,analog=3')
+    assert w == RankWeights(pop=1.0, coconut=0.0, lib=2.0, analog=3.0)
+    assert RankWeights.parse('coconut=0.5') == RankWeights(coconut=0.5)
+
+
+@pytest.mark.parametrize('spec', ['in_train=1', 'foo=1', 'pop', 'pop=abc', 'pop=1,,lib=2'])
+def test_weights_reject_bad_spec(spec):
+    with pytest.raises(ValueError):
+        RankWeights.parse(spec)
