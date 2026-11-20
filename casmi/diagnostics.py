@@ -45,3 +45,23 @@ def analog_oracle(group, analogs, lib, truth_smiles, exclude_lib_ik) -> dict:
     q = morgan_packed([truth_smiles])[0]
     sim = tanimoto_one_to_many(q, morgan_packed(neigh['smiles'].tolist()))
     return {'max_tanimoto': float(np.max(sim)), 'n_neighbours': int(len(neigh))}
+
+
+def permute_in_blocks(keys, block: int = 10, seed: int = 0) -> dict:
+    """Map each key to another key of the same consecutive block (keys pre-sorted, e.g. by precursor mass)."""
+    keys = list(keys)
+    rng = np.random.default_rng(seed)
+    out = {}
+    for s in range(0, len(keys), block):
+        blk = keys[s:s + block]
+        out.update(zip(blk, [blk[i] for i in rng.permutation(len(blk))]))
+    return out
+
+
+def truth_rank(ranked, truth_smiles):
+    """1-based position of the truth (metric identity) in a ranked SMILES list, None when absent."""
+    key = identity(truth_smiles)
+    for pos, smi in enumerate(ranked, 1):
+        if key is not None and identity(smi) == key:
+            return pos
+    return None

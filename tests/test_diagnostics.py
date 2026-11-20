@@ -22,3 +22,21 @@ def test_scripts_compile(script, tmp_path):
     from pathlib import Path
     src = Path(__file__).resolve().parents[1] / 'scripts' / f'{script}.py'
     py_compile.compile(str(src), cfile=str(tmp_path / f'{script}.pyc'), doraise=True)
+
+
+def test_permute_in_blocks_stays_within_blocks_and_is_deterministic():
+    from casmi.diagnostics import permute_in_blocks
+    keys = [f'm{i}' for i in range(25)]
+    p = permute_in_blocks(keys, block=10, seed=0)
+    assert sorted(p) == sorted(keys) and sorted(p.values()) == sorted(keys)
+    for s in range(0, 25, 10):
+        blk = keys[s:s + 10]
+        assert {p[k] for k in blk} == set(blk)
+    assert p == permute_in_blocks(keys, block=10, seed=0)
+    assert any(p[k] != k for k in keys)
+
+
+def test_truth_rank_is_one_based_and_none_when_absent():
+    from casmi.diagnostics import truth_rank
+    assert truth_rank(['CCO', CAFFEINE], CAFFEINE) == 2
+    assert truth_rank(['CCO'], CAFFEINE) is None
