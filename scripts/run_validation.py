@@ -1,7 +1,7 @@
 """Score the ranker on one or more local holdouts; writes reports/validation_<date>_<tag>.json.
 
 Per weights config: metrics per holdout, mean +- sd across holdouts, and a paired bootstrap against the first
-config (per-molecule reciprocal ranks of all holdouts concatenated; kept in memory only).
+config (per-molecule reciprocal ranks of all holdouts concatenated; also saved to reports/validation_<date>_<tag>_rr.json).
 """
 import argparse
 import datetime as dt
@@ -32,6 +32,16 @@ def aggregate(per_holdout: list) -> dict:
     return out
 
 
+def write_rr(rr_all: dict, path) -> None:
+    """Persist per-molecule reciprocal ranks as {weights spec: {holdout index: {molecule_id: rr}}} (JSON)."""
+    out = {}
+    for spec, d in rr_all.items():
+        for key, v in d.items():
+            h, _, m = key.partition(':')
+            out.setdefault(spec, {}).setdefault(h, {})[m] = v
+    Path(path).write_text(json.dumps(out))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--library', default='data/artifacts/library')
@@ -54,7 +64,7 @@ def main():
     holdouts = [(p, Holdout.load(p)) for p in args.holdouts]
 
     report = {'tag': args.tag, 'tau': args.tau, 'holdouts': args.holdouts, 'results': {}}
-    rr_all = {}   # weights spec -> {"<holdout i>:<molecule_id>": rr}, in memory only
+    rr_all = {}   # weights spec -> {"<holdout i>:<molecule_id>": rr}; saved by write_rr
     cls_of = {f'{i}:{m}': CLASS_KEYS[int(c)] for i, (_, h) in enumerate(holdouts)
               for m, c in h.queries.groupby('molecule_id')['cls'].first().items()}
     for spec, w in configs:
@@ -94,6 +104,9 @@ def main():
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(report, indent=2))
     print('wrote', out)
+    rr_out = out.with_name(out.stem + '_rr.json')
+    write_rr(rr_all, rr_out)
+    print('wrote', rr_out)
 
 
 if __name__ == '__main__':
