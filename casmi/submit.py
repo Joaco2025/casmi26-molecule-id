@@ -13,18 +13,33 @@ MAX_GUESSES = 25
 _STATE = {}
 
 
+def _dedupe(smiles: list) -> list:
+    """Keep the first SMILES of each metric identity; drop unparseable or empty entries."""
+    out, seen = [], set()
+    for s in smiles:
+        key = identity(s) if s else None
+        if key is not None and key not in seen:
+            seen.add(key)
+            out.append(s)
+    return out[:MAX_GUESSES]
+
+
+def _call(name: str, mid: str, group) -> list:
+    try:
+        return _dedupe(list(_STATE[name](group)))
+    except Exception as exc:  # one molecule must never sink the whole submission
+        log.warning('%s failed for %s: %r', name, mid, exc)
+        return []
+
+
 def _safe_rank(mid: str) -> str:
     group = _STATE['groups'].get(mid)
     if group is None:
         group = _STATE['empty']
-    try:
-        out = [s for s in _STATE['rank_fn'](group) if s] if len(group) else []
-    except Exception as exc:  # one molecule must never sink the whole submission
-        log.warning('rank_fn failed for %s: %r', mid, exc)
-        out = []
+    out = _call('rank_fn', mid, group) if len(group) else []
     if not out:
-        out = [s for s in _STATE['fallback'](group) if s] or ['C']
-    return ';'.join(out[:MAX_GUESSES])
+        out = _call('fallback', mid, group) or ['C']
+    return ';'.join(out)
 
 
 def make_submission(test: pd.DataFrame, sample: pd.DataFrame, rank_fn: Callable, workers: int = 4,

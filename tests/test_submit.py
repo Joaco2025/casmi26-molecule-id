@@ -52,6 +52,26 @@ def test_rank_fn_crash_or_empty_still_valid(tiny_test, tiny_sample):
     validate_submission(make_submission(tiny_test, tiny_sample, rank_fn=lambda g: [], workers=1), tiny_sample)
 
 
+def test_fallback_tautomer_duplicates_are_deduped(tiny_test, tiny_sample):
+    sub = make_submission(tiny_test, tiny_sample, rank_fn=lambda g: [], workers=1,
+                          fallback=lambda g: ['CC(C)=O', 'C=C(C)O', 'CCO'])
+    assert sub.set_index('molecule_id').smiles['m_a'] == 'CC(C)=O;CCO'
+    validate_submission(sub, tiny_sample)
+
+
+def test_rank_fn_duplicates_are_deduped(tiny_test, tiny_sample):
+    sub = make_submission(tiny_test, tiny_sample, rank_fn=lambda g: ['CCO', 'OCC', 'C1CC('], workers=1)
+    assert sub.set_index('molecule_id').smiles['m_a'] == 'CCO'
+    validate_submission(sub, tiny_sample)
+
+
+def test_fallback_crash_still_valid(tiny_test, tiny_sample):
+    def boom(g):
+        raise RuntimeError('x')
+    sub = make_submission(tiny_test, tiny_sample, rank_fn=boom, fallback=boom, workers=1)
+    assert (sub.smiles == 'C').all()
+
+
 def test_parallel_workers_match_serial(tiny_test, tiny_sample):
     a = make_submission(tiny_test, tiny_sample, rank_fn=_rank_len, workers=1)
     b = make_submission(tiny_test, tiny_sample, rank_fn=_rank_len, workers=2)
