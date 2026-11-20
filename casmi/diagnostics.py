@@ -48,13 +48,19 @@ def analog_oracle(group, analogs, lib, truth_smiles, exclude_lib_ik) -> dict:
 
 
 def permute_in_blocks(keys, block: int = 10, seed: int = 0) -> dict:
-    """Map each key to another key of the same consecutive block (keys pre-sorted, e.g. by precursor mass)."""
+    """Derangement within consecutive blocks (keys pre-sorted, e.g. by precursor mass): no key maps to itself.
+
+    Each block is cyclically shifted by a random 1..len-1; a remainder block of size 1 joins the previous block."""
     keys = list(keys)
     rng = np.random.default_rng(seed)
+    starts = list(range(0, len(keys), block))
+    if len(starts) > 1 and len(keys) - starts[-1] == 1:
+        starts.pop()
     out = {}
-    for s in range(0, len(keys), block):
-        blk = keys[s:s + block]
-        out.update(zip(blk, [blk[i] for i in rng.permutation(len(blk))]))
+    for i, s in enumerate(starts):
+        blk = keys[s:starts[i + 1] if i + 1 < len(starts) else len(keys)]
+        shift = int(rng.integers(1, len(blk))) if len(blk) > 1 else 0
+        out.update({k: blk[(j + shift) % len(blk)] for j, k in enumerate(blk)})
     return out
 
 

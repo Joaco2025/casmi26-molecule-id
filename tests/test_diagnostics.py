@@ -40,3 +40,20 @@ def test_truth_rank_is_one_based_and_none_when_absent():
     from casmi.diagnostics import truth_rank
     assert truth_rank(['CCO', CAFFEINE], CAFFEINE) == 2
     assert truth_rank(['CCO'], CAFFEINE) is None
+
+
+def test_permute_in_blocks_is_a_derangement():
+    from casmi.diagnostics import permute_in_blocks
+    for n in (2, 3, 10, 21, 25, 31):          # 21 and 31 leave a remainder block of size 1 -> merged
+        for seed in range(8):
+            keys = [f'm{i}' for i in range(n)]
+            p = permute_in_blocks(keys, block=10, seed=seed)
+            assert sorted(p.values()) == sorted(keys)
+            assert all(p[k] != k for k in keys), (n, seed)
+
+
+def test_permute_in_blocks_remainder_of_one_joins_previous_block():
+    from casmi.diagnostics import permute_in_blocks
+    keys = [f'm{i}' for i in range(21)]
+    p = permute_in_blocks(keys, block=10, seed=0)
+    assert {p[k] for k in keys[10:]} == set(keys[10:])
