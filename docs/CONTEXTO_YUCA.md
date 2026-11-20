@@ -45,7 +45,7 @@ Spec: `docs/superpowers/specs/2026-11-19-ruta3-hibrida-design.md`. Un pipeline *
 - **Validación local** con el pool reducido (COCONUT + train, sin PubChem), tau 0.8: Clase 1 **0.9145**, Clase 2 **0.127**, Clase 3 **0**, media 0.347. La Clase 2 está baja porque falta el prior de popularidad de PubChem.
 - **Kaggle:**
   - Dataset privado `jqnx25/casmi26-ruta3-assets` (pool reducido) y kernel `jqnx25/casmi26-ruta3-infer` v2, que corre en CPU en 198 s.
-  - Submission **ref 58597662**, enviada el 2026-11-20 por orden del usuario. Su score público está en `reports/lb_log.md` si llegó antes del zip; si no, consúltalo desde el laptop con `kaggle competitions submissions`.
+  - Submission **ref 58597662**, enviada el 2026-11-20 por orden del usuario. Público: **0.166** (ver `reports/lb_log.md`): el test oculto parece ser casi todo Clase 2/3, así que el margen está ahí.
 - **Revisión final:** se corrigieron, con tests, el fallback con tautómeros, la búsqueda por modo de ionización, los isotopólogos de PubChem y el sesgo del holdout. Los menores diferidos están en el ledger.
 - **Sesgo del arnés:** en las Clases 2 y 3 la verdad siempre es de train y de COCONUT. **Nunca uses `in_train` como feature** (lo protege `test_ranking_ignores_in_train_flag`).
 
