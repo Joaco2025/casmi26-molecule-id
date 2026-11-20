@@ -221,3 +221,10 @@ def test_paired_bootstrap_detects_uniform_gain():
 def test_paired_bootstrap_zero_when_identical():
     a = {f'm{i}': i / 50 for i in range(50)}
     assert paired_bootstrap(a, dict(a))['diff'] == 0.0
+
+
+def test_paired_bootstrap_negative_diff_when_b_worse():
+    a = {f'm{i}': 1.0 for i in range(50)}
+    b = {k: 0.0 for k in a}
+    out = paired_bootstrap(a, b)
+    assert out['diff'] == -1.0 and out['lo'] == out['hi'] == -1.0

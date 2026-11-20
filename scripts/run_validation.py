@@ -1,4 +1,8 @@
-"""Score the phase-1 ranker on the local holdout; writes reports/validation_<date>_<tag>.json."""
+"""Score the ranker on one or more local holdouts; writes reports/validation_<date>_<tag>.json.
+
+Per weights config: metrics per holdout, mean +- sd across holdouts, and a paired bootstrap against the first
+config (per-molecule reciprocal ranks of all holdouts concatenated; kept in memory only).
+"""
 import argparse
 import datetime as dt
 import json
@@ -6,45 +10,80 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from casmi.analogs import AnalogIndex  # noqa: E402
 from casmi.candidates import CandidateIndex  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
-from casmi.ranker import rank_molecule  # noqa: E402
+from casmi.ranker import RankWeights, rank_molecule  # noqa: E402
 from casmi.submit import make_submission  # noqa: E402
-from casmi.validation import Holdout, evaluate  # noqa: E402
+from casmi.validation import Holdout, evaluate, paired_bootstrap  # noqa: E402
+
+
+def aggregate(per_holdout: list) -> dict:
+    """mean and sd (ddof=1, 0 for a single holdout) of every numeric metric across holdouts."""
+    out = {}
+    for key in per_holdout[0]:
+        vals = np.array([r[key] for r in per_holdout], float)
+        out[key] = {'mean': float(vals.mean()), 'sd': float(vals.std(ddof=1)) if len(vals) > 1 else 0.0}
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--library', default='data/artifacts/library')
     ap.add_argument('--candidates', default='data/artifacts/candidates.parquet')
-    ap.add_argument('--holdout', default='data/artifacts/holdout')
-    ap.add_argument('--tau', type=float, nargs='+', default=[0.6, 0.7, 0.8])
+    ap.add_argument('--holdouts', nargs='+', default=['data/artifacts/holdout'])
+    ap.add_argument('--weights', nargs='+', default=['pop=1,coconut=1,lib=2,analog=0'],
+                    help='RankWeights.parse strings; the first is the bootstrap baseline')
+    ap.add_argument('--analogs', default=None, help='AnalogIndex dir (required when any analog weight is nonzero)')
+    ap.add_argument('--tau', type=float, default=0.8)
     ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--tag', default='full', help='label for the pool used, e.g. full or no-pubchem')
     args = ap.parse_args()
 
+    configs = [(s, RankWeights.parse(s)) for s in args.weights]
+    if args.analogs is None and any(w.analog != 0 for _, w in configs):
+        ap.error('a nonzero analog weight requires --analogs')
     lib = SpectralLibrary.load(args.library, mmap=True)
     idx = CandidateIndex(args.candidates)
-    h = Holdout.load(args.holdout)
-    ids = pd.DataFrame({'molecule_id': h.queries['molecule_id'].unique()})
-    report = {'tag': args.tag, 'molecules': len(ids), 'results': {}}
-    for tau in args.tau:
-        def rank(g, tau=tau):
-            m = g['molecule_id'].iat[0]
-            return rank_molecule(g, lib, idx, tau=tau, exclude_rows=h.exclude_rows.get(m),
-                                 exclude_ik14=h.exclude_ik14.get(m), exclude_ident=h.exclude_ident.get(m))
-        t0 = time.time()
-        sub = make_submission(h.queries, ids, rank, workers=args.workers)
-        ranked = {m: s.split(';') for m, s in zip(sub.molecule_id, sub.smiles)}
-        res = evaluate(ranked, h)
-        res['sec_per_molecule'] = (time.time() - t0) / len(ids)
-        report['results'][str(tau)] = res
-        print(f'tau={tau} ' + ' '.join(f'{k}={v:.4f}' if isinstance(v, float) else f'{k}={v}'
-                                       for k, v in res.items()), flush=True)
+    analogs = AnalogIndex.load(args.analogs, mmap=True) if args.analogs else None
+    holdouts = [(p, Holdout.load(p)) for p in args.holdouts]
+
+    report = {'tag': args.tag, 'tau': args.tau, 'holdouts': args.holdouts, 'results': {}}
+    rr_all = {}   # weights spec -> {"<holdout i>:<molecule_id>": rr}, in memory only
+    for spec, w in configs:
+        per_holdout, rr_all[spec] = {}, {}
+        for i, (path, h) in enumerate(holdouts):
+            def rank(g, h=h, w=w):
+                m = g['molecule_id'].iat[0]
+                return rank_molecule(g, lib, idx, tau=args.tau, exclude_rows=h.exclude_rows.get(m),
+                                     exclude_ik14=h.exclude_ik14.get(m), exclude_ident=h.exclude_ident.get(m),
+                                     weights=w, analogs=analogs, exclude_lib_ik=h.exclude_lib_ik.get(m))
+            ids = pd.DataFrame({'molecule_id': h.queries['molecule_id'].unique()})
+            t0 = time.time()
+            sub = make_submission(h.queries, ids, rank, workers=args.workers)
+            res = evaluate({m: s.split(';') for m, s in zip(sub.molecule_id, sub.smiles)}, h)
+            rr_all[spec].update({f'{i}:{m}': v for m, v in res.pop('rr').items()})
+            res['sec_per_molecule'] = (time.time() - t0) / len(ids)
+            per_holdout[path] = res
+            print(f'[{spec}] {path} ' + ' '.join(f'{k}={v:.4f}' if isinstance(v, float) else f'{k}={v}'
+                                                 for k, v in res.items()), flush=True)
+        entry = {'weights': spec, 'per_holdout': per_holdout, 'aggregate': aggregate(list(per_holdout.values()))}
+        report['results'][spec] = entry
+        a = entry['aggregate']
+        print(f'[{spec}] mean+-sd over {len(holdouts)} holdouts: ' + ' '.join(
+            f'{k}={v["mean"]:.4f}+-{v["sd"]:.4f}' for k, v in a.items() if k.startswith('mrr')), flush=True)
+
+    base = configs[0][0]
+    for spec, _ in configs[1:]:
+        boot = paired_bootstrap(rr_all[base], rr_all[spec])
+        report['results'][spec]['bootstrap_vs_first'] = boot
+        print(f'[{spec}] vs [{base}] diff={boot["diff"]:+.4f} CI95=({boot["lo"]:+.4f}, {boot["hi"]:+.4f})', flush=True)
+
     out = Path('reports') / f'validation_{dt.date.today().isoformat()}_{args.tag}.json'
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(report, indent=2))
