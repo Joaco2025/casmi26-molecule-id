@@ -34,6 +34,12 @@ def test_library_mode_filter(tiny_library, tiny_query_caffeine):
     assert tiny_library.query(tiny_query_caffeine, 194.080376, 'negative').empty
 
 
+def test_meta_src_points_back_to_train_rows(tiny_library, tiny_train):
+    train = pd.read_parquet(tiny_train)
+    for r in tiny_library.meta.itertuples():
+        assert train.normalized_smiles.iat[r.src] == r.smiles and train.ingest_lib.iat[r.src] == r.ingest_lib
+
+
 def test_library_save_load_roundtrip(tiny_library, tmp_path):
     tiny_library.save(tmp_path)
     lib2 = SpectralLibrary.load(tmp_path)

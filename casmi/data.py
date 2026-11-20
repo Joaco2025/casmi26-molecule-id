@@ -26,6 +26,11 @@ def _fix_enveda_offset(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def iter_spectra(path: str, columns: list, batch_rows: int = 50_000) -> Iterator[pd.DataFrame]:
+    """Yield batches whose index is the global row number in the parquet file."""
     pf = pq.ParquetFile(path)
+    offset = 0
     for batch in pf.iter_batches(batch_size=batch_rows, columns=columns):
-        yield _fix_enveda_offset(batch.to_pandas())
+        df = batch.to_pandas()
+        df.index = pd.RangeIndex(offset, offset + len(df))
+        offset += len(df)
+        yield _fix_enveda_offset(df)

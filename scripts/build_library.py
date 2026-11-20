@@ -1,5 +1,6 @@
 """Build the reference spectral library from train.parquet."""
 import argparse
+import resource
 import sys
 import time
 from pathlib import Path
@@ -23,8 +24,9 @@ def main():
                                 top_n=args.top_n, workers=args.workers)
     lib.save(args.out)
     m = lib.meta
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
     print(f'rows={len(m):,} structures={m.ik.nunique():,} libs={m.ingest_lib.value_counts().to_dict()} '
-          f'seconds={time.time() - t0:,.0f}', flush=True)
+          f'seconds={time.time() - t0:,.0f} max_rss_gb={rss:.2f}', flush=True)
 
 
 if __name__ == '__main__':

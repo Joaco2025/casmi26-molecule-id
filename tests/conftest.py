@@ -57,3 +57,19 @@ def tiny_library(tiny_train):
 def tiny_query_caffeine():
     from casmi.spectra import clean_peaks
     return [clean_peaks(np.array(CAFF_FRAGS), np.array(CAFF_INTS), 195.087652)]
+
+
+ISOCAFFEINE = 'Cn1cnc2c1n(C)c(=O)n(C)c2=O'
+
+
+def tiny_pool_frame():
+    return pd.DataFrame({
+        'smiles': [CAFFEINE, ISOCAFFEINE, THEOBROMINE, GLUCOSE, 'CCCCCCCCCCCCCCCCCCCCC(=O)O', 'C' * 40],
+        'ik14': ['RYYVLZVUVIJVGH', 'ISOMER_OF_CAFF', 'YAPQBXQYLJRXSA', 'WQZGKKKJIJFFOK', 'FAKEC21ACID000', 'FAKEC40000000'],
+        'formula': ['C8H10N4O2', 'C8H10N4O2', 'C7H8N4O2', 'C6H12O6', 'C21H42O2', 'C40H82'],
+        'mono_mass': [194.080376, 194.080376, 180.064726, 180.063388, 326.318481, 562.641702],
+        'n_sid': [500, 3, 300, 900, 10, 1],
+        'n_pmid': [2000, 0, 400, 5000, 2, 0],
+        'in_coconut': [True, False, True, True, False, False],
+        'in_train': [True, False, True, True, False, False],
+    })

@@ -10,7 +10,7 @@ from casmi.chem import formula_mass
 from casmi.metric import identity
 from casmi.spectra import _greedy_cosine, clean_peaks
 
-META_COLUMNS = ['row', 'ik', 'smiles', 'formula', 'struct_mass', 'adduct', 'mode', 'ingest_lib']
+META_COLUMNS = ['row', 'src', 'ik', 'smiles', 'formula', 'struct_mass', 'adduct', 'mode', 'ingest_lib']
 
 
 def _identities(smiles: list, workers: int) -> dict:
@@ -41,7 +41,8 @@ class SpectralLibrary:
                 m, w = clean_peaks(a, b, p, top_n=top_n)
                 mz[i, :m.size], it[i, :w.size], npk[i] = m, w, m.size
             mzs.append(mz); its.append(it); npks.append(npk)
-            metas.append(pd.DataFrame({'smiles': df['normalized_smiles'].to_numpy(),
+            metas.append(pd.DataFrame({'src': df.index.to_numpy(np.int64),
+                                       'smiles': df['normalized_smiles'].to_numpy(),
                                        'formula': df['molecular_formula'].to_numpy(),
                                        'struct_mass': df['struct_mass'].to_numpy(float),
                                        'adduct': df['adduct'].to_numpy(),
