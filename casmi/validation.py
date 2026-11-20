@@ -3,6 +3,12 @@
 Class 1: enveda-np-examples spectra (timsTOF) queried while the structure's other-library spectra stay in the library.
 Class 2: natural products with every reference spectrum hidden; the structure stays in the candidate pool.
 Class 3: as class 2, and the structure is also removed from the pool and from the ranker output.
+
+Known biases (read before tuning anything on this harness):
+- Every class-2/3 truth is a train structure and a COCONUT entry, so `in_train` is a perfect label leak and
+  `in_coconut` is always true for the answer. Never feed `in_train` to a ranker; treat gains from `in_coconut`
+  weights as optimistic (real class-2 answers are not guaranteed to be in COCONUT).
+- Class-2/3 queries come from Orbitrap/QTOF libraries, class 1 from timsTOF; the hidden test is all timsTOF.
 """
 import json
 from dataclasses import dataclass, field

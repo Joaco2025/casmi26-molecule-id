@@ -88,6 +88,16 @@ def test_mixed_mode_molecule_searches_each_mode(tiny_library, tmp_path):
     assert identity(out[0]) == identity(CAFFEINE)
 
 
+def test_ranking_ignores_in_train_flag(tiny_library, tiny_index, tmp_path, caffeine_group):
+    # Every class-2/3 holdout truth is a train structure, so any use of in_train would leak the answer.
+    flipped = tiny_pool_frame().assign(in_train=lambda d: ~d.in_train)
+    path = tmp_path / 'pool_flipped.parquet'
+    write_candidates(flipped, path, row_group_size=2)
+    for group in (caffeine_group, _group(195.087652, [400.0], [1.0])):
+        assert rank_molecule(group, tiny_library, tiny_index) == \
+            rank_molecule(group, tiny_library, CandidateIndex(path))
+
+
 def test_exclusions_respected(tiny_library, tiny_index, caffeine_group):
     caf = identity(CAFFEINE)
     rows = tiny_library.meta.row[tiny_library.meta.ik == caf].to_numpy()

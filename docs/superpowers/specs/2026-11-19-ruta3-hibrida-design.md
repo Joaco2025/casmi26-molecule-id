@@ -26,3 +26,7 @@ Cada fase tiene su propio plan en `docs/superpowers/plans/`, escrito al cerrar l
 - Restar 0.000548 Da a `precursor_mz` y `ms2_mzs` de `ingest_lib == 'enveda-180'` en modo positivo (offset de un electrón corregido solo en el test oculto; hilos 743395, 748882).
 - Deduplicar e indexar por la clave de la métrica (InChIKey14 tras `RemoveStereochemistry` + `TautomerEnumerator`), no por la columna `inchikey14` de train.
 - No usar `enveda-np-examples` como validación aislada: sus 250 estructuras tienen ~55k espectros en otras librerías (hilo 741597).
+
+## Sesgos conocidos del arnés local (revisión final de la Fase 1)
+- En las Clases 2 y 3 la verdad siempre es una estructura de train y de COCONUT. `in_train` es una fuga perfecta y **nunca** puede ser feature; lo protege el test `test_ranking_ignores_in_train_flag`. Las ganancias por pesos de `in_coconut` son optimistas.
+- Las Clases 2 y 3 se consultan con espectros Orbitrap/QTOF; el test oculto es 100% timsTOF.
