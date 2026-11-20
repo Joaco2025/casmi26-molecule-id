@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from casmi.spectra import clean_peaks, cosine
+from casmi.spectra import binned_vector, clean_peaks, cosine, modified_cosine
 
 
 def test_clean_drops_above_precursor_and_noise():
@@ -39,3 +39,37 @@ def test_cosine_tolerance_and_one_to_one():
 def test_cosine_empty_is_zero():
     e = np.array([], np.float32)
     assert cosine(e, e, e, e) == (0.0, 0)
+
+
+def test_modified_cosine_matches_shifted_analog():
+    a = (np.array([100., 150., 200.]), np.array([1., 1., 1.]) / np.sqrt(3), 300.0)
+    b = (np.array([100., 164., 214.]), np.array([1., 1., 1.]) / np.sqrt(3), 314.0)   # +CH2 en el precursor
+    assert cosine(a[0], a[1], b[0], b[1])[0] < 0.5
+    assert modified_cosine(*a, *b)[0] == pytest.approx(1.0) and modified_cosine(*a, *b)[1] == 3
+
+
+def test_modified_cosine_same_precursor_equals_cosine():
+    m, i = clean_peaks(np.array([80., 120., 160.]), np.array([0.2, 1.0, 0.6]), 200.0)
+    m2, i2 = clean_peaks(np.array([80., 121., 160.]), np.array([0.5, 1.0, 0.3]), 200.0)
+    assert modified_cosine(m, i, 200.0, m2, i2, 200.005) == pytest.approx(cosine(m, i, m2, i2))
+
+
+def test_modified_cosine_empty_is_zero():
+    e = np.array([], np.float32)
+    assert modified_cosine(e, e, 100.0, e, e, 120.0) == (0.0, 0)
+
+
+def test_binned_vector_bins_fragments_and_losses():
+    v = binned_vector(np.array([100.8, 50.1, 1300.0]), np.array([4.0, 1.0, 9.0]), 200.0)
+    assert v.shape == (1800,) and v.dtype == np.float32
+    # 100.8 -> frag bin 101, loss 99.2 -> 1200 + 99; 50.1 -> 50, loss 149.9 -> 1200 + 150; 1300 dropped
+    w = np.sqrt([4.0, 1.0]) / np.linalg.norm(np.sqrt([4.0, 1.0]))
+    expect = np.zeros(1800)
+    expect[[101, 1299, 50, 1350]] = [w[0], w[0], w[1], w[1]]
+    expect /= np.linalg.norm(expect)
+    assert np.allclose(v, expect, atol=1e-6) and np.isclose(np.linalg.norm(v), 1.0)
+
+
+def test_binned_vector_empty_is_zero():
+    v = binned_vector(np.array([5000.0]), np.array([1.0]), 100.0)
+    assert v.shape == (1800,) and not v.any()

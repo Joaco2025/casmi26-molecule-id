@@ -1,6 +1,11 @@
-"""Peak cleaning and greedy one-to-one cosine similarity."""
+"""Peak cleaning, greedy one-to-one (modified) cosine similarity and binned spectrum vectors."""
 import numba
 import numpy as np
+
+N_FRAG_BINS = 1200
+N_LOSS_BINS = 600
+N_BINS = N_FRAG_BINS + N_LOSS_BINS
+BIN_OFFSET = 0.3
 
 
 def clean_peaks(mz, it, precursor_mz: float, top_n: int = 64, min_rel: float = 0.01):
@@ -25,26 +30,38 @@ def clean_peaks(mz, it, precursor_mz: float, top_n: int = 64, min_rel: float = 0
 
 
 @numba.njit(cache=True)
-def _greedy_cosine(mz_a, it_a, mz_b, it_b, tol):
+def _collect_pairs(mz_a, it_a, mz_b, it_b, shift, tol, pa, pb, pw, k):
+    # Pairs (i, j) with |mz_a[i] - (mz_b[j] + shift)| <= tol; both arrays sorted by m/z.
     na, nb = mz_a.size, mz_b.size
-    if na == 0 or nb == 0:
-        return 0.0, 0
-    cap = na * nb
-    pa = np.empty(cap, np.int64)
-    pb = np.empty(cap, np.int64)
-    pw = np.empty(cap, np.float64)
-    k = 0
     lo = 0
     for i in range(na):
-        while lo < nb and mz_b[lo] < mz_a[i] - tol:
+        while lo < nb and mz_b[lo] + shift < mz_a[i] - tol:
             lo += 1
         j = lo
-        while j < nb and mz_b[j] <= mz_a[i] + tol:
+        while j < nb and mz_b[j] + shift <= mz_a[i] + tol:
             pa[k] = i
             pb[k] = j
             pw[k] = it_a[i] * it_b[j]
             k += 1
             j += 1
+    return k
+
+
+@numba.njit(cache=True)
+def _greedy_match(mz_a, it_a, mz_b, it_b, shift, tol):
+    """Greedy one-to-one matching by product weight over direct pairs and, if |shift| > tol,
+    pairs shifted by `shift` (= prec_a - prec_b). Normalised like the plain cosine."""
+    na, nb = mz_a.size, mz_b.size
+    if na == 0 or nb == 0:
+        return 0.0, 0
+    use_shift = abs(shift) > tol
+    cap = na * nb * (2 if use_shift else 1)
+    pa = np.empty(cap, np.int64)
+    pb = np.empty(cap, np.int64)
+    pw = np.empty(cap, np.float64)
+    k = _collect_pairs(mz_a, it_a, mz_b, it_b, 0.0, tol, pa, pb, pw, 0)
+    if use_shift:
+        k = _collect_pairs(mz_a, it_a, mz_b, it_b, shift, tol, pa, pb, pw, k)
     if k == 0:
         return 0.0, 0
     order = np.argsort(-pw[:k])
@@ -63,7 +80,78 @@ def _greedy_cosine(mz_a, it_a, mz_b, it_b, tol):
     return (score / norm if norm > 0 else 0.0), matched
 
 
+@numba.njit(cache=True)
+def _greedy_cosine(mz_a, it_a, mz_b, it_b, tol):
+    return _greedy_match(mz_a, it_a, mz_b, it_b, 0.0, tol)
+
+
+@numba.njit(cache=True)
+def _modified_cosine(mz_a, it_a, prec_a, mz_b, it_b, prec_b, tol):
+    return _greedy_match(mz_a, it_a, mz_b, it_b, prec_a - prec_b, tol)
+
+
 def cosine(mz_a, it_a, mz_b, it_b, tol: float = 0.01):
     s, n = _greedy_cosine(np.asarray(mz_a, np.float64), np.asarray(it_a, np.float64),
                           np.asarray(mz_b, np.float64), np.asarray(it_b, np.float64), tol)
     return float(s), int(n)
+
+
+def _sorted64(mz, it):
+    mz = np.asarray(mz, np.float64).ravel()
+    it = np.asarray(it, np.float64).ravel()
+    order = np.argsort(mz, kind='stable')
+    return mz[order], it[order]
+
+
+def modified_cosine(mz_a, it_a, prec_a, mz_b, it_b, prec_b, tol: float = 0.01):
+    """Cosine that also matches peaks shifted by the precursor difference (analogs).
+
+    Reduces to `cosine` when |prec_a - prec_b| <= tol."""
+    mz_a, it_a = _sorted64(mz_a, it_a)
+    mz_b, it_b = _sorted64(mz_b, it_b)
+    s, n = _modified_cosine(mz_a, it_a, float(prec_a), mz_b, it_b, float(prec_b), tol)
+    return float(s), int(n)
+
+
+def bin_indices(mz, precursor_mz):
+    """Fragment bins floor(mz + 0.3) in [1, 1200) and neutral-loss bins floor(prec - mz + 0.3) in
+    [1, 600) offset by 1200. Works elementwise on broadcastable arrays; out-of-range bins are -1."""
+    mz = np.asarray(mz, np.float64)
+    frag = np.floor(mz + BIN_OFFSET)
+    loss = np.floor(np.asarray(precursor_mz, np.float64) - mz + BIN_OFFSET)
+    frag = np.where((frag >= 1) & (frag < N_FRAG_BINS), frag, -1).astype(np.int64)
+    loss = np.where((loss >= 1) & (loss < N_LOSS_BINS), loss + N_FRAG_BINS, -1).astype(np.int64)
+    return frag, loss
+
+
+def binned_from_weights(mz, w, precursor_mz) -> np.ndarray:
+    """Bin peaks whose weights are already transformed (e.g. clean_peaks output, already sqrt + L2);
+    no further intensity transform. Result is L2-normalised (zero vector stays zero)."""
+    mz = np.asarray(mz, np.float64).ravel()
+    w = np.asarray(w, np.float64).ravel()
+    n = min(mz.size, w.size)
+    mz, w = mz[:n], w[:n]
+    v = np.zeros(N_BINS, np.float64)
+    frag, loss = bin_indices(mz, precursor_mz)
+    for idx in (frag, loss):
+        ok = idx >= 0
+        np.add.at(v, idx[ok], w[ok])
+    norm = np.linalg.norm(v)
+    if norm > 0:
+        v /= norm
+    return v.astype(np.float32)
+
+
+def binned_vector(mz, it, precursor_mz) -> np.ndarray:
+    """1800-dim fragment + neutral-loss vector of a raw spectrum: sqrt intensities, L2 (as clean_peaks),
+    then binning (see bin_indices) and L2 renormalisation. Do not pass clean_peaks output here (it would
+    be square-rooted twice); use binned_from_weights for already-cleaned peaks."""
+    mz = np.asarray(mz, np.float64).ravel()
+    it = np.asarray(it, np.float64).ravel()
+    n = min(mz.size, it.size)
+    mz, it = mz[:n], it[:n]
+    keep = np.isfinite(mz) & np.isfinite(it) & (it > 0)
+    w = np.sqrt(it[keep])
+    if w.size:
+        w /= np.linalg.norm(w)
+    return binned_from_weights(mz[keep], w, precursor_mz)
