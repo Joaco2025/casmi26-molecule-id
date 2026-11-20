@@ -50,50 +50,44 @@ Final: Ruling: reviewer's "unattended credential/remote-code steps" — resolved
 Final: re-validation after fixes (no-pubchem pool, tau 0.8): c1 0.9145 (was 0.9003), c2 0.1274 (was 0.1308), c3 0, mean 0.3473; suite 60/60.
 Yuca: reproduction on yuca, job 2246485 (POOL=reduced, commit 2a97e7e, 32 CPU, 12m33s, amdcpu-hpc-07): library 2,516,802 rows / 273,681 structures (221 s), pool 698,624 rows, holdout 645 molecules / 1,697 spectra — identical counts to the laptop. tau 0.8: c1 0.9184, c2 0.1261, c3 0, mean 0.3482 (laptop 0.9145 / 0.1274 / 0 / 0.3473; differences < 1 molecule). Inference 4 workers: holdout 283 s, visible test 52 s, max_rss 1.32 GB + 1.64 GB child; both submissions valid. Report: reports/validation_2026-11-19_reduced_job2246485.json.
 
-## Fase 1.5 — arnes v2 y propagacion por analogos (job 2246689, POOL=reduced, commit 5cd58bd)
+## Fase 1.5 — arnes v2 y propagacion por analogos (POOL=reduced)
 
-Job casmi-phase15: 1h05m, amdcpu-hpc-03. Holdouts v2 s0-s4, 845 moleculas cada uno, per_class {1: 245, 2: 200, 3: 200, 4: 200}. Reportes: reports/validation_2026-11-20_reduced_job2246689.json, reports/diagnose_2026-11-20_reduced_job2246689.json. Valores media +- sd entre 5 semillas.
+**Estado: decision de analogos PENDIENTE de controles.** `DEFAULT_WEIGHTS` en `kaggle/inference/infer.py` vuelve a la honesta `pop=1,coconut=0,lib=2,analog=0` (provisional) hasta que el coordinador resuelva los controles de abajo.
 
-| config | c1 | c2 | c2b | c3 | mrr_lb_est | R@25 c1 | R@25 c2 | R@25 c2b | R@25 c3 |
-|---|---|---|---|---|---|---|---|---|---|
-| Fase 1 pop1,coc1,lib2,an0 | 0.9208+-0.0062 | 0.1497+-0.0147 | 0.0110+-0.0024 | 0 | 0.1523+-0.0019 | 0.9959 | 0.581+-0.040 | 0.111+-0.020 | 0 |
-| HONESTA pop1,coc0,lib2,an0 | 0.9152+-0.0056 | 0.1034+-0.0159 | 0.0176+-0.0024 | 0 | 0.1544+-0.0016 | 0.9959 | 0.456+-0.028 | 0.171+-0.022 | 0 |
-| an1 | 0.9214+-0.0062 | 0.2825+-0.0261 | 0.0795+-0.0101 | 0 | 0.1832+-0.0041 | 1.0000 | 0.729+-0.026 | 0.443+-0.006 | 0 |
-| an3 | 0.9231+-0.0059 | 0.3349+-0.0308 | 0.1816+-0.0172 | 0 | 0.2294+-0.0079 | 1.0000 | 0.761+-0.024 | 0.644+-0.040 | 0 |
-| an10 | 0.9177+-0.0059 | 0.3958+-0.0295 | 0.4653+-0.0045 | 0 | 0.3562+-0.0016 | 0.9918 | 0.780+-0.025 | 0.877+-0.016 | 0 |
+Job 2246689 (commit 5cd58bd, 32 CPU, 1h05m, amdcpu-hpc-03): pool 698,624 filas (COCONUT + train; sin PubChem). Cinco holdouts v2 (semillas 0-4, `--n-c2b 200 --c3-neighbour-tanimoto 0.7`), cada uno con per_class {1: 245, 2: 200, 3: 200, 4: 200} (845 moleculas, ~2,260 espectros). Indices de analogos: validacion 359,226 vectores / 273,681 identidades (sin `enveda-np-examples`); Kaggle 359,231. Reportes: `reports/validation_2026-11-20_reduced_job2246689.json`, `reports/diagnose_2026-11-20_reduced_job2246689.json`. Valores: media +- sd entre las 5 semillas (tau 0.8).
 
-c3 = 0 en todas: el pool reducido no contiene la verdad de c3 (E2 truth_in_pool c3 = 0.03); c3 solo es medible con el pool completo (PubChem).
+| config | c1 | c2 | c2b | c3 | mrr_lb_est | R@25 c1 / c2 / c2b / c3 |
+|---|---|---|---|---|---|---|
+| HONESTA `coconut=0,analog=0` | 0.9152 +- 0.0056 | 0.1034 +- 0.0159 | 0.0176 +- 0.0024 | 0 | 0.1544 +- 0.0016 | 0.996 / 0.456 / 0.171 / 0 |
+| Fase 1 `coconut=1,analog=0` | 0.9208 +- 0.0062 | 0.1497 +- 0.0147 | 0.0110 +- 0.0024 | 0 | 0.1523 +- 0.0019 | 0.996 / 0.581 / 0.111 / 0 |
+| `analog=1` | 0.9214 +- 0.0062 | 0.2825 +- 0.0261 | 0.0795 +- 0.0101 | 0 | 0.1832 +- 0.0041 | 1.000 / 0.729 / 0.443 / 0 |
+| `analog=3` | 0.9231 +- 0.0059 | 0.3349 +- 0.0308 | 0.1816 +- 0.0172 | 0 | 0.2294 +- 0.0079 | 1.000 / 0.761 / 0.644 / 0 |
+| `analog=10` | 0.9177 +- 0.0059 | 0.3958 +- 0.0295 | 0.4653 +- 0.0045 | 0 | 0.3562 +- 0.0016 | 0.992 / 0.780 / 0.877 / 0 |
 
-Bootstrap pareado contra la primera entrada (honesta), sobre mrr_mean (845 moleculas): coconut=1 +0.0110 (0.0087, 0.0134); an1 +0.0537.. lo 0.0534; an3 lo 0.0889; an10 diff +0.1759 CI95 (0.1659, 0.1855). Nota: el IC es del mrr_mean global, no especifico de c2b.
+c3 = 0 en todas: el pool reducido casi no contiene la verdad de c3 (E2 truth_in_pool c3 = 0.03); c3 solo es medible con el pool completo.
 
-E1-E4 (holdout s0): truth_in_pool c1 1.00, c2 0.935, c3 0.03, c2b 1.00. n_pool mediana c1 59, c2 50, c3 39, c2b 109.5. Azar mrr c1 0.19, c2 0.23, c3 0.010, c2b 0.195. E3 max_tanimoto de c2b: >=0.85: 3, 0.70-0.85: 33, 0.50-0.70: 105, <0.50: 59 -> 36/200 = 18% con max_tanimoto >= 0.7. E4 frac_in_coconut_in_pool (c2b) = 0.0.
+Bootstrap pareado contra la honesta (job 2246689): fue sobre TODAS las moleculas de los 5 holdouts juntas (4,225 moleculas, las 4 clases mezcladas; c3 y c1 aportan diferencias ~0), no especifico de c2b: coconut=1 +0.0110 (0.0087, 0.0134); analog=1 +0.0588 (0.0534, 0.0642); analog=3 +0.0959 (0.0889, 0.1029); analog=10 +0.1759 (0.1659, 0.1855). No se puede leer como IC de c2b. Una cota para c2b (1,000 consultas, diferencia pareada en [-1, 1]): semiancho IC95 <= 1.96/sqrt(1000) = 0.062. `scripts/run_validation.py` ahora tambien reporta el bootstrap por clase (`bootstrap_vs_first_by_class`, c1/c2/c3/c2b); los numeros por clase saldran en la proxima corrida de validacion (no se repitio).
 
-Decision (criterio de salida): mejor analog = 10. c2b 0.4653 >= 0.0176 + 0.08 (diff +0.448), bootstrap lo = +0.166 > 0, c1 0.9177 vs 0.9152 (sin caida; R@25 c1 0.9959 -> 0.9918). Cumple -> DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=10'. coconut=1 NO gana en c2b (0.0110 < 0.0176) -> coconut=0. Estimacion local mrr_lb_est 0.154 -> 0.356 (los datos locales no son el LB; c3 no medido).
-Cautelas: (1) analog=10 es el borde de la grilla; la curva sigue subiendo (0.08, 0.18, 0.47), conviene explorar 30/100. (2) Con solo 18% de consultas c2b con vecino >= 0.7 (< 30%) el techo por vecindad es bajo segun la regla del brief, pero c2b ya sube a 0.47; el resultado es sospechosamente alto frente a E3 y debe confirmarse contra fuga (indice de validacion sin enveda-np-examples, verificar que la verdad c2b no este en el indice por otra fuente) antes de confiar en el LB. (3) Encoder de la Fase 2 sigue pendiente por la regla de E3.
-Timing infer.py --local con analogos (test visible, 400 moleculas, 4 workers, analog=3): 224 s, max_rss 1.41 GB (hijos 4.37 GB) << 30 min.
-Pool completo: no disponible en disco (solo candidates_reduced.parquet); Step 5 no ejecutado. Step 6 (LB) no ejecutado: requiere confirmacion del usuario.
+E1-E4 (holdout s0): truth_in_pool c1 1.00, c2 0.935, c3 0.03, c2b 1.00 (la comparacion de formula por cadena exacta no muestra problema). n_pool mediana c1 59, c2 50, c3 39, c2b 109.5. Azar mrr c1 0.19, c2 0.23, c3 0.010, c2b 0.195. E3 max_tanimoto de c2b: >=0.85: 3, 0.70-0.85: 33, 0.50-0.70: 105, <0.50: 59 -> 36/200 = 18% con max_tanimoto >= 0.7 (< 30%, techo por vecindad bajo segun el brief). E4 frac_in_coconut_in_pool (c2b) = 0.0.
 
+Criterio de salida aplicado mecanicamente: analog=10 cumpliria (c2b 0.4653 >= 0.0176 + 0.08, diff +0.448; bootstrap global lo +0.166; c1 0.9177 vs 0.9152 sin caida; coconut=1 no gana en c2b -> coconut=0). PERO el resultado esta sin resolver: el sd entre semillas de c2b (0.0045) es ~5 veces menor que el esperado (~0.02-0.03) y c2b es sospechosamente alto frente a E3; ademas en el pool reducido (COCONUT U train) las verdades 2b nunca estan en COCONUT (E4 = 0), por lo que el analog_score podria premiar "se parece a la biblioteca de entrenamiento". Cautelas adicionales: analog=10 es el borde de la rejilla (0.08, 0.18, 0.47; no se exploro 30/100); sin PubChem c2b/c2 estan inflados frente al pool completo; el pool completo no existe en disco (solo candidates_reduced.parquet) -> Step 5 no ejecutado. Step 6 (LB) no ejecutado: requiere confirmacion del usuario.
 
-## Fase 1.5 — arnés v2 y propagación de análogos
+Timing infer.py --local con analogos (test visible, 400 moleculas, 4 workers, analog=3, pool reducido): 224 s, max_rss 1.41 GB (hijos 4.37 GB) << 30 min.
 
-Job 2246689 (POOL=reduced, commit 5cd58bd, 32 CPU, 1h05m, amdcpu-hpc-03). Pool 698,624 filas (COCONUT + train; sin PubChem). Cinco holdouts v2 (semillas 0-4, `--n-c2b 200 --c3-neighbour-tanimoto 0.7`), cada uno con per_class {1: 245, 2: 200, 3: 200, 4: 200} (845 moléculas, ~2,260 espectros). Índice de análogos de validación: 359,226 vectores, 273,681 identidades (sin `enveda-np-examples`); Kaggle: 359,231. Reportes: `reports/validation_2026-11-20_reduced_job2246689.json`, `reports/diagnose_2026-11-20_reduced_job2246689.json`.
+### Controles de analogos (job 2246770, holdout v2 s0, `scripts/analog_controls.py`, commit 0ffe163)
 
-Resultados (media ± sd entre 5 semillas; tau 0.8). Bootstrap pareado contra la honesta, sobre todas las moléculas de los 5 holdouts (diff, IC95):
+200 moleculas 2b, indice `analogs_val`, n_neigh medio 12.0. Reproduccion: con vecinos reales c2b = 0.0169 (honesta) / 0.1685 (analog=3) / 0.4626 (analog=10), igual que la corrida de validacion de s0.
 
-| config | c1 | c2 | c2b | c3 | mrr_lb_est | recall25 c2b | bootstrap vs honesta |
-|---|---|---|---|---|---|---|---|
-| honesta `coconut=0,analog=0` | 0.9152 ± 0.0056 | 0.1034 ± 0.0159 | 0.0176 ± 0.0024 | 0.0000 | 0.1544 ± 0.0016 | 0.171 | — |
-| Fase 1 `coconut=1,analog=0` | 0.9208 ± 0.0062 | 0.1497 ± 0.0147 | 0.0110 ± 0.0024 | 0.0000 | 0.1523 ± 0.0019 | 0.111 | +0.0110 (+0.0087, +0.0134) |
-| `analog=1` | 0.9214 ± 0.0062 | 0.2825 ± 0.0261 | 0.0795 ± 0.0101 | 0.0000 | 0.1832 ± 0.0041 | 0.443 | +0.0588 (+0.0534, +0.0642) |
-| `analog=3` | 0.9231 ± 0.0059 | 0.3349 ± 0.0308 | 0.1816 ± 0.0172 | 0.0000 | 0.2294 ± 0.0079 | 0.644 | +0.0959 (+0.0889, +0.1029) |
-| `analog=10` | 0.9177 ± 0.0059 | 0.3958 ± 0.0295 | 0.4653 ± 0.0045 | 0.0000 | 0.3562 ± 0.0016 | 0.877 | +0.1759 (+0.1659, +0.1855) |
+Control negativo (vecinos permutados entre consultas 2b de masa parecida, bloques de 10 ordenados por masa; semillas 0, 1, 2):
 
-recall25 por clase (c1 / c2 / c3): honesta 0.996 / 0.456 / 0; Fase 1 0.996 / 0.581 / 0; analog=1 1.000 / 0.729 / 0; analog=3 1.000 / 0.761 / 0; analog=10 0.992 / 0.780 / 0.
+| config | c2b real | c2b permutado (s0 / s1 / s2) | media permutada |
+|---|---|---|---|
+| honesta | 0.0169 | — | — |
+| analog=3 | 0.1685 | 0.0517 / 0.0501 / 0.0579 | 0.0533 |
+| analog=10 | 0.4626 | 0.0969 / 0.0736 / 0.0816 | 0.0840 |
 
-Diagnóstico del pool (E1-E4, holdout s0): `truth_in_pool` c1 1.000, c2 0.935, c3 0.030, c2b 1.000; `random_mrr` c1 0.191, c2 0.230, c3 0.010, c2b 0.195; mediana de `n_pool` c1 59, c2 50, c3 39, c2b 109.5. E3 `max_tanimoto` vs biblioteca: c2b {>=0.85: 3, 0.70-0.85: 33, 0.50-0.70: 105, <0.50: 59} → 36/200 = 18% de las consultas 2b con max_tanimoto >= 0.7; c2 {29, 53, 39, 79}; c3 {0, 2, 72, 126}; c1 {212, 6, 10, 17}. E4: `frac_in_coconut_in_pool` (clase 4) = 0.0.
+Con los vecinos de OTRA molecula de masa parecida, analog=10 cae de 0.463 a ~0.084 (honesta 0.017): ~85% de la ganancia (0.446 -> 0.067) desaparece, asi que el grueso proviene de la analogia espectral con ESA molecula y no de "se parece a la biblioteca" en general. Queda un residuo pequeno (~+0.07 sobre la honesta) atribuible a quimiotipo/prior de biblioteca por masa. Ranks de la verdad (analog=10, real): rank 1: 59, 2: 34, 3: 20, 4-5: 21, 6-10: 27, 11-25: 20, >25: 19 (honesta: 0 / 0 / 0 / 3 / 9 / 27 / 161). Histograma de rr c2b (analog=10): 0: 19, (0,0.05): 6, [0.05,0.1): 14, [0.1,0.2): 27, [0.2,0.5): 41, [0.5,1): 34, 1: 59. rr por molecula guardados en `runs/2246770/rr_*.json`.
 
-Decisión (criterio de salida mecánico): mejor análogo = `analog=10`. c2b 0.4653 - 0.0176 = +0.4477 >= 0.08; bootstrap pareado lo = +0.1659 > 0 (pooled sobre las 4 clases; no hay bootstrap solo de c2b, pero con 1,000 consultas 2b y rr en [0,1] el semiancho del IC95 es <= 0.031, muy por debajo de +0.4477, así que lo(c2b) > 0); c1 0.9177 vs 0.9152 (no baja; margen permitido 0.005). → `DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=10'`. `coconut=1` pierde en c2b (0.0110 < 0.0176, aunque gana en c2 porque ahí la verdad está garantizada en COCONUT) → coconut queda en 0. Fracción E3 2b >= 0.7 = 18% (< 30%): según el plan el techo del enfoque de análogos sería bajo, pero el arnés mide c2b 0.465; ver advertencias.
+Chequeos de fuga (analog=10 y analog=3): 0 de 200 con vecino de identidad = verdad (tampoco por ik14). 1 de 200 (h4_0086) tiene Tanimoto(verdad, vecino) = 1.0 con un vecino de identidad e ik14 distintos (isomero con la misma huella Morgan r2 2048, no la misma estructura); el assert `tanimoto_eq_1 == 0` del script lo detecto y el job termino FAILED tras escribir todos los resultados (el assert de identidad paso). Diagnostico (solo informativo, nunca feature): la verdad esta en train en 100% y en COCONUT 0%; el rank-1 esta en train 100% y en COCONUT 1.5%; es decir en este pool reducido casi todo candidato 2b es in_train, asi que in_train no discrimina entre verdad y falsos. rank-1 es la verdad en 29.5% (analog=10); cuando el rank-1 es falso, 33% de las veces es una estructura vecina (self-boost de la biblioteca), 23.5% global. Mediana max_tanimoto(verdad, vecinos) 0.568; analog_score mediana verdad 0.292 vs rank-1 0.269 (analog=10); el rank-1 supera a la verdad en score en 27%.
 
-Advertencias: (1) El óptimo está en el borde de la rejilla (1, 3, 10): subir más podría mejorar; no explorado. (2) Pool reducido: el pool contiene las estructuras train (incluye las verdades 2b: `truth_in_pool` 1.0, mediana de 109 candidatos) y no tiene PubChem, así que c2b/c2 están inflados frente al pool completo (c3 0.03 en pool). Con PubChem la ganancia será menor; repetir con POOL=full antes de fiarse del número absoluto. (3) `truth_in_pool` c1 = 1.0: la comparación de fórmula por cadena exacta no muestra problema (c2 0.935 tampoco). (4) Timing infer.py con análogos (`analog=3`, 4 workers, test visible, pool reducido): 224 s, max_rss 1.41 GB + 4.37 GB hijos (<30 min). (5) La Clase 1 no sufre: mrr_c1 0.9177 con analog=10 (recall25 0.992 vs 0.996 honesta).
-
-Step 5: no existe `data/artifacts/candidates.parquet` (solo el pool reducido) → "full pool not available"; no se repitió con POOL=full. Step 6 (submission / `kaggle datasets version`) NO ejecutado: requiere confirmación explícita del usuario.
+Interpretacion (una linea): la ganancia de analog es en su mayor parte analogia espectral real (el control negativo la elimina), no un proxy de in_train; sigue sin explicarse el sd bajo entre semillas, y el numero absoluto depende del pool reducido (candidatos ~109 por molecula, todos de train); decision de DEFAULT_WEIGHTS a cargo del coordinador.
