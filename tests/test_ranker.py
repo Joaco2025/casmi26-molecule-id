@@ -77,6 +77,17 @@ def test_unknown_adduct_uses_proton_fallback(tiny_library, tiny_index):
     assert identity(out[0]) == identity(CAFFEINE)
 
 
+def test_mixed_mode_molecule_searches_each_mode(tiny_library, tmp_path):
+    pool = tiny_pool_frame()
+    pool.loc[pool.ik14 == 'ISOMER_OF_CAFF', ['n_sid', 'n_pmid']] = [10**7, 10**7]
+    path = tmp_path / 'pool_iso_popular.parquet'
+    write_candidates(pool, path, row_group_size=2)
+    pos = _group(195.087652, CAFF_FRAGS, CAFF_INTS, n=1)
+    neg = _group(193.073100, [60.0, 70.0, 80.0], [1.0, 0.5, 0.2], adduct='[M-H]-', mode='negative', n=2)
+    out = rank_molecule(pd.concat([pos, neg], ignore_index=True), tiny_library, CandidateIndex(path))
+    assert identity(out[0]) == identity(CAFFEINE)
+
+
 def test_exclusions_respected(tiny_library, tiny_index, caffeine_group):
     caf = identity(CAFFEINE)
     rows = tiny_library.meta.row[tiny_library.meta.ik == caf].to_numpy()

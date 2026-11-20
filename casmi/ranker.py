@@ -30,13 +30,22 @@ def _pool(idx, mass, exclude_ik14) -> pd.DataFrame:
     return df[~df['ik14'].isin(exclude_ik14 or set())]
 
 
+def library_hits(group: pd.DataFrame, lib, mass: float, exclude_rows=None) -> pd.DataFrame:
+    """Query each ionization mode with its own spectra; keep the best cosine per structure."""
+    parts = []
+    for mode, g in group.groupby('ionization_mode', sort=True):
+        spectra = [clean_peaks(a, b, p) for a, b, p in
+                   zip(g['ms2_mzs'], g['ms2_normalized_intensities'], g['precursor_mz'])]
+        parts.append(lib.query([s for s in spectra if s[0].size], mass, mode, exclude_rows=exclude_rows))
+    hits = pd.concat([p for p in parts if len(p)], ignore_index=True) if any(len(p) for p in parts) else parts[0]
+    hits = hits.sort_values('lib_cos', ascending=False, kind='stable').drop_duplicates('ik')
+    return hits.reset_index(drop=True)
+
+
 def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows=None,
                   exclude_ik14=None, exclude_ident=None) -> list:
     mass = molecule_mass(group)
-    mode = group['ionization_mode'].mode().iat[0]
-    spectra = [clean_peaks(a, b, p) for a, b, p in
-               zip(group['ms2_mzs'], group['ms2_normalized_intensities'], group['precursor_mz'])]
-    hits = lib.query([s for s in spectra if s[0].size], mass, mode, exclude_rows=exclude_rows)
+    hits = library_hits(group, lib, mass, exclude_rows)
 
     first = hits[hits['lib_cos'] >= tau]['smiles'].tolist()
     pool = _pool(idx, mass, exclude_ik14)
