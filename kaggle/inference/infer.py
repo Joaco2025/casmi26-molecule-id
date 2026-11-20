@@ -13,9 +13,10 @@ from pathlib import Path
 
 T0 = time.time()
 
-# Ranker weights used for the submission. PROVISIONAL (honest config, no analogs) until the analog controls pass:
-# the phase-1.5 gain at analog=10 is unresolved (reports/fase1_ledger.md, section Fase 1.5).
-DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=0'
+# Ranker weights used for the submission (phase 1.5, job 2246790, 5 holdouts, reduced pool). analog=10 meets the exit
+# criterion: c2b +0.4477 [+0.4259, +0.4703] vs honest (>= +0.08, lo > 0) and c1 +0.0025 (drop <= 0.005);
+# analog=30 is excluded (c1 -0.0058). PROVISIONAL until measured on the full PubChem pool (reports/fase1_ledger.md).
+DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=10'
 
 
 def find(pattern: str) -> Path:
