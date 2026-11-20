@@ -1,0 +1,50 @@
+# SDD ledger — plan: docs/superpowers/plans/2026-11-19-fase1-fundaciones.md
+Setup: Ruling: no worktree; repo initialised in place, docs committed on main (4eea502), work on branch fase1 — repo did not exist before; user asked to execute here — cost if wrong: none, branch is isolated.
+Setup: Ruling: heavy data jobs (PubChem download/build, full library/holdout/validation) are scripted and also bundled in deploy/yuca/ for the user to run over SSH; I never connect to yuca — user instruction 2026-11-19 — cost if wrong: Expected lines needing full data may be verified on yuca, not here.
+Pre-flight:
+- T4 consumes T1 identity, T2 formula_mass/neutral_mass, T3 clean_peaks/cosine: consistent.
+- T5 pool ik14 = standard InChIKey block (std_ik14, T1) vs T6 exclusions: consistent after plan revision (exclude_ik14 std, exclude_ident identity).
+- T6 consumes SpectralLibrary.meta columns row, ik, ingest_lib: produced by T4. consistent.
+- T7 consumes Holdout exclude_* and CandidateIndex.query(exclude_ik14): consistent.
+- T8 fallback uses idx.nearest (T5): consistent.
+Task 1: complete (commits 4eea502..3c7dcef, tests: .venv/bin/pytest -q → 5 passed in 0.14s)
+Task 2: complete (commits 3c7dcef..2b2db62, tests: .venv/bin/pytest -q → 16 passed in 0.16s)
+Task 3: complete (commits 2b2db62..b679e70, tests: .venv/bin/pytest -q → 22 passed in 2.21s)
+Task 4: Ruling: SpectralLibrary.build takes extra `workers` arg and data.py exports LIBRARY_COLUMNS — needed for multiprocessing identity and a single column list — cost if wrong: none.
+Task 4: Ruling: meta gains `src` (global train row) and iter_spectra indexes batches by global row — Task 6 must map library rows back to raw train spectra; plan interface lacked it — cost if wrong: none, additive column.
+Task 4: Ruling: /usr/bin/time missing; peak RSS reported via resource.getrusage inside build_library.py — real run: 2,516,802 rows, 273,681 structures, 936 s, max_rss 6.90 GB (<10 GB expected).
+Task 4: complete (commits b679e70..ebaf226, tests: .venv/bin/pytest -q tests/test_metric.py tests/test_chem.py tests/test_spectra.py tests/test_library.py → 29 passed in 2.04s)
+Task 5: Ruling: full PubChem pool build (step 6) does not fit the laptop's 20 GB free disk (sources ~7 GB + duckdb temp ~10 GB + output ~5 GB); it runs on yuca via deploy/yuca/run_phase1.sh. Locally a reduced COCONUT+train pool (`--no-pubchem`, tested) is built: 698,624 rows, in_coconut 449,960, in_train 273,262, 10 s — cost if wrong: local Class-2 numbers understate the full pool until the yuca run.
+Task 5: Ruling: Na and K excluded from pool element whitelist (only in adducts, never in neutral test structures); COCONUT/train mass from casmi.chem.formula_mass; ik14 duplicates merged with max(n_sid), max(n_pmid), prio train>pubchem>coconut for the representative SMILES — cost if wrong: small prior differences.
+Task 5: Ruling: added test_build_candidates.py exercising the duckdb SQL on tiny gz inputs (plan only tested the reader) — the SQL is the riskiest part.
+Task 5: Ruling: download_external.sh supports ONLY_COCONUT=1; COCONUT URL pinned to coconut_csv_lite-11-2026.zip.
+Task 5: complete (commits ebaf226..041b5b2, tests: .venv/bin/pytest -q tests/test_candidates.py tests/test_build_candidates.py → 7 passed in 0.53s)
+Task 6: Ruling: class 1 hides ALL enveda-np-examples rows of the structure (not only the 3 queried) — otherwise near-identical same-instrument spectra stay in the library and inflate class 1 — cost if wrong: class 1 slightly pessimistic.
+Task 6: Ruling: class 1 uses all eligible np-examples structures (245, not capped by n_per_class); real run 645 molecules / 1,697 spectra vs ~650 / ~1,800 expected (5 np-examples structures lack a test adduct in 157-1159 Da). Class 2/3 queries are Orbitrap/QTOF (instrument shift vs timsTOF test) — known limitation.
+Task 6: Ruling: Holdout gained save()/load() (json exclusions) and spectrum_id; np_iks built from COCONUT std ik14 via build_holdout.py.
+Task 6: complete (commits 041b5b2..e4941ba, tests: .venv/bin/pytest -q tests/test_validation.py → 7 passed in 2.07s)
+Task 7: Ruling: ranker joins library hits to the pool by std_ik14 of the (few) hit SMILES, and computes `identity` only on the final ≤60 shortlist — identity on thousands of PubChem isomers per molecule would be too slow — cost if wrong: a hit whose std key differs from its pool row's (tautomer) gets no pool boost but still enters via `first`/only_lib.
+Task 7: Ruling: default tau 0.80 (best of 0.6/0.7/0.8 on no-pubchem holdout; spread 0.0007 = noise). Results no-pubchem pool: c1 0.900, c2 0.131, c3 0.000, mean 0.344, 0.13 s/molecule @12 workers. Full-pool validation runs on yuca (run_phase1.sh).
+Task 7: complete (commits e4941ba..f01380a, tests: .venv/bin/pytest -q tests/test_ranker.py → 7 passed in 2.08s)
+Task 8: Ruling: make_submission parallelises with a fork-context Pool over module state (lets rank_fn be a closure); fork after pyarrow/numba threads raises a DeprecationWarning — exercised on real data (visible test, 4 workers, 97 s) without deadlock — cost if wrong: a hang on Kaggle; fallback is workers=1.
+Task 8: Ruling: validate_submission also rejects duplicate structures by metric identity inside a row; make_submission treats an empty rank_fn result like an exception (fallback).
+Task 8: visible test (400 molecules, no-pubchem pool): 97 s, max_rss 1.45 GB (+1.66 GB child); 99.8% have a library hit cos>0.99 and that hit is top-1 — sanity check passes.
+Task 8: complete (commits f01380a..2c15223, tests: .venv/bin/pytest -q → 55 passed, 2 warnings in 4.09s)
+Task 9: Ruling: infer.py `materialize()` accepts dataset folders either extracted or as <name>.zip (Kaggle extracted them in practice); added --sample for local row order.
+Task 9: Local budget (holdout, 645 molecules, 4 workers, no-pubchem pool): 403 s, max_rss 1.47 GB — far under 2 h / 20 GB. Full-pool timing runs in deploy/yuca/run_phase1.sh.
+Task 9: Ruling: private dataset jqnx25/casmi26-ruta3-assets created with the reduced no-pubchem pool to prove packaging end to end; it must be versioned with the full pool from yuca (UPLOAD=1) before a meaningful LB submission — cost if wrong: an LB score now would understate class 2.
+Task 9: Kaggle kernel jqnx25/casmi26-ruta3-infer v1 COMPLETE: rdkit 2026.3.3 from metric wheel (py3.13 image), 234 s, max_rss 0.91 GB; output passes validate_submission and is identical to the local run (400/400 rows).
+Task 9: Step 5 (kaggle competitions submit) NOT executed — needs user confirmation (uses 1 of 5 daily submissions).
+Task 9: Ruling: deploy/yuca bundle (setup_env.sh, run_phase1.sh resumable, sync_to_yuca.sh, requirements.txt pinned, README in Spanish) added per user instruction 2026-11-19; I never ssh to yuca.
+Task 9: complete (commits 2c15223..c17b781, tests: .venv/bin/pytest -q → 55 passed, 2 warnings in 2.08s)
+Final: fixed Critical#1 fallback/rank_fn output not deduped by identity (tautomer pairs) could abort infer before writing CSV — test_fallback_tautomer_duplicates_are_deduped, test_rank_fn_duplicates_are_deduped, test_fallback_crash_still_valid RED→GREEN; infer.py now writes CSV before validating (warn only). Also removed no-op PYTHONHASHSEED (Minor#8).
+Final: fixed Important#2 mixed-mode molecules searched in one mode only — test_mixed_mode_molecule_searches_each_mode RED→GREEN.
+Final: fixed Important#3 isotopologues sharing ik14 (labelled mass) and arbitrary representative row — test_build_pool_filters_dedups_and_flags extended (caffeine-d3, CID tie-break) RED→GREEN.
+Final: fixed Important#4 holdout class-2/3 bias — documented in validation.py + spec; leak guard test_ranking_ignores_in_train_flag (passes; mutation with in_train in score makes it FAIL, verified).
+Final: fixed Important#5 sync_to_yuca.sh --delete / locally-expanded remote path — replaced by push_payload.sh (no --delete, quoted remote path, refuses non /lustre/.../casmi26 roots) and SLURM jobs following yuca-hpc-ops (no curl|sh, no nohup, offline bundle). Verified: check_slurm.py OK on both jobs; offline install from bundle on a clean checkout → 60 tests pass.
+Final: minor (deferred): Pool.map has no timeout if a fork worker is OOM-killed (submit.py) — could hang the 9 h budget.
+Final: minor (deferred): validate_submission re-canonicalizes every guess serially in the parent; slow on the full PubChem pool (now non-fatal, runs after the CSV is written).
+Final: minor (deferred): CandidateIndex does not assert the mass column is sorted.
+Final: minor (deferred): COCONUT download in download_external.sh is not atomic (.part) — an interrupted run leaves a partial file that resume skips.
+Final: Ruling: reviewer's "unattended credential/remote-code steps" — resolved by the yuca redesign (no curl|sh, no token copy).
+Final: re-validation after fixes (no-pubchem pool, tau 0.8): c1 0.9145 (was 0.9003), c2 0.1274 (was 0.1308), c3 0, mean 0.3473; suite 60/60.
