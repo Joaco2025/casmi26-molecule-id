@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from casmi.chem import ADDUCT_DELTA
+from casmi.fingerprints import tanimoto_matrix
 from casmi.spectra import N_BINS, _greedy_match, _match_upper_bound, bin_indices, binned_from_weights
 
 KEY_COLUMNS = ['ik', 'smiles', 'mode']
@@ -268,3 +269,13 @@ class AnalogIndex:
         smiles = lib.meta['smiles'].to_numpy()
         return pd.DataFrame({'ik': self._ik[hits['key'].to_numpy()], 'smiles': smiles[hits['row'].to_numpy()],
                              'mcos': hits['mcos'].to_numpy(float), 'matched': hits['matched'].to_numpy(np.int64)})
+
+
+def analog_score(cand_fps: np.ndarray, neigh_fps: np.ndarray, neigh_mcos: np.ndarray) -> np.ndarray:
+    """Per candidate: sum_k mcos_k^2 * Tanimoto(c, n_k) / sum_k mcos_k^2 (zeros without neighbours)."""
+    n = len(cand_fps)
+    w = np.asarray(neigh_mcos, np.float64) ** 2
+    if len(neigh_fps) == 0 or n == 0 or w.sum() <= 0:
+        return np.zeros(n, np.float32)
+    t = tanimoto_matrix(neigh_fps, cand_fps)          # small a, large b: blocks run over the candidates
+    return ((w[:, None] * t).sum(axis=0) / w.sum()).astype(np.float32)

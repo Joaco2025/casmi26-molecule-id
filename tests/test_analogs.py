@@ -2,11 +2,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from casmi.analogs import AnalogIndex
+from casmi.analogs import AnalogIndex, analog_score
 from casmi.data import LIBRARY_COLUMNS, iter_spectra
 from casmi.library import SpectralLibrary
 from casmi.metric import identity
-from conftest import CAFFEINE, THEOBROMINE, _row, tiny_train_frame
+from casmi.fingerprints import morgan_packed
+from conftest import CAFFEINE, GLUCOSE, THEOBROMINE, _row, tiny_train_frame
 
 COLS = ['ik', 'smiles', 'mcos', 'matched']
 
@@ -154,3 +155,23 @@ def test_query_exclude_ik_array_and_peak_validation(tiny_library):
     pd.testing.assert_frame_equal(rev, idx.query(spectra, mode, tiny_library, min_matched=3))
     with pytest.raises(ValueError):
         idx.query([(m, w[:-1], p)], mode, tiny_library)
+
+
+def test_analog_score_weights_by_mcos():
+    fp = morgan_packed([CAFFEINE, THEOBROMINE, GLUCOSE])
+    s = analog_score(fp, fp[[1]], np.array([0.9]))
+    assert s.dtype == np.float32
+    assert s[1] == pytest.approx(1.0) and s[0] > s[2]
+
+
+def test_analog_score_without_neighbours_is_zero():
+    s = analog_score(morgan_packed([CAFFEINE]), np.zeros((0, 32), np.uint64), np.zeros(0))
+    assert s.shape == (1,) and not s.any()
+
+
+def test_analog_score_is_mcos_squared_weighted_mean():
+    fp = morgan_packed([CAFFEINE, THEOBROMINE, GLUCOSE])
+    s = analog_score(fp[[0]], fp[[1, 2]], np.array([0.9, 0.6]))
+    from casmi.fingerprints import tanimoto_matrix
+    t = tanimoto_matrix(fp[[1, 2]], fp[[0]])[:, 0]
+    assert s[0] == pytest.approx((0.81 * t[0] + 0.36 * t[1]) / (0.81 + 0.36), rel=1e-5)

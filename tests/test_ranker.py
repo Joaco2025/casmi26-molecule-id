@@ -141,3 +141,49 @@ def test_weights_parse():
 def test_weights_reject_bad_spec(spec):
     with pytest.raises(ValueError):
         RankWeights.parse(spec)
+
+
+@pytest.fixture
+def analog_setup(tmp_path):
+    """Library with ONE theobromine spectrum = caffeine fragments - CH2 (no caffeine spectrum), so the
+    caffeine query reaches it only through the modified cosine (mcos = 1.0, 5 peaks)."""
+    from casmi.analogs import AnalogIndex
+    from casmi.data import LIBRARY_COLUMNS, iter_spectra
+    from casmi.library import SpectralLibrary
+    from conftest import THEOBROMINE, _row
+    ch2 = 14.01565
+    train = pd.DataFrame([_row(THEOBROMINE, 'C7H8N4O2', 'YAPQBXQYLJRXSA', '[M+H]+', 'positive',
+                               195.087652 - ch2, [m - ch2 for m in CAFF_FRAGS], CAFF_INTS, 'gnps')])
+    path = tmp_path / 'analog_train.parquet'
+    train.to_parquet(path)
+    lib = SpectralLibrary.build(iter_spectra(str(path), LIBRARY_COLUMNS), workers=1)
+    idx = AnalogIndex.build(lib, exclude_libs=(), workers=1)
+    pool = tiny_pool_frame()
+    pool.loc[pool.smiles == ISOCAFFEINE, ['n_sid', 'n_pmid']] = [10**6, 10**6]
+    ppath = tmp_path / 'pool_analog.parquet'
+    write_candidates(pool, ppath, row_group_size=2)
+    return lib, idx, CandidateIndex(ppath)
+
+
+def test_analog_weight_promotes_analog_of_neighbour(analog_setup, caffeine_group):
+    lib, idx, cand = analog_setup
+    base = RankWeights(pop=1.0, coconut=0.0, lib=2.0, analog=0.0)
+    off = rank_molecule(caffeine_group, lib, cand, weights=base, analogs=idx)
+    assert identity(off[0]) == identity(ISOCAFFEINE)
+    on = rank_molecule(caffeine_group, lib, cand, weights=RankWeights(1.0, 0.0, 2.0, 100.0), analogs=idx)
+    assert identity(on[0]) == identity(CAFFEINE)
+
+
+def test_analog_exclusion_removes_neighbour(analog_setup, caffeine_group):
+    lib, idx, cand = analog_setup
+    w = RankWeights(1.0, 0.0, 2.0, 100.0)
+    out = rank_molecule(caffeine_group, lib, cand, weights=w, analogs=idx,
+                        exclude_lib_ik={identity('CN1C=NC2=C1C(=O)NC(=O)N2C')})
+    assert identity(out[0]) == identity(ISOCAFFEINE)
+
+
+def test_no_neighbours_leaves_order_unchanged(analog_setup, empty_peaks_group):
+    lib, idx, cand = analog_setup
+    a0 = rank_molecule(empty_peaks_group, lib, cand, weights=RankWeights(analog=0.0), analogs=idx)
+    a5 = rank_molecule(empty_peaks_group, lib, cand, weights=RankWeights(analog=5.0), analogs=idx)
+    assert a0 == a5 == rank_molecule(empty_peaks_group, lib, cand)
