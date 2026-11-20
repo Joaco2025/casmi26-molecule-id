@@ -66,7 +66,7 @@ Job 2246689 (commit 5cd58bd, 32 CPU, 1h05m, amdcpu-hpc-03): pool 698,624 filas (
 
 c3 = 0 en todas: el pool reducido casi no contiene la verdad de c3 (E2 truth_in_pool c3 = 0.03); c3 solo es medible con el pool completo.
 
-Bootstrap pareado contra la honesta (job 2246689): fue sobre TODAS las moleculas de los 5 holdouts juntas (4,225 moleculas, las 4 clases mezcladas; c3 y c1 aportan diferencias ~0), no especifico de c2b: coconut=1 +0.0110 (0.0087, 0.0134); analog=1 +0.0588 (0.0534, 0.0642); analog=3 +0.0959 (0.0889, 0.1029); analog=10 +0.1759 (0.1659, 0.1855). No se puede leer como IC de c2b. Una cota para c2b (1,000 consultas, diferencia pareada en [-1, 1]): semiancho IC95 <= 1.96/sqrt(1000) = 0.062. `scripts/run_validation.py` ahora tambien reporta el bootstrap por clase (`bootstrap_vs_first_by_class`, c1/c2/c3/c2b); los numeros por clase saldran en la proxima corrida de validacion (no se repitio).
+Bootstrap pareado contra la honesta (job 2246689): fue sobre TODAS las moleculas de los 5 holdouts juntas (4,225 moleculas, las 4 clases mezcladas; c3 y c1 aportan diferencias ~0), no especifico de c2b: coconut=1 +0.0110 (0.0087, 0.0134); analog=1 +0.0588 (0.0534, 0.0642); analog=3 +0.0959 (0.0889, 0.1029); analog=10 +0.1759 (0.1659, 0.1855). No se puede leer como IC de c2b. Una cota para c2b (1,000 consultas, diferencia pareada en [-1, 1]): semiancho IC95 <= 1.96/sqrt(1000) = 0.062. `scripts/run_validation.py` ahora tambien reporta el bootstrap por clase (`bootstrap_vs_first_by_class`, c1/c2/c3/c2b); los numeros por clase estan en la tabla del job 2246790 (abajo).
 
 E1-E4 (holdout s0): truth_in_pool c1 1.00, c2 0.935, c3 0.03, c2b 1.00 (la comparacion de formula por cadena exacta no muestra problema). n_pool mediana c1 59, c2 50, c3 39, c2b 109.5. Azar mrr c1 0.19, c2 0.23, c3 0.010, c2b 0.195. E3 max_tanimoto de c2b: >=0.85: 3, 0.70-0.85: 33, 0.50-0.70: 105, <0.50: 59 -> 36/200 = 18% con max_tanimoto >= 0.7 (< 30%, techo por vecindad bajo segun el brief). E4 frac_in_coconut_in_pool (c2b) = 0.0.
 
@@ -74,20 +74,34 @@ Criterio de salida aplicado mecanicamente: analog=10 cumpliria (c2b 0.4653 >= 0.
 
 Timing infer.py --local con analogos (test visible, 400 moleculas, 4 workers, analog=3, pool reducido): 224 s, max_rss 1.41 GB (hijos 4.37 GB) << 30 min.
 
-### Controles de analogos (job 2246770, holdout v2 s0, `scripts/analog_controls.py`, commit 0ffe163)
+### Validacion repetida con bootstrap por clase (job 2246790, commit d4e1fc4, 52 min, holdouts v2 s0-s4, pool reducido, `--analogs analogs_val`)
 
-200 moleculas 2b, indice `analogs_val`, n_neigh medio 12.0. Reproduccion: con vecinos reales c2b = 0.0169 (honesta) / 0.1685 (analog=3) / 0.4626 (analog=10), igual que la corrida de validacion de s0.
+Honesta PRIMERA (linea base del bootstrap), luego Fase 1, luego analog en {3, 10, 30}; coconut=0, lib=2, pop=1. Reporte: `reports/validation_2026-11-20_reduced_val_job2246790.json`. Los numeros por configuracion coinciden con el job 2246689 (deterministico). Media +- sd entre 5 semillas; bootstrap pareado vs honesta por clase: diff [lo, hi] (c1 n=1,225; c2b n=1,000; 2,000 remuestreos).
 
-Control negativo (vecinos permutados entre consultas 2b de masa parecida, bloques de 10 ordenados por masa; semillas 0, 1, 2):
+| config | c1 | c2 | c2b | mrr_lb_est | R@25 c1 / c2b | bootstrap c1 vs honesta | bootstrap c2b vs honesta |
+|---|---|---|---|---|---|---|---|
+| honesta `coconut=0,analog=0` | 0.9152 +- 0.0056 | 0.1034 +- 0.0159 | 0.0176 +- 0.0024 | 0.1544 +- 0.0016 | 0.996 / 0.171 | — | — |
+| Fase 1 `coconut=1,analog=0` | 0.9208 +- 0.0062 | 0.1497 +- 0.0147 | 0.0110 +- 0.0024 | 0.1523 +- 0.0019 | 0.996 / 0.111 | +0.0056 [+0.0027, +0.0091] | -0.0066 [-0.0084, -0.0050] |
+| `analog=3` | 0.9231 +- 0.0059 | 0.3349 +- 0.0308 | 0.1816 +- 0.0172 | 0.2294 +- 0.0079 | 1.000 / 0.644 | +0.0079 [+0.0030, +0.0129] | +0.1640 [+0.1486, +0.1811] |
+| `analog=10` | 0.9177 +- 0.0059 | 0.3958 +- 0.0295 | 0.4653 +- 0.0045 | 0.3562 +- 0.0016 | 0.992 / 0.877 | +0.0025 [-0.0035, +0.0083] | +0.4477 [+0.4259, +0.4703] |
+| `analog=30` | 0.9094 +- 0.0057 | 0.4325 +- 0.0311 | 0.6091 +- 0.0167 | 0.4196 +- 0.0075 | 0.990 / 0.940 | -0.0058 [-0.0136, +0.0017] | +0.5915 [+0.5692, +0.6142] |
+
+c2 (n=1,000) vs honesta: analog=3 +0.2314 [+0.2113, +0.2527]; analog=10 +0.2924 [+0.2703, +0.3151]; analog=30 +0.3291 [+0.3061, +0.3533]; Fase 1 +0.0463 [+0.0383, +0.0550]. c3 = 0 y bootstrap c3 = 0.0000 en todas (pool reducido). Lectura: el IC de c2b vs honesta es > 0 para todos los analog (lo +0.149 / +0.426 / +0.569), c1 no baja en ninguno mas de 0.005 respecto a la honesta (analog=30: -0.0058, IC incluye 0; analog=10: +0.0025). La curva en c2b sigue subiendo en 30 (0.18 -> 0.47 -> 0.61), asi que el optimo no esta acotado por esta rejilla.
+
+### Controles de analogos (job 2246789, holdout v2 s0, `scripts/analog_controls.py`, commit cf29fd6; permutacion = DERANGEMENT)
+
+La version anterior (job 2246770) permutaba con `rng.permutation` dentro de bloques de 10, que deja ~10% de las consultas con sus propios vecinos; ahora `permute_in_blocks` es un desplazamiento ciclico aleatorio de 1..len-1 dentro de cada bloque (bloque restante de tamano 1 se une al anterior), probado para que ningun p[k] == k. 200 moleculas 2b, indice `analogs_val`, n_neigh medio 12.0. Con vecinos reales: c2b 0.0169 (honesta) / 0.1685 (analog=3) / 0.4626 (analog=10), igual que la validacion de s0.
+
+Control negativo (vecinos de OTRA molecula 2b de masa parecida; semillas 0, 1, 2):
 
 | config | c2b real | c2b permutado (s0 / s1 / s2) | media permutada |
 |---|---|---|---|
 | honesta | 0.0169 | — | — |
-| analog=3 | 0.1685 | 0.0517 / 0.0501 / 0.0579 | 0.0533 |
-| analog=10 | 0.4626 | 0.0969 / 0.0736 / 0.0816 | 0.0840 |
+| analog=3 | 0.1685 | 0.0289 / 0.0234 / 0.0281 | 0.0268 |
+| analog=10 | 0.4626 | 0.0333 / 0.0281 / 0.0326 | 0.0313 |
 
-Con los vecinos de OTRA molecula de masa parecida, analog=10 cae de 0.463 a ~0.084 (honesta 0.017): ~85% de la ganancia (0.446 -> 0.067) desaparece, asi que el grueso proviene de la analogia espectral con ESA molecula y no de "se parece a la biblioteca" en general. Queda un residuo pequeno (~+0.07 sobre la honesta) atribuible a quimiotipo/prior de biblioteca por masa. Ranks de la verdad (analog=10, real): rank 1: 59, 2: 34, 3: 20, 4-5: 21, 6-10: 27, 11-25: 20, >25: 19 (honesta: 0 / 0 / 0 / 3 / 9 / 27 / 161). Histograma de rr c2b (analog=10): 0: 19, (0,0.05): 6, [0.05,0.1): 14, [0.1,0.2): 27, [0.2,0.5): 41, [0.5,1): 34, 1: 59. rr por molecula guardados en `runs/2246770/rr_*.json`.
+Con derangement, analog=10 cae de 0.4626 a 0.031 (honesta 0.017): desaparece ~97% de la ganancia (0.4457 -> 0.0144); el residuo sobre la honesta es +0.014 (analog=3: +0.010). Era el sesgo de la permutacion anterior (consultas conservando sus vecinos) lo que daba el "+0.07 residual". Ranks de la verdad (analog=10, real): 1: 59, 2: 34, 3: 20, 4-5: 21, 6-10: 27, 11-25: 20, >25: 19; permutado (s0): 1: 1, 2: 0, 3: 4, 4-5: 4, 6-10: 10, 11-25: 33, >25: 148. rr por molecula (reales y permutados) en `runs/2246789/rr_*.json`.
 
-Chequeos de fuga (analog=10 y analog=3): 0 de 200 con vecino de identidad = verdad (tampoco por ik14). 1 de 200 (h4_0086) tiene Tanimoto(verdad, vecino) = 1.0 con un vecino de identidad e ik14 distintos (isomero con la misma huella Morgan r2 2048, no la misma estructura); el assert `tanimoto_eq_1 == 0` del script lo detecto y el job termino FAILED tras escribir todos los resultados (el assert de identidad paso). Diagnostico (solo informativo, nunca feature): la verdad esta en train en 100% y en COCONUT 0%; el rank-1 esta en train 100% y en COCONUT 1.5%; es decir en este pool reducido casi todo candidato 2b es in_train, asi que in_train no discrimina entre verdad y falsos. rank-1 es la verdad en 29.5% (analog=10); cuando el rank-1 es falso, 33% de las veces es una estructura vecina (self-boost de la biblioteca), 23.5% global. Mediana max_tanimoto(verdad, vecinos) 0.568; analog_score mediana verdad 0.292 vs rank-1 0.269 (analog=10); el rank-1 supera a la verdad en score en 27%.
+Chequeos de fuga (analog=3 y 10): 0 de 200 con vecino de identidad = verdad (tampoco por ik14; assert duro, paso). `tanimoto_eq_1` ahora solo se reporta: 1 molecula, h4_0086 (Tanimoto 1.0 con un vecino de identidad e ik14 distintos: isomero con la misma huella Morgan r2 2048, no es fuga). Diagnostico informativo (nunca feature): la verdad esta en train 100% y en COCONUT 0%; rank-1 en train 100% y en COCONUT 1.5% -> en el pool reducido in_train no discrimina. rank-1 es la verdad 29.5% (analog=10); si es falso, 33% es una estructura vecina (23.5% global). analog_score mediano verdad 0.292 vs rank-1 0.269; el rank-1 supera a la verdad en score en 27%.
 
-Interpretacion (una linea): la ganancia de analog es en su mayor parte analogia espectral real (el control negativo la elimina), no un proxy de in_train; sigue sin explicarse el sd bajo entre semillas, y el numero absoluto depende del pool reducido (candidatos ~109 por molecula, todos de train); decision de DEFAULT_WEIGHTS a cargo del coordinador.
+Interpretacion: la ganancia de analog en c2b es analogia espectral con la propia molecula (permutar vecinos la elimina casi por completo), no un proxy de in_train ni de "se parece a la biblioteca"; quedan sin explicar el sd bajo entre semillas de c2b en analog=10 (0.0045; analog=30 tiene 0.0167) y el desajuste con E3, y el nivel absoluto depende del pool reducido (~109 candidatos por molecula, todos de train). DEFAULT_WEIGHTS sigue en la honesta (provisional); decide el coordinador.
