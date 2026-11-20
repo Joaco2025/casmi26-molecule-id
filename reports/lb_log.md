@@ -3,6 +3,14 @@
 | fecha (UTC) | ref | kernel | qué es | público | local (c1 / c2 / c3 / media) |
 |---|---|---|---|---|---|
 | 2026-11-20 05:36 | 58597662 | jqnx25/casmi26-ruta3-infer v2 | Fase 1: búsqueda en librería + pool COCONUT∪train (sin PubChem), tau 0.8, commit 2cfb177 | **0.166** | 0.915 / 0.127 / 0 / 0.347 |
+| 2026-11-20 ~22:30 | — | jqnx25/casmi26-ruta3-infer (dataset v20261120-analog10) | Fase 1.5: análogos espectrales `pop=1,coconut=0,lib=2,analog=10`, mismo pool reducido, tau 0.8, commit d4e3e02 | **0.227** | 0.918 / 0.396 / 0 / c2b 0.465; `mrr_lb_est` 0.356 (job 2246790) |
+
+## Lectura Fase 1.5 (0.166 → 0.227)
+
+- Los análogos mejoran el test oculto: +0.061 con el mismo pool. Es la primera mejora real sobre la Fase 1.
+- Se tradujo cerca del 30% de la ganancia local: `mrr_lb_est` pasó de 0.152 (config Fase 1) a 0.356 (+0.204), y el público solo +0.061. La proyección era ~0.30 (rango 0.22–0.36); quedó en el borde bajo.
+- Lectura: la clase 2b del arnés sobreestima cuánto se parecen las consultas reales a la librería (vecinos más lejanos en timsTOF o menos estructuras de serie compartidas). El arnés acierta la dirección, pero no la magnitud, de los análogos.
+- Siguiente: recalibrar con el pool completo (PubChem, `pop` > 0) y bajar el peso que el arnés da a 2b al proyectar.
 
 ## Lectura
 
