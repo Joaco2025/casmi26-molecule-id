@@ -1,0 +1,94 @@
+# Contexto para continuar en yuca
+
+Escrito el 2026-11-20 al cerrar la sesión del laptop. Es la memoria de trabajo del proyecto: léelo completo antes de actuar.
+
+## 1. Quién, dónde, qué
+
+- **Usuario:** en yuca trabaja como **`jcastro`**. La skill `yuca-hpc-ops` se escribió para `owen`: donde diga "Owen", entiende "el usuario de esta sesión (jcastro)". El hook del guardarraíl toma el usuario del login real.
+- **Proyecto:** `~/casmi26/` = `/lustre/home/jcastro/casmi26/` (`CASMI_ROOT`). El repo está en `code/`, el entorno offline en `bundle/` y los datos en `data/` (`code/data` es un enlace a `../data`).
+- **Kaggle:** usuario `jqnx25`. Competencia `enveda-CASMI26-molecule-id-mass-spectra`, con deadline final el **2026-12-14 23:59 UTC**; la inscripción y la fusión de equipos cierran el 12-07. Hay 5 submissions diarias y se eligen 2 finales.
+- **Tarea:** a partir de los espectros MS/MS (timsTOF) de una molécula, entregar hasta 25 SMILES ordenados. La métrica es MRR@25 sobre el InChIKey14, con canonicalización de tautómeros y RDKit 2026.03.3. El test oculto tiene ~400 moléculas y ~1,500 espectros, en tres clases:
+  - Clase 1: con espectros públicos.
+  - Clase 2: en PubChem o COCONUT, sin espectros.
+  - Clase 3: estructura nueva.
+- **Restricciones de la competencia:**
+  - **Inferencia:** notebook de ≤ 9 h, sin internet.
+  - **Datos externos:** se permiten si son públicos y gratuitos (CC-BY-NC incluido); NIST está prohibido.
+  - **Reproducibilidad:** todo peso o intermedio usado necesita su código generador. Si no, la submission puede ser **eliminada del leaderboard** (foro, hilos 748882 y 756893).
+
+## 2. Lo que investigamos (detalle en `research/`)
+
+- `research/analisis_notebooks.md`, `research/forum_digest.md` (174 hilos) y `research/github_sota.md`. Los notebooks públicos descargados están en `research/notebooks/` y los hilos crudos en `research/forum/`.
+- **Monocultivo:** ~90% de los notebooks públicos ≥ 0.46 son el mismo pipeline (assets de dmitriigluzdov, modelo neural de sanpier y capas de reranking), con techo de ~0.495–0.498. Ningún miembro del top-10 publica notebooks.
+- **Tablero (2026-11-19):** el líder tenía 0.552 y el oro estaba en ~0.503–0.507. El público usa ~125 moléculas, así que 1 molécula vale ~0.004.
+- **Ajustar parámetros ya no rinde** (el mejor dio +0.006). Lo que movió el tablero fueron señales nuevas: candidatos generados, la red entre espectros del test, re-rankers de fragmentos y forward models (ICEBERG/GLACIER).
+- **Dónde está el margen:**
+  - isómeros con la misma fórmula: ~95% del gap de la Clase 2;
+  - Clase 3: nadie ha demostrado ganancias en el tablero;
+  - métodos poco explotados: FRIGID (autorizado por el host), MIST + decoder de fingerprint a estructura, espectro → embedding de un modelo de lenguaje químico, y FraGNNet.
+
+## 3. Decisión: ruta 3 híbrida
+
+Spec: `docs/superpowers/specs/2026-11-19-ruta3-hibrida-design.md`. Un pipeline **propio y 100% reproducible**, más señales nuevas donde está el margen. Fases:
+
+| Fase | Estado |
+|---|---|
+| 1 Fundaciones (métrica, librería espectral, pool PubChem∪COCONUT con prior propio, holdout de 3 clases, ranker base, kernel de Kaggle) | **hecha** (plan `docs/superpowers/plans/2026-11-19-fase1-fundaciones.md`, ledger `reports/fase1_ledger.md`) |
+| 2 Encoder de espectros multi-cabeza (fingerprint + InfoNCE) + LightGBM LambdaRank | siguiente |
+| 3 Juez de isómeros con forward model + red test-test | pendiente |
+| 4 Clase 3: FRIGID + análogos con más padres | pendiente |
+| 5 Ensamble, presupuesto ≤ 9 h, 2 finales reproducibles | 12-11 a 12-14 |
+
+## 4. Estado de la Fase 1
+
+- **Código:** paquete `casmi/` (métrica, química, espectros, datos, librería, candidatos, ranker, validación, submit). Scripts en `scripts/` y kernel en `kaggle/inference/infer.py`. Hay 60 tests en verde (`.venv/bin/pytest -q`, pero en yuca **solo dentro de un job**).
+- **Validación local** con el pool reducido (COCONUT + train, sin PubChem), tau 0.8: Clase 1 **0.9145**, Clase 2 **0.127**, Clase 3 **0**, media 0.347. La Clase 2 está baja porque falta el prior de popularidad de PubChem.
+- **Kaggle:**
+  - Dataset privado `jqnx25/casmi26-ruta3-assets` (pool reducido) y kernel `jqnx25/casmi26-ruta3-infer` v2, que corre en CPU en 198 s.
+  - Submission **ref 58597662**, enviada el 2026-11-20 por orden del usuario. Su score público está en `reports/lb_log.md` si llegó antes del zip; si no, consúltalo desde el laptop con `kaggle competitions submissions`.
+- **Revisión final:** se corrigieron, con tests, el fallback con tautómeros, la búsqueda por modo de ionización, los isotopólogos de PubChem y el sesgo del holdout. Los menores diferidos están en el ledger.
+- **Sesgo del arnés:** en las Clases 2 y 3 la verdad siempre es de train y de COCONUT. **Nunca uses `in_train` como feature** (lo protege `test_ranking_ignores_in_train_flag`).
+
+## 5. Cómo operar en yuca (obligatorio)
+
+Carga la skill `yuca-hpc-ops` antes de tocar el clúster y respeta sus niveles de riesgo.
+
+- **Nada pesado en el login:** ni Python, ni pytest, ni unzip. Todo va por `sbatch` en la partición `cpu`, cuenta `p082`, con logs en `code/logs/`, y antes se pasa `python3 .claude/hooks/check_slurm.py jobs/X.slurm` y `sbatch --test-only`.
+- **Red:** el Fortinet de UniSon inspecciona HTTPS. **Nunca desactives TLS.** Si algo falla por certificado, para y reporta.
+- **Kaggle:** la API de Kaggle probablemente no es alcanzable desde yuca. Subir datasets y enviar submissions se hace desde el laptop, y **cada submission requiere confirmación explícita del usuario**.
+- **Borrar:** no se borra con `rm -r`; se mueve a `_to_delete/` y el usuario decide.
+
+| job | qué hace | recursos |
+|---|---|---|
+| `jobs/casmi_setup.slurm` | crea `code/.venv` offline desde `bundle/` (Python 3.12 portable + uv + wheels), enlaza `code/data` y corre los tests | 4 CPU, 8 GB, 30 min |
+| `jobs/casmi_phase1.slurm` | librería, pool, holdout, validación y timing; `POOL=reduced` (sin PubChem) o `POOL=full` | 32 CPU, 96 GB, 6 h |
+| `jobs/casmi_fetch_external.slurm` | intenta bajar PubChem (~13 GB) desde un nodo de cómputo; **nivel 2**, pide aprobación; si el certificado falla, se detiene | 4 CPU, 6 h |
+
+## 6. Siguientes pasos, en orden
+
+1. `sbatch jobs/casmi_setup.slurm` y confirmar que pasan los 60 tests.
+2. `POOL=reduced sbatch jobs/casmi_phase1.slurm` para reproducir los números locales en yuca.
+3. **PubChem:** probar `jobs/casmi_fetch_external.slurm`, con aprobación. Si el Fortinet lo bloquea, el usuario baja `scripts/download_external.sh` fuera de UniSon y copia `data/external/` (~7 GB). Luego `sbatch jobs/casmi_phase1.slurm` con `POOL=full`.
+4. Llevar el pool completo al laptop y versionar el dataset de Kaggle: `scripts/stage_kaggle_assets.sh` y luego `kaggle datasets version`. Hacer una submission solo con confirmación.
+5. **Fase 2, en las GPUs MI210 de yuca** (ROCm 7.2, **no CUDA**):
+   - Escribir primero el plan con `superpowers:writing-plans`.
+   - Los wheels de PyTorch ROCm deben llegar en un bundle desde fuera, porque el Fortinet bloquea descargas.
+   - Antes de instalar PyTorch, verifica la versión de ROCm con un job en el nodo GPU (`rocminfo`).
+   - Para entrenar, un job de 1 GPU (más es nivel 2).
+   - Los pesos resultantes deben ser reproducibles: código de entrenamiento en el repo y datos permitidos.
+
+## 7. Skills y herramientas instaladas
+
+- **Skills del proyecto** en `.claude/skills/`:
+  - `yuca-hpc-ops`, con un hook que acepta `YUCA_GUARD_USER`;
+  - 123 skills tabulares de ds-skills;
+  - 12 `kaggle-*` de Olix (más 3 agentes en `.claude/agents/`);
+  - `kaggle` de shepsci;
+  - `kaggle-top-solutions`: biblioteca de 7,237 write-ups ganadores en `vendor/`.
+- **Procedencia y revisión de seguridad:** `docs/vendor-skills.md`.
+- **Grandmaster** (`vendor/claude-code-kaggle-grandmaster/`) **no está instalado**: sus hooks alteran los kernels que se empujan a Kaggle. Si el usuario lo quiere: `/plugin marketplace add ./vendor/claude-code-kaggle-grandmaster`.
+- **Superpowers:** si está disponible en yuca, úsalo para planear (`writing-plans`) y ejecutar con TDD.
+
+## 8. Memoria del laptop
+
+Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesión, como usar solo la API oficial de Kaggle y la referencia de yuca.

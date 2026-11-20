@@ -54,6 +54,7 @@ def main():
     ap.add_argument('--queries', help='local: test-schema parquet (e.g. holdout queries)')
     ap.add_argument('--sample', help='local: sample_submission.csv fixing row order (default: queries order)')
     ap.add_argument('--assets', default='data/artifacts')
+    ap.add_argument('--candidates', help='local: candidate pool parquet (default: <assets>/candidates.parquet)')
     ap.add_argument('--out', default='data/local_submission.csv')
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--tau', type=float, default=0.80)
@@ -62,7 +63,8 @@ def main():
     if args.local:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
         assets = Path(args.assets)
-        paths = dict(library=assets / 'library', candidates=assets / 'candidates.parquet',
+        paths = dict(library=assets / 'library',
+                     candidates=Path(args.candidates) if args.candidates else assets / 'candidates.parquet',
                      test=Path(args.queries), sample=Path(args.sample) if args.sample else None,
                      out=Path(args.out))
     else:

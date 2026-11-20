@@ -13,7 +13,7 @@
 # Offline environment for the CASMI26 code: venv from the portable Python + wheelhouse in $ROOT/bundle
 # (staged from the laptop with deploy/yuca/stage_bundle.sh + push_payload.sh). No network access needed.
 set -euo pipefail
-ROOT=${CASMI_ROOT:-/lustre/proyectos/p082/casmi26}
+ROOT=${CASMI_ROOT:-$HOME/casmi26}
 B="$ROOT/bundle"
 cd "$ROOT/code"
 echo "job=$SLURM_JOB_ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD)"
