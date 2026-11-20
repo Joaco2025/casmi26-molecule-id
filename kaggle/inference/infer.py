@@ -13,6 +13,9 @@ from pathlib import Path
 
 T0 = time.time()
 
+# Ranker weights used for the submission; chosen in Fase 1.5 with the local harness (reports/fase1_ledger.md).
+DEFAULT_WEIGHTS = 'pop=1,coconut=1,lib=2,analog=0'
+
 
 def find(pattern: str) -> Path:
     hits = sorted(glob.glob(f'/kaggle/input/**/{pattern}', recursive=True), key=len)
@@ -43,7 +46,9 @@ def kaggle_setup():
     assets = find('candidates.parquet').parent
     sys.path.insert(0, str(materialize(assets, 'code')))
     comp = find('sample_submission.csv').parent
+    has_analogs = (assets / 'analogs').is_dir() or (assets / 'analogs.zip').exists()
     return dict(library=materialize(assets, 'library'), candidates=assets / 'candidates.parquet',
+                analogs=materialize(assets, 'analogs') if has_analogs else None,
                 test=comp / 'test.parquet', sample=comp / 'sample_submission.csv',
                 out=Path('/kaggle/working/submission.csv'))
 
@@ -58,6 +63,8 @@ def main():
     ap.add_argument('--out', default='data/local_submission.csv')
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--tau', type=float, default=0.80)
+    ap.add_argument('--weights', default=DEFAULT_WEIGHTS, help='RankWeights spec, e.g. pop=1,coconut=0,lib=2,analog=3')
+    ap.add_argument('--analogs', help='local: AnalogIndex dir (default: <assets>/analogs when present)')
     args, _ = ap.parse_known_args()
 
     if args.local:
@@ -65,6 +72,7 @@ def main():
         assets = Path(args.assets)
         paths = dict(library=assets / 'library',
                      candidates=Path(args.candidates) if args.candidates else assets / 'candidates.parquet',
+                     analogs=Path(args.analogs) if args.analogs else (assets / 'analogs' if (assets / 'analogs').is_dir() else None),
                      test=Path(args.queries), sample=Path(args.sample) if args.sample else None,
                      out=Path(args.out))
     else:
@@ -73,11 +81,15 @@ def main():
     import pandas as pd
     from casmi.candidates import CandidateIndex
     from casmi.library import SpectralLibrary
-    from casmi.ranker import molecule_mass, rank_molecule
+    from casmi.analogs import AnalogIndex
+    from casmi.ranker import RankWeights, molecule_mass, rank_molecule
     from casmi.submit import make_submission, validate_submission
 
     lib = SpectralLibrary.load(paths['library'], mmap=True)
     idx = CandidateIndex(paths['candidates'])
+    weights = RankWeights.parse(args.weights)
+    analogs = AnalogIndex.load(paths['analogs'], mmap=True) if paths['analogs'] and weights.analog != 0 else None
+    print(f'weights={weights} analogs={"on" if analogs is not None else "off"}', flush=True)
     test = pd.read_parquet(paths['test'])
     sample = (pd.read_csv(paths['sample']) if paths['sample'] else
               pd.DataFrame({'molecule_id': test['molecule_id'].unique()}))
@@ -89,7 +101,7 @@ def main():
             return ['C']
         return idx.nearest(molecule_mass(g), 25)['smiles'].tolist()[:25] or ['C']
 
-    sub = make_submission(test, sample, lambda g: rank_molecule(g, lib, idx, tau=args.tau),
+    sub = make_submission(test, sample, lambda g: rank_molecule(g, lib, idx, tau=args.tau, weights=weights, analogs=analogs),
                           workers=args.workers, fallback=fallback)
     paths['out'].parent.mkdir(parents=True, exist_ok=True)
     sub.to_csv(paths['out'], index=False)
