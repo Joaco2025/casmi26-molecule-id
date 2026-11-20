@@ -14,7 +14,7 @@ from pathlib import Path
 T0 = time.time()
 
 # Ranker weights used for the submission; chosen in Fase 1.5 with the local harness (reports/fase1_ledger.md).
-DEFAULT_WEIGHTS = 'pop=1,coconut=1,lib=2,analog=0'
+DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=10'
 
 
 def find(pattern: str) -> Path:
