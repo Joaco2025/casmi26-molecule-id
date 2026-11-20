@@ -46,6 +46,8 @@ def main():
     if args.fps:
         lib_fps = (pd.read_parquet(Path(args.fps) / 'fps_ik.parquet')['ik'].to_numpy(),
                    np.load(Path(args.fps) / 'fps.npy'))
+        if len(lib_fps[0]) != len(lib_fps[1]):
+            ap.error(f'--fps mismatch: {len(lib_fps[0])} iks vs {len(lib_fps[1])} fingerprints')
     h = build_holdout(meta, args.train, np_iks, args.n_per_class, args.seed, n_c2b=args.n_c2b,
                       lib_fps=lib_fps, c3_neighbour_tanimoto=args.c3_neighbour_tanimoto)
     h.save(args.out)

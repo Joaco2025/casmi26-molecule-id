@@ -26,7 +26,7 @@ import pandas as pd
 from casmi.chem import ADDUCT_DELTA
 from casmi.data import iter_spectra
 from casmi.fingerprints import morgan_packed, tanimoto_one_to_many
-from casmi.metric import mrr_at_k, std_ik14
+from casmi.metric import identity, mrr_at_k, std_ik14
 
 TEST_COLUMNS = ['ms2_mzs', 'ms2_normalized_intensities', 'base_peak_intensity', 'adduct', 'ionization_mode',
                 'instrument_type', 'precursor_mz', 'collision_energy_orig', 'collision_energy_ev',
@@ -102,16 +102,17 @@ def build_holdout(meta: pd.DataFrame, train_path: str, np_iks: set, n_per_class:
             picks.append(chosen.assign(molecule_id=mid, cls=cls))
             if cls == 1:
                 h.exclude_rows[mid] = np_lib.loc[np_lib['ik'] == ik, 'row'].to_numpy(np.int64)
+                h.exclude_lib_ik[mid] = set()
                 continue
             h.exclude_rows[mid] = by_ik[ik].astype(np.int64)
-            h.exclude_lib_ik[mid] = {ik}
+            h.exclude_lib_ik[mid] = {str(ik)}
             if cls == 3:
                 h.exclude_ik14[mid] = {std_ik14(chosen['smiles'].iat[0])}
                 h.exclude_ident[mid] = {ik}
                 if c3_neighbour_tanimoto is not None:
                     q = fps[fp_index[ik]] if ik in fp_index else morgan_packed([chosen['smiles'].iat[0]])[0]
                     sim = tanimoto_one_to_many(q, fps)
-                    near = set(fp_iks[sim >= c3_neighbour_tanimoto]) | {ik}
+                    near = {str(n) for n in fp_iks[sim >= c3_neighbour_tanimoto]} | {str(ik)}
                     h.exclude_lib_ik[mid] = near
                     rows = [by_ik[n] for n in sorted(near) if n in by_ik.index]
                     h.exclude_rows[mid] = np.unique(np.concatenate(rows)).astype(np.int64)
@@ -135,12 +136,52 @@ def build_holdout(meta: pd.DataFrame, train_path: str, np_iks: set, n_per_class:
     return h
 
 
+CLASS_KEYS = {1: 'c1', 2: 'c2', 3: 'c3', 4: 'c2b'}
+LB_WEIGHTS = {'c1': 0.16, 'c2b': 0.45, 'c3': 0.39}
+
+
+def reciprocal_ranks(ranked: dict, truth: dict, k: int = 25) -> dict:
+    """Per-molecule reciprocal rank of the truth identity within the top k (0.0 when absent)."""
+    out = {}
+    for mid, answer in truth.items():
+        key = identity(answer)
+        rr = 0.0
+        for pos, smi in enumerate(ranked.get(mid, [])[:k], 1):
+            if key is not None and identity(smi) == key:
+                rr = 1.0 / pos
+                break
+        out[mid] = rr
+    return out
+
+
 def evaluate(ranked: dict, holdout: Holdout) -> dict:
     truth = holdout.queries.groupby('molecule_id').agg(cls=('cls', 'first'), smi=('truth_smiles', 'first'))
     out = {}
-    for c in (1, 2, 3):
+    rr = reciprocal_ranks(ranked, truth['smi'].to_dict())
+    for c, key in CLASS_KEYS.items():
         t = truth[truth['cls'] == c]['smi'].to_dict()
-        out[f'mrr_c{c}'] = mrr_at_k(ranked, t) if t else 0.0
+        if c != 4:
+            out[f'mrr_{key}'] = mrr_at_k(ranked, t) if t else 0.0
     out['mrr_mean'] = float(np.mean([out['mrr_c1'], out['mrr_c2'], out['mrr_c3']]))
     out['n'] = int(len(truth))
+    for c, key in CLASS_KEYS.items():
+        vals = [rr[m] for m in truth.index[truth['cls'] == c]]
+        if c == 4:
+            out['mrr_c2b'] = float(np.mean(vals)) if vals else 0.0
+        out[f'recall25_{key}'] = float(np.mean([v > 0 for v in vals])) if vals else 0.0
+    out['mrr_mean_b'] = float(np.mean([out['mrr_c1'], out['mrr_c2b'], out['mrr_c3']]))
+    out['mrr_lb_est'] = float(sum(w * out[f'mrr_{k}'] for k, w in LB_WEIGHTS.items()))
+    out['rr'] = rr
     return out
+
+
+def paired_bootstrap(rr_a: dict, rr_b: dict, n: int = 2000, seed: int = 0) -> dict:
+    """Mean per-molecule difference (b - a) over common molecules, with a 95% percentile bootstrap CI."""
+    common = sorted(set(rr_a) & set(rr_b))
+    if not common:
+        return {'diff': 0.0, 'lo': 0.0, 'hi': 0.0}
+    d = np.array([rr_b[m] - rr_a[m] for m in common])
+    idx = np.random.default_rng(seed).integers(0, len(d), size=(n, len(d)))
+    means = d[idx].mean(axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return {'diff': float(d.mean()), 'lo': float(lo), 'hi': float(hi)}

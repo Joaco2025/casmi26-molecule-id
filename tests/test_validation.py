@@ -8,7 +8,7 @@ from casmi.data import LIBRARY_COLUMNS, iter_spectra
 from casmi.fingerprints import morgan_packed
 from casmi.library import SpectralLibrary
 from casmi.metric import identity
-from casmi.validation import Holdout, build_holdout, evaluate
+from casmi.validation import Holdout, build_holdout, evaluate, paired_bootstrap, reciprocal_ranks
 from conftest import _row
 
 ALCOHOLS = ['C' * n + 'O' for n in range(10, 40)]
@@ -168,3 +168,56 @@ def test_load_v1_exclusions_without_lib_ik(tmp_path, val_meta, val_train):
     ex.pop('lib_ik')
     f.write_text(json.dumps(ex))
     assert Holdout.load(tmp_path / 'h').exclude_lib_ik == {}
+
+
+def test_class1_has_explicit_empty_lib_ik_and_plain_str(val_meta, val_train):
+    h = build_holdout(val_meta, val_train, TINY_NP, 5, 0)
+    c1 = [m for m in h.queries[h.queries.cls == 1].molecule_id.unique()]
+    assert c1 and all(h.exclude_lib_ik[m] == set() for m in c1)
+    iks = val_meta.drop_duplicates('ik')
+    fps = (iks.ik.to_numpy(), morgan_packed(iks.smiles.tolist()))
+    h = build_holdout(val_meta, val_train, TINY_NP, 5, 0, n_c2b=2, lib_fps=fps, c3_neighbour_tanimoto=0.7)
+    assert all(type(x) is str for v in h.exclude_lib_ik.values() for x in v)
+
+
+def _synthetic_holdout():
+    smiles = {1: 'CCO', 2: 'CCCO', 3: 'CCCCO', 4: 'CCCCCO'}
+    q = pd.DataFrame({'molecule_id': [f'm{c}' for c in smiles], 'cls': list(smiles),
+                      'truth_smiles': list(smiles.values())})
+    return Holdout(queries=q), smiles
+
+
+def test_reciprocal_ranks_zero_when_absent():
+    rr = reciprocal_ranks({'a': ['CCCC', 'CCO'], 'b': ['CCCC']}, {'a': 'CCO', 'b': 'CCO', 'c': 'CCO'})
+    assert rr == {'a': 0.5, 'b': 0.0, 'c': 0.0}
+
+
+def test_evaluate_reports_c2b_recall_and_lb_estimate():
+    h, s = _synthetic_holdout()
+    ranked = {'m1': [s[1]], 'm4': ['CCCC', s[4]], 'm2': ['CCCCCCCCCC'], 'm3': []}
+    r = evaluate(ranked, h)
+    assert r['mrr_c1'] == 1.0 and r['mrr_c2b'] == 0.5 and r['mrr_c2'] == r['mrr_c3'] == 0.0
+    assert r['recall25_c1'] == 1.0 and r['recall25_c2b'] == 1.0
+    assert r['recall25_c2'] == 0.0 and r['recall25_c3'] == 0.0
+    assert r['mrr_mean_b'] == pytest.approx((1.0 + 0.5 + 0.0) / 3)
+    assert r['mrr_lb_est'] == pytest.approx(0.16 * 1.0 + 0.45 * 0.5)
+    assert r['rr'] == {'m1': 1.0, 'm2': 0.0, 'm3': 0.0, 'm4': 0.5} and r['n'] == 4
+
+
+def test_evaluate_without_c2b_molecules_gives_zero():
+    h, s = _synthetic_holdout()
+    h.queries = h.queries[h.queries.cls != 4]
+    r = evaluate({}, h)
+    assert r['mrr_c2b'] == 0.0 and r['recall25_c2b'] == 0.0
+
+
+def test_paired_bootstrap_detects_uniform_gain():
+    a = {f'm{i}': 0.0 for i in range(50)}
+    b = {k: 1.0 for k in a}
+    out = paired_bootstrap(a, b)
+    assert out['diff'] == 1.0 and out['lo'] == out['hi'] == 1.0
+
+
+def test_paired_bootstrap_zero_when_identical():
+    a = {f'm{i}': i / 50 for i in range(50)}
+    assert paired_bootstrap(a, dict(a))['diff'] == 0.0
