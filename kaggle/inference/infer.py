@@ -12,11 +12,11 @@ import time
 from pathlib import Path
 
 T0 = time.time()
-
-# Ranker weights used for the submission (phase 1.5, job 2246790, 5 holdouts, reduced pool). analog=10 meets the exit
-# criterion: c2b +0.4477 [+0.4259, +0.4703] vs honest (>= +0.08, lo > 0) and c1 +0.0025 (drop <= 0.005);
-# analog=30 is excluded (c1 -0.0058). PROVISIONAL until measured on the full PubChem pool (reports/fase1_ledger.md).
-DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=10'
+# Ranker weights used for the submission: the honest config. analog=10 met the phase-1.5 exit criterion (job 2246790)
+# only on the REDUCED pool, where pop == 0 for every candidate (build_candidates sets n_sid=n_pmid=0 for
+# COCONUT/train rows), so analog was never weighed against pop. Re-decide on POOL=full (reports/fase1_ledger.md);
+# analog stays selectable with --weights 'pop=1,coconut=0,lib=2,analog=10'.
+DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=0'
 
 
 def find(pattern: str) -> Path:
@@ -44,6 +44,15 @@ def analog_warning(weights, analogs_path):
         return (f'WARNING: weights have analog={weights.analog:g} but no analogs/ asset was found '
                 '(Kaggle dataset lacks analogs/ or --analogs not given): ranking WITHOUT analog scores')
     return None
+
+
+def check_analogs_rows(analogs, lib):
+    """(analogs or None, warning or None): an index built on a different library must not be used."""
+    n = getattr(analogs, 'n_rows', None)
+    if analogs is not None and n is not None and n != len(lib.meta):
+        return None, (f'WARNING: analogs index was built on {n} library rows but the library has {len(lib.meta)}: '
+                      'analogs DISABLED for this run (ranking WITHOUT analog scores); rebuild the analogs/ asset')
+    return analogs, None
 
 
 def kaggle_setup():
@@ -102,6 +111,9 @@ def main():
     if warn:
         print(warn, file=sys.stderr, flush=True)
     analogs = AnalogIndex.load(paths['analogs'], mmap=True) if paths['analogs'] and weights.analog != 0 else None
+    analogs, warn = check_analogs_rows(analogs, lib)
+    if warn:
+        print(warn, file=sys.stderr, flush=True)
     print(f'weights={weights} analogs={"on" if analogs is not None else "off"}', flush=True)
     test = pd.read_parquet(paths['test'])
     sample = (pd.read_csv(paths['sample']) if paths['sample'] else
