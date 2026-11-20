@@ -1,4 +1,6 @@
 """Phase-1 rule ranker: library matches first, then the mass-matched pool ordered by the popularity prior."""
+import logging
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -10,6 +12,7 @@ from casmi.fingerprints import morgan_packed
 from casmi.metric import identity, std_ik14
 from casmi.spectra import clean_peaks
 
+log = logging.getLogger(__name__)
 PROTON = ADDUCT_DELTA['[M+H]+']
 PPM_LADDER = (10.0, 20.0, 50.0)
 SHORTLIST = 60
@@ -34,8 +37,11 @@ class RankWeights:
                 raise ValueError(f'invalid rank weight {part!r}; keys: pop, coconut, lib, analog')
             try:
                 vals[key] = float(val)
+                finite = math.isfinite(vals[key])
             except ValueError:
                 raise ValueError(f'invalid rank weight value in {part!r}') from None
+            if not finite:
+                raise ValueError(f'rank weight must be finite in {part!r}')
         return cls(**vals)
 
 
@@ -101,13 +107,18 @@ def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows
     rest = pd.DataFrame({'smiles': pool['smiles'], 'score': score})
     only_lib = [(s, weights.lib * c) for k, (c, s) in lib_cos.items() if k not in set(pool['ik14'])]
     if analogs is not None and weights.analog != 0:
-        neigh = analog_neighbours(group, analogs, lib, exclude_lib_ik)
-        if len(neigh):
-            fps = morgan_packed(rest['smiles'].tolist() + [s for s, _ in only_lib])
-            bonus = weights.analog * analog_score(fps, morgan_packed(neigh['smiles'].tolist()),
-                                                  neigh['mcos'].to_numpy(float))
-            rest['score'] = rest['score'].to_numpy(float) + bonus[:len(rest)]
-            only_lib = [(s, v + b) for (s, v), b in zip(only_lib, bonus[len(rest):])]
+        try:   # a broken analog index must degrade to the non-analog ranking, not to the nearest-mass fallback
+            neigh = analog_neighbours(group, analogs, lib, exclude_lib_ik)
+            if len(neigh):
+                fps = morgan_packed(rest['smiles'].tolist() + [s for s, _ in only_lib])
+                bonus = weights.analog * analog_score(fps, morgan_packed(neigh['smiles'].tolist()),
+                                                      neigh['mcos'].to_numpy(float))
+                new_scores = rest['score'].to_numpy(float) + bonus[:len(rest)]
+                new_only = [(s, v + b) for (s, v), b in zip(only_lib, bonus[len(rest):])]
+                rest['score'], only_lib = new_scores, new_only
+        except (ValueError, MemoryError) as exc:
+            log.warning('analog bonus skipped for %s: %s', group['molecule_id'].iat[0]
+                        if 'molecule_id' in group and len(group) else '?', exc)
     if only_lib:
         rest = pd.concat([rest, pd.DataFrame(only_lib, columns=['smiles', 'score'])], ignore_index=True)
     rest = rest.sort_values('score', ascending=False, kind='stable')['smiles'].tolist()

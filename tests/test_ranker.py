@@ -187,3 +187,22 @@ def test_no_neighbours_leaves_order_unchanged(analog_setup, empty_peaks_group):
     a0 = rank_molecule(empty_peaks_group, lib, cand, weights=RankWeights(analog=0.0), analogs=idx)
     a5 = rank_molecule(empty_peaks_group, lib, cand, weights=RankWeights(analog=5.0), analogs=idx)
     assert a0 == a5 == rank_molecule(empty_peaks_group, lib, cand)
+
+
+@pytest.mark.parametrize('spec', ['pop=nan', 'lib=inf', 'analog=-inf'])
+def test_weights_reject_non_finite(spec):
+    with pytest.raises(ValueError):
+        RankWeights.parse(spec)
+
+
+@pytest.mark.parametrize('exc', [ValueError('n_rows mismatch'), MemoryError('boom')])
+def test_failing_analog_query_keeps_non_analog_ranking(analog_setup, caffeine_group, exc):
+    lib, idx, cand = analog_setup
+
+    class Broken:
+        def query(self, *a, **k):
+            raise exc
+
+    w = RankWeights(1.0, 0.0, 2.0, 100.0)
+    ref = rank_molecule(caffeine_group, lib, cand, weights=w, analogs=None)
+    assert rank_molecule(caffeine_group, lib, cand, weights=w, analogs=Broken()) == ref
