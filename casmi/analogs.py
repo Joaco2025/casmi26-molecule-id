@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from casmi.chem import ADDUCT_DELTA
-from casmi.spectra import N_BINS, _greedy_match, bin_indices, binned_from_weights
+from casmi.spectra import N_BINS, _greedy_match, _match_upper_bound, bin_indices, binned_from_weights
 
 KEY_COLUMNS = ['ik', 'smiles', 'mode']
 HIT_COLUMNS = ['ik', 'smiles', 'mcos', 'matched']
@@ -59,26 +59,64 @@ def _build_task(args):
 
 
 @numba.njit(cache=True)
-def _best_per_row(q_mz, q_it, q_ptr, q_prec, l_mz, l_it, l_npk, l_prec, tol, min_matched):
-    """Best modified cosine of each library row over the query spectra (pairs with fewer than
-    `min_matched` matched peaks are ignored; -1 if none qualifies)."""
-    n = l_npk.size
-    best = np.full(n, -1.0)
-    best_n = np.zeros(n, np.int64)
-    for r in range(n):
-        k = l_npk[r]
-        for s in range(q_ptr.size - 1):
-            a, b = q_ptr[s], q_ptr[s + 1]
-            sc, m = _greedy_match(q_mz[a:b], q_it[a:b], l_mz[r, :k], l_it[r, :k], q_prec[s] - l_prec[r], tol)
-            if m >= min_matched and sc > best[r]:
-                best[r] = sc
-                best_n[r] = m
-    return best, best_n
+def _best_per_key(q_mz, q_it, q_ptr, q_prec, l_mz, l_it, l_npk, l_prec, key_ptr, tol, min_matched,
+                  min_mcos, max_rows, prune):
+    """Best modified cosine per key (rows key_ptr[g]:key_ptr[g+1]) over all (row, query spectrum) pairs
+    with >= min_matched matched peaks; -1 if none. Returns (score, matched, local row index).
+
+    With `prune`, rows are visited by descending allocation-free upper bound (_match_upper_bound) and
+    the scan stops once the bound cannot beat the key's best so far or min_mcos; at most `max_rows`
+    rows (the highest-bound ones) are evaluated exactly. Without the cap the per-key max is exact."""
+    nk = key_ptr.size - 1
+    ns = q_ptr.size - 1
+    best = np.full(nk, -1.0)
+    best_n = np.zeros(nk, np.int64)
+    best_r = np.full(nk, -1, np.int64)
+    for g in range(nk):
+        a, b = key_ptr[g], key_ptr[g + 1]
+        nr = b - a
+        ub = np.full((nr, ns), -1.0)
+        row_ub = np.full(nr, -1.0)
+        if prune:
+            for t in range(nr):
+                r = a + t
+                kk = l_npk[r]
+                for s in range(ns):
+                    qa, qb = q_ptr[s], q_ptr[s + 1]
+                    u, m = _match_upper_bound(q_mz[qa:qb], q_it[qa:qb], l_mz[r, :kk], l_it[r, :kk],
+                                              q_prec[s] - l_prec[r], tol)
+                    if m >= min_matched:
+                        ub[t, s] = u
+                        if u > row_ub[t]:
+                            row_ub[t] = u
+            order = np.argsort(-row_ub, kind='mergesort')
+            limit = min(nr, max_rows)
+        else:
+            order = np.arange(nr)
+            limit = nr
+        for o in range(limit):
+            t = order[o]
+            r = a + t
+            if prune and (row_ub[t] < 0.0 or row_ub[t] < min_mcos or row_ub[t] <= best[g]):
+                break
+            kk = l_npk[r]
+            for s in range(ns):
+                if prune and (ub[t, s] < 0.0 or ub[t, s] <= best[g]):
+                    continue
+                qa, qb = q_ptr[s], q_ptr[s + 1]
+                sc, m = _greedy_match(q_mz[qa:qb], q_it[qa:qb], l_mz[r, :kk], l_it[r, :kk],
+                                      q_prec[s] - l_prec[r], tol)
+                if m >= min_matched and sc > best[g]:
+                    best[g] = sc
+                    best_n[g] = m
+                    best_r[g] = t
+    return best, best_n, best_r
 
 
 class AnalogIndex:
-    def __init__(self, vec: np.ndarray, keys: pd.DataFrame, rows: np.ndarray, rows_ptr: np.ndarray):
-        self.vec, self.keys = vec, keys
+    def __init__(self, vec: np.ndarray, keys: pd.DataFrame, rows: np.ndarray, rows_ptr: np.ndarray,
+                 n_rows: int = None):
+        self.vec, self.keys, self.n_rows = vec, keys, n_rows   # n_rows: len(lib.meta) at build time
         self.rows_by_key = (rows, rows_ptr)
         self._ik = keys['ik'].to_numpy()
         modes = keys['mode'].to_numpy()
@@ -101,7 +139,7 @@ class AnalogIndex:
         sel = sel.sort_values(['mode', 'ik', 'row'], kind='stable', ignore_index=True)
         if sel.empty:
             return cls(np.zeros((0, N_BINS), np.float16), pd.DataFrame(columns=KEY_COLUMNS),
-                       np.zeros(0, np.int64), np.zeros(1, np.int64))
+                       np.zeros(0, np.int64), np.zeros(1, np.int64), len(meta))
         mode, ik = sel['mode'].to_numpy(), sel['ik'].to_numpy()
         new = np.ones(len(sel), bool)
         new[1:] = (mode[1:] != mode[:-1]) | (ik[1:] != ik[:-1])
@@ -135,7 +173,7 @@ class AnalogIndex:
                     k0 += len(part)
         finally:
             _BUILD_ARRAYS = None
-        return cls(vec, keys, rows, ptr)
+        return cls(vec, keys, rows, ptr, len(meta))
 
     def save(self, path) -> None:
         path = Path(path)
@@ -144,13 +182,16 @@ class AnalogIndex:
         self.keys.to_parquet(path / 'keys.parquet', index=False)
         np.save(path / 'rows.npy', self.rows_by_key[0])
         np.save(path / 'rows_ptr.npy', self.rows_by_key[1])
+        if self.n_rows is not None:
+            np.save(path / 'n_rows.npy', np.int64(self.n_rows))
 
     @classmethod
     def load(cls, path, mmap: bool = True) -> 'AnalogIndex':
         path = Path(path)
         mode = 'r' if mmap else None
+        n_rows = int(np.load(path / 'n_rows.npy')) if (path / 'n_rows.npy').exists() else None
         return cls(np.load(path / 'vec.npy', mmap_mode=mode), pd.read_parquet(path / 'keys.parquet'),
-                   np.load(path / 'rows.npy'), np.load(path / 'rows_ptr.npy'))
+                   np.load(path / 'rows.npy'), np.load(path / 'rows_ptr.npy'), n_rows)
 
     def _lib_prec(self, lib) -> np.ndarray:
         if self._prec_cache[0] is not lib:
@@ -168,7 +209,7 @@ class AnalogIndex:
             e = min(s + QUERY_BLOCK, b)
             block = np.asarray(self.vec[s:e], np.float32)
             scores[s - a:e - a] = (block @ qt).max(axis=1)
-        if exclude_ik:
+        if exclude_ik is not None and len(exclude_ik):
             scores[np.isin(self._ik[a:b], list(exclude_ik))] = -np.inf
         cand = np.flatnonzero(np.isfinite(scores))
         if cand.size > top_n:
@@ -176,11 +217,25 @@ class AnalogIndex:
         return cand + a
 
     def query(self, spectra: list, mode: str, lib, exclude_ik=None, top_n: int = 200, k: int = 10,
-              min_matched: int = 4, min_mcos: float = 0.5, tol: float = 0.01) -> pd.DataFrame:
+              min_matched: int = 4, min_mcos: float = 0.5, tol: float = 0.01, max_rows_per_key: int = 64,
+              prune: bool = True) -> pd.DataFrame:
+        """Top-k analog structures. Query spectra are (mz, it, precursor_mz) in clean_peaks form.
+        `max_rows_per_key` (None = no cap) bounds the exact modified cosines per key to its highest
+        upper-bound rows; `prune=False` evaluates every row of every preselected key (reference path)."""
         empty = pd.DataFrame({'ik': pd.Series(dtype=object), 'smiles': pd.Series(dtype=object),
                               'mcos': pd.Series(dtype=float), 'matched': pd.Series(dtype=np.int64)})
-        spectra = [(np.asarray(m, np.float64).ravel(), np.asarray(w, np.float64).ravel(), float(p))
-                   for m, w, p in spectra if len(m)]
+        if self.n_rows is not None and len(lib.meta) != self.n_rows:
+            raise ValueError(f'library has {len(lib.meta)} rows but the index was built on {self.n_rows}')
+        clean = []
+        for m, w, p in spectra:
+            m = np.asarray(m, np.float64).ravel()
+            w = np.asarray(w, np.float64).ravel()
+            if m.size != w.size:
+                raise ValueError(f'query spectrum has {m.size} m/z values but {w.size} intensities')
+            if m.size:
+                order = np.argsort(m, kind='stable')
+                clean.append((m[order], w[order], float(p)))
+        spectra = clean
         if not spectra:
             return empty
         qvec = np.stack([binned_from_weights(m, w, p) for m, w, p in spectra])
@@ -190,22 +245,26 @@ class AnalogIndex:
         rows_all, ptr = self.rows_by_key
         lens = ptr[sel + 1] - ptr[sel]
         rows = np.concatenate([rows_all[ptr[i]:ptr[i + 1]] for i in sel])
-        key_of_row = np.repeat(sel, lens)
 
         q_ptr = np.zeros(len(spectra) + 1, np.int64)
         q_ptr[1:] = np.cumsum([m.size for m, _, _ in spectra])
         q_mz = np.concatenate([m for m, _, _ in spectra])
         q_it = np.concatenate([w for _, w, _ in spectra])
         q_prec = np.array([p for _, _, p in spectra], np.float64)
-        best, best_n = _best_per_row(q_mz, q_it, q_ptr, q_prec,
-                                     np.asarray(lib.mz[rows], np.float64), np.asarray(lib.it[rows], np.float64),
-                                     np.asarray(lib.npk[rows], np.int64), self._lib_prec(lib)[rows],
-                                     tol, min_matched)
+        key_ptr = np.zeros(sel.size + 1, np.int64)
+        key_ptr[1:] = np.cumsum(lens)
+        cap = np.iinfo(np.int64).max if max_rows_per_key is None else int(max_rows_per_key)
+        best, best_n, best_t = _best_per_key(q_mz, q_it, q_ptr, q_prec,
+                                             np.asarray(lib.mz[rows], np.float64),
+                                             np.asarray(lib.it[rows], np.float64),
+                                             np.asarray(lib.npk[rows], np.int64), self._lib_prec(lib)[rows],
+                                             key_ptr, tol, min_matched, min_mcos, cap, prune)
         ok = (best >= 0) & (best >= min_mcos)
         if not ok.any():
             return empty
-        hits = pd.DataFrame({'key': key_of_row[ok], 'row': rows[ok], 'mcos': best[ok], 'matched': best_n[ok]})
-        hits = hits.sort_values('mcos', ascending=False, kind='stable').drop_duplicates('key').head(k)
+        hits = pd.DataFrame({'key': sel[ok], 'row': rows[key_ptr[:-1][ok] + best_t[ok]],
+                             'mcos': best[ok], 'matched': best_n[ok]})
+        hits = hits.sort_values('mcos', ascending=False, kind='stable').head(k)
         smiles = lib.meta['smiles'].to_numpy()
         return pd.DataFrame({'ik': self._ik[hits['key'].to_numpy()], 'smiles': smiles[hits['row'].to_numpy()],
                              'mcos': hits['mcos'].to_numpy(float), 'matched': hits['matched'].to_numpy(np.int64)})

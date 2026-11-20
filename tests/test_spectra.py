@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from casmi.spectra import binned_vector, clean_peaks, cosine, modified_cosine
+from casmi.spectra import binned_vector, clean_peaks, cosine, modified_cosine, modified_cosine_bound
 
 
 def test_clean_drops_above_precursor_and_noise():
@@ -73,3 +73,19 @@ def test_binned_vector_bins_fragments_and_losses():
 def test_binned_vector_empty_is_zero():
     v = binned_vector(np.array([5000.0]), np.array([1.0]), 100.0)
     assert v.shape == (1800,) and not v.any()
+
+
+def test_modified_cosine_bound_dominates_score():
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        na, nb = rng.integers(1, 30, size=2)
+        prec_a = rng.uniform(150, 400)
+        prec_b = prec_a + rng.choice([0.0, 0.004, 14.01565, -28.0313, rng.uniform(-50, 50)])
+        base = np.round(rng.uniform(50, 140, size=40), 2)
+        mz_a = np.sort(rng.choice(base, na, replace=False) + rng.normal(0, 0.004, na))
+        mz_b = np.sort(np.concatenate([rng.choice(base, nb // 2, replace=False),
+                                       rng.choice(base, nb - nb // 2, replace=False) + prec_b - prec_a]))
+        it_a, it_b = rng.uniform(0.01, 1, na), rng.uniform(0.01, 1, nb)
+        s, n = modified_cosine(mz_a, it_a, prec_a, mz_b, it_b, prec_b)
+        ub, n_ub = modified_cosine_bound(mz_a, it_a, prec_a, mz_b, it_b, prec_b)
+        assert ub >= s - 1e-12 and n_ub >= n

@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from casmi.analogs import AnalogIndex
 from casmi.data import LIBRARY_COLUMNS, iter_spectra
@@ -97,3 +98,59 @@ def test_build_parallel_chunks_match_serial(tiny_library, monkeypatch):
     monkeypatch.setattr(analogs, 'ROW_BLOCK', 1)
     parallel = AnalogIndex.build(tiny_library, exclude_libs=(), workers=2)
     assert np.array_equal(parallel.vec, serial.vec) and parallel.keys.equals(serial.keys)
+
+
+def _queries():
+    from casmi.spectra import clean_peaks
+    from conftest import CAFF_FRAGS, CAFF_INTS
+    caff = clean_peaks(np.array(CAFF_FRAGS), np.array(CAFF_INTS), 195.087652)
+    theo = clean_peaks(np.array([53.04, 68.05, 96.06, 124.05, 163.06]) + 14.01565,
+                       np.array([0.2, 0.4, 0.6, 1.0, 0.3]), 195.087652)
+    glc = clean_peaks(np.array([59.013, 71.013, 89.024, 101.024]), np.array([0.5, 0.6, 1.0, 0.4]), 179.056112)
+    return [([(caff[0], caff[1], 195.087652)], 'positive'),
+            ([(caff[0], caff[1], 195.087652), (theo[0], theo[1], 195.087652)], 'positive'),
+            ([(glc[0], glc[1], 179.056112)], 'negative')]
+
+
+def test_pruning_does_not_change_results(tiny_library):
+    idx = AnalogIndex.build(tiny_library, exclude_libs=(), workers=1)
+    for spectra, mode in _queries():
+        for mm, mc in [(1, 0.0), (3, 0.0), (3, 0.5), (4, 0.5)]:
+            ref = idx.query(spectra, mode, tiny_library, min_matched=mm, min_mcos=mc, prune=False)
+            got = idx.query(spectra, mode, tiny_library, min_matched=mm, min_mcos=mc)
+            pd.testing.assert_frame_equal(got, ref)
+            assert not ref.empty or mc > 0
+
+
+def test_row_cap_only_lowers_scores(tiny_library):
+    idx = AnalogIndex.build(tiny_library, exclude_libs=(), workers=1)
+    spectra, mode = _queries()[1]
+    ref = idx.query(spectra, mode, tiny_library, min_matched=1, min_mcos=0.0, prune=False).set_index('ik')
+    capped = idx.query(spectra, mode, tiny_library, min_matched=1, min_mcos=0.0, max_rows_per_key=1)
+    assert len(capped) and all(r.mcos <= ref.mcos[r.ik] + 1e-12 for r in capped.itertuples())
+
+
+def test_query_rejects_other_library(tiny_library, tmp_path):
+    idx = AnalogIndex.build(tiny_library, workers=1)
+    frame = pd.concat([tiny_train_frame(), tiny_train_frame().iloc[[2]]], ignore_index=True)
+    path = tmp_path / 'other.parquet'
+    frame.to_parquet(path)
+    other = SpectralLibrary.build(iter_spectra(str(path), LIBRARY_COLUMNS), workers=1)
+    spectra, mode = _queries()[0]
+    with pytest.raises(ValueError):
+        idx.query(spectra, mode, other)
+    idx.save(tmp_path / 'idx')
+    with pytest.raises(ValueError):
+        AnalogIndex.load(tmp_path / 'idx').query(spectra, mode, other)
+
+
+def test_query_exclude_ik_array_and_peak_validation(tiny_library):
+    idx = AnalogIndex.build(tiny_library, exclude_libs=(), workers=1)
+    spectra, mode = _queries()[0]
+    hits = idx.query(spectra, mode, tiny_library, exclude_ik=np.array([identity(CAFFEINE)]), min_matched=3)
+    assert identity(CAFFEINE) not in set(hits.ik)
+    m, w, p = spectra[0]
+    rev = idx.query([(m[::-1], w[::-1], p)], mode, tiny_library, min_matched=3)
+    pd.testing.assert_frame_equal(rev, idx.query(spectra, mode, tiny_library, min_matched=3))
+    with pytest.raises(ValueError):
+        idx.query([(m, w[:-1], p)], mode, tiny_library)

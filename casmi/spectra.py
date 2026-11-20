@@ -48,6 +48,54 @@ def _collect_pairs(mz_a, it_a, mz_b, it_b, shift, tol, pa, pb, pw, k):
 
 
 @numba.njit(cache=True)
+def _count_pairs(mz_a, mz_b, shift, tol):
+    # Number of pairs _collect_pairs would emit (lets _greedy_match allocate exactly).
+    na, nb = mz_a.size, mz_b.size
+    k = 0
+    lo = 0
+    hi = 0
+    for i in range(na):
+        while lo < nb and mz_b[lo] + shift < mz_a[i] - tol:
+            lo += 1
+        if hi < lo:
+            hi = lo
+        while hi < nb and mz_b[hi] + shift <= mz_a[i] + tol:
+            hi += 1
+        k += hi - lo
+    return k
+
+
+@numba.njit(cache=True)
+def _match_upper_bound(mz_a, it_a, mz_b, it_b, shift, tol):
+    """Allocation-free upper bound of _greedy_match: score_ub = sum_i max_j it_a[i]*it_b[j] over the
+    direct (+ shifted if |shift| > tol) candidates of a-peak i, same normalisation; matched_ub = number
+    of a-peaks with any candidate. One-to-one greedy score <= score_ub and matched <= matched_ub."""
+    na, nb = mz_a.size, mz_b.size
+    if na == 0 or nb == 0:
+        return 0.0, 0
+    use_shift = abs(shift) > tol
+    total = 0.0
+    n = 0
+    for i in range(na):
+        best = -1.0
+        for p in range(2 if use_shift else 1):
+            d = shift if p == 1 else 0.0
+            j = np.searchsorted(mz_b, mz_a[i] - tol - d - 1e-6)
+            while j < nb and mz_b[j] + d < mz_a[i] - tol:   # same comparison as _collect_pairs
+                j += 1
+            while j < nb and mz_b[j] + d <= mz_a[i] + tol:
+                w = it_a[i] * it_b[j]
+                if w > best:
+                    best = w
+                j += 1
+        if best >= 0.0:
+            total += best
+            n += 1
+    norm = np.sqrt(np.sum(it_a.astype(np.float64) ** 2) * np.sum(it_b.astype(np.float64) ** 2))
+    return (total / norm if norm > 0 else 0.0), n
+
+
+@numba.njit(cache=True)
 def _greedy_match(mz_a, it_a, mz_b, it_b, shift, tol):
     """Greedy one-to-one matching by product weight over direct pairs and, if |shift| > tol,
     pairs shifted by `shift` (= prec_a - prec_b). Normalised like the plain cosine."""
@@ -55,7 +103,11 @@ def _greedy_match(mz_a, it_a, mz_b, it_b, shift, tol):
     if na == 0 or nb == 0:
         return 0.0, 0
     use_shift = abs(shift) > tol
-    cap = na * nb * (2 if use_shift else 1)
+    cap = _count_pairs(mz_a, mz_b, 0.0, tol)
+    if use_shift:
+        cap += _count_pairs(mz_a, mz_b, shift, tol)
+    if cap == 0:
+        return 0.0, 0
     pa = np.empty(cap, np.int64)
     pb = np.empty(cap, np.int64)
     pw = np.empty(cap, np.float64)
@@ -155,3 +207,11 @@ def binned_vector(mz, it, precursor_mz) -> np.ndarray:
     if w.size:
         w /= np.linalg.norm(w)
     return binned_from_weights(mz[keep], w, precursor_mz)
+
+
+def modified_cosine_bound(mz_a, it_a, prec_a, mz_b, it_b, prec_b, tol: float = 0.01):
+    """Upper bound (score, matched) of modified_cosine for the same inputs (see _match_upper_bound)."""
+    mz_a, it_a = _sorted64(mz_a, it_a)
+    mz_b, it_b = _sorted64(mz_b, it_b)
+    s, n = _match_upper_bound(mz_a, it_a, mz_b, it_b, float(prec_a) - float(prec_b), tol)
+    return float(s), int(n)
