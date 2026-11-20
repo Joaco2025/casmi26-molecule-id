@@ -1,50 +1,68 @@
-# Correr el proyecto en yuca
+# CASMI26 en yuca (ACARUS, SLURM)
 
-Todo se ejecuta desde la raíz del repo. Los scripts son bash plano (sin SLURM). Si yuca usa un gestor de colas, envuelve `run_phase1.sh` en tu script de `sbatch`/`qsub`.
+El flujo sigue las reglas de la skill `yuca-hpc-ops`:
+- el código llega por `git push`;
+- todo cómputo va por `sbatch` en nodos de cómputo, nunca en el login;
+- nada se descarga desde el clúster, porque el proxy Fortinet inspecciona HTTPS;
+- nada se borra en remoto.
 
-## 1. Desde el laptop: enviar el proyecto
+Raíz remota por defecto: `CASMI_ROOT=/lustre/proyectos/p082/casmi26`. Antes, confirma la cuota con `ssh yuca 'lfs quota -h -g p082 /lustre'`. Ocupa ~35 GB en total (bundle 0.4, datos 3, fuentes externas ~7, artefactos ~7), y en Lustre eso es nivel 2: necesita tu visto bueno. Si prefieres otra ruta, exporta `CASMI_ROOT` en la laptop y antepónlo también a cada `sbatch` en yuca (`CASMI_ROOT=... sbatch ...`).
 
-```bash
-deploy/yuca/sync_to_yuca.sh yuca ~/Enveda-CASMI-Kaggle
+```
+$CASMI_ROOT/
+  code/      repo git (push desde la laptop; data -> ../data)
+  bundle/    Python 3.12 portable + uv + wheelhouse (offline)
+  data/      train/test/sample + external/ (PubChem, COCONUT) + artifacts/ (se crean una vez)
+  runs/<JOBID>/  reportes y submissions de cada job
 ```
 
-- Copia código, docs y `~/.kaggle/access_token` (credencial de la API de Kaggle). No copia `.venv` ni `data/`.
-- Con `WITH_DATA=1` también envía los 3 GB de datos de la competencia, en vez de bajarlos de nuevo en yuca.
-- Si tu host SSH no se llama `yuca`, pasa el nombre o la IP como primer argumento.
-
-## 2. En yuca: crear el entorno
+## 0. Una sola vez: repo remoto
 
 ```bash
-cd ~/Enveda-CASMI-Kaggle && deploy/yuca/setup_env.sh
+ssh yuca 'mkdir -p /lustre/proyectos/p082/casmi26/code && cd /lustre/proyectos/p082/casmi26/code && git init -q -b fase1 && git config receive.denyCurrentBranch updateInstead'
+git remote add yuca yuca:/lustre/proyectos/p082/casmi26/code
 ```
 
-Instala `uv` si falta, crea `.venv` (Python 3.12) con las versiones fijadas en `requirements.txt` (RDKit 2026.3.3, el pin de la métrica) y corre la suite de tests.
-
-## 3. En yuca: pipeline de la Fase 1
+## 1. Laptop: preparar y enviar
 
 ```bash
-mkdir -p logs && nohup deploy/yuca/run_phase1.sh > logs/phase1.log 2>&1 &
-tail -f logs/phase1.log
+deploy/yuca/stage_bundle.sh                 # ~370 MB: Python portable + uv + wheels
+ONLY_COCONUT=0 scripts/download_external.sh # PubChem Extras en streaming + COCONUT: ~13 GB de descarga, ~7 GB en disco
+git push yuca fase1                          # el código
+deploy/yuca/push_payload.sh                  # bundle + datos de la competencia + fuentes externas (rsync, sin --delete)
 ```
 
-Pasos, cada uno se salta si su salida ya existe:
+`push_payload.sh` acepta un subconjunto, por ejemplo `deploy/yuca/push_payload.sh bundle`. Rechaza cualquier `CASMI_ROOT` que no sea `/lustre/.../casmi26`.
 
-| paso | salida | recursos aproximados |
-|---|---|---|
-| datos de la competencia | `data/train.parquet` | 3 GB de disco |
-| fuentes externas (PubChem Extras en streaming + COCONUT) | `data/external/` | ~7 GB de disco, ~13 GB de descarga |
-| librería espectral | `data/artifacts/library/` | ~1.3 GB, < 10 GB de RAM |
-| pool de candidatos (duckdb) | `data/artifacts/candidates.parquet` | 4–7 GB, `DUCKDB_MEM` (24 GB por defecto) de RAM y ~15 GB temporales en `data/tmp` |
-| holdout de 3 escenarios | `data/artifacts/holdout/` | pequeño |
-| validación local | `reports/validation_<fecha>_full.json` | CPU |
-| prueba de tiempo de inferencia | `data/holdout_submission.csv` | CPU, 4 workers (como Kaggle) |
-
-Variables útiles: `WORKERS=32`, `DUCKDB_MEM=48GB`. Con `UPLOAD=1` además sube el dataset `jqnx25/casmi26-ruta3-assets` a Kaggle; sube unos 7 GB, así que solo úsalo cuando quieras publicar los artefactos.
-
-Necesitas ~35 GB libres en el disco del proyecto.
-
-## 4. Traer resultados de vuelta (opcional)
+## 2. Yuca: entorno y pipeline
 
 ```bash
-rsync -avh yuca:~/Enveda-CASMI-Kaggle/reports/ reports/
+ssh yuca 'cd /lustre/proyectos/p082/casmi26/code && mkdir -p logs && sbatch --test-only jobs/casmi_setup.slurm'
+ssh yuca 'cd /lustre/proyectos/p082/casmi26/code && sbatch jobs/casmi_setup.slurm'     # ~5 min: venv offline + tests
+ssh yuca 'cd /lustre/proyectos/p082/casmi26/code && sbatch jobs/casmi_phase1.slurm'    # CPU 32, 96 GB, ≤6 h
+ssh yuca 'squeue -u $USER'                                                            # como mucho cada 60 s
 ```
+
+| job | recursos | lee | escribe |
+|---|---|---|---|
+| `casmi_setup` | 4 CPU, 8 GB, 30 min | `bundle/` | `code/.venv`, enlace `code/data` |
+| `casmi_phase1` | 32 CPU, 96 GB, 6 h, partición `cpu` | `data/`, `data/external/` | `data/artifacts/{library,candidates.parquet,holdout}` (solo si no existen; se escriben en `/scratch` y se mueven al final) y `runs/<JOBID>/` |
+
+`DUCKDB_MEM` (por defecto 80GB) controla la RAM de DuckDB; sus temporales van a `/scratch` del nodo.
+
+## 3. Laptop: traer resultados
+
+```bash
+deploy/yuca/pull_results.sh        # reportes de runs/ → reports/yuca/
+deploy/yuca/pull_results.sh pool   # además el pool completo (~5 GB) para subirlo a Kaggle desde la laptop
+```
+
+Kaggle no es alcanzable desde yuca. Para publicar el pool completo:
+1. Renombra `data/artifacts/candidates_full.parquet` a `candidates.parquet`.
+2. Corre `scripts/stage_kaggle_assets.sh`.
+3. Corre `.venv/bin/kaggle datasets version -p kaggle/assets --dir-mode zip -m "full pool"`.
+
+## Seguridad
+
+- Ningún script borra en remoto. Los parciales quedan en `/scratch`, que se purga solo.
+- No hay `curl | sh`, `nohup` ni credenciales copiadas: la API de Kaggle se usa solo desde la laptop.
