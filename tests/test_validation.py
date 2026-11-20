@@ -228,3 +228,21 @@ def test_paired_bootstrap_negative_diff_when_b_worse():
     b = {k: 0.0 for k in a}
     out = paired_bootstrap(a, b)
     assert out['diff'] == -1.0 and out['lo'] == out['hi'] == -1.0
+
+
+def test_paired_bootstrap_by_class_filters_molecules():
+    from casmi.validation import paired_bootstrap_by_class
+    a = {f'0:m{i}': 0.0 for i in range(40)}
+    b = {k: (1.0 if int(k.split('m')[1]) < 20 else 0.5) for k in a}
+    classes = {k: ('c1' if int(k.split('m')[1]) < 20 else 'c2b') for k in a}
+    out = paired_bootstrap_by_class(a, b, classes)
+    assert set(out) == {'c1', 'c2b'}
+    assert out['c1']['diff'] == 1.0 and out['c1']['lo'] == out['c1']['hi'] == 1.0
+    assert out['c2b']['diff'] == 0.5 and out['c2b']['lo'] == out['c2b']['hi'] == 0.5
+    assert out['c2b']['n'] == 20 and out['c1']['n'] == 20
+
+
+def test_paired_bootstrap_by_class_ignores_unclassified_molecules():
+    from casmi.validation import paired_bootstrap_by_class
+    out = paired_bootstrap_by_class({'x': 0.0, 'y': 0.0}, {'x': 1.0, 'y': 1.0}, {'x': 'c3'})
+    assert set(out) == {'c3'} and out['c3']['n'] == 1

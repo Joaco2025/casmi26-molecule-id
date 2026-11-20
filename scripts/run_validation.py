@@ -20,7 +20,7 @@ from casmi.candidates import CandidateIndex  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.ranker import RankWeights, rank_molecule  # noqa: E402
 from casmi.submit import make_submission  # noqa: E402
-from casmi.validation import Holdout, evaluate, paired_bootstrap  # noqa: E402
+from casmi.validation import CLASS_KEYS, Holdout, evaluate, paired_bootstrap, paired_bootstrap_by_class  # noqa: E402
 
 
 def aggregate(per_holdout: list) -> dict:
@@ -55,6 +55,8 @@ def main():
 
     report = {'tag': args.tag, 'tau': args.tau, 'holdouts': args.holdouts, 'results': {}}
     rr_all = {}   # weights spec -> {"<holdout i>:<molecule_id>": rr}, in memory only
+    cls_of = {f'{i}:{m}': CLASS_KEYS[int(c)] for i, (_, h) in enumerate(holdouts)
+              for m, c in h.queries.groupby('molecule_id')['cls'].first().items()}
     for spec, w in configs:
         per_holdout, rr_all[spec] = {}, {}
         for i, (path, h) in enumerate(holdouts):
@@ -82,6 +84,10 @@ def main():
     for spec, _ in configs[1:]:
         boot = paired_bootstrap(rr_all[base], rr_all[spec])
         report['results'][spec]['bootstrap_vs_first'] = boot
+        by_cls = paired_bootstrap_by_class(rr_all[base], rr_all[spec], cls_of)
+        report['results'][spec]['bootstrap_vs_first_by_class'] = by_cls
+        for key, b in by_cls.items():
+            print(f'[{spec}] vs [{base}] class {key} n={b["n"]} diff={b["diff"]:+.4f} CI95=({b["lo"]:+.4f}, {b["hi"]:+.4f})', flush=True)
         print(f'[{spec}] vs [{base}] diff={boot["diff"]:+.4f} CI95=({boot["lo"]:+.4f}, {boot["hi"]:+.4f})', flush=True)
 
     out = Path('reports') / f'validation_{dt.date.today().isoformat()}_{args.tag}.json'

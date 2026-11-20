@@ -185,3 +185,14 @@ def paired_bootstrap(rr_a: dict, rr_b: dict, n: int = 2000, seed: int = 0) -> di
     means = d[idx].mean(axis=1)
     lo, hi = np.percentile(means, [2.5, 97.5])
     return {'diff': float(d.mean()), 'lo': float(lo), 'hi': float(hi)}
+
+
+def paired_bootstrap_by_class(rr_a: dict, rr_b: dict, classes: dict, n: int = 2000, seed: int = 0) -> dict:
+    """paired_bootstrap restricted to each class; `classes` maps a molecule key to its class key (c1, c2, c3, c2b)."""
+    out = {}
+    for key in sorted(set(classes.values())):
+        mols = {m for m, c in classes.items() if c == key}
+        a = {m: v for m, v in rr_a.items() if m in mols}
+        b = {m: v for m, v in rr_b.items() if m in mols}
+        out[key] = {**paired_bootstrap(a, b, n=n, seed=seed), 'n': len(set(a) & set(b))}
+    return out
