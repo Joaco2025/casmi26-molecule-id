@@ -1,0 +1,63 @@
+"""Phase-1 rule ranker: library matches first, then the mass-matched pool ordered by the popularity prior."""
+import numpy as np
+import pandas as pd
+
+from casmi.chem import ADDUCT_DELTA, neutral_mass
+from casmi.metric import identity, std_ik14
+from casmi.spectra import clean_peaks
+
+PROTON = ADDUCT_DELTA['[M+H]+']
+PPM_LADDER = (10.0, 20.0, 50.0)
+SHORTLIST = 60
+MAX_OUT = 25
+
+
+def molecule_mass(group: pd.DataFrame):
+    masses = [neutral_mass(p, a) for p, a in zip(group['precursor_mz'], group['adduct'])]
+    masses = [m for m in masses if m is not None]
+    if masses:
+        return float(np.median(masses))
+    sign = np.where(group['ionization_mode'] == 'negative', 1.0, -1.0)
+    return float(np.median(group['precursor_mz'].to_numpy() + sign * PROTON))
+
+
+def _pool(idx, mass, exclude_ik14) -> pd.DataFrame:
+    for tol in PPM_LADDER:
+        df = idx.query(mass, tol, exclude_ik14=exclude_ik14)
+        if len(df):
+            return df
+    df = idx.nearest(mass, MAX_OUT)
+    return df[~df['ik14'].isin(exclude_ik14 or set())]
+
+
+def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows=None,
+                  exclude_ik14=None, exclude_ident=None) -> list:
+    mass = molecule_mass(group)
+    mode = group['ionization_mode'].mode().iat[0]
+    spectra = [clean_peaks(a, b, p) for a, b, p in
+               zip(group['ms2_mzs'], group['ms2_normalized_intensities'], group['precursor_mz'])]
+    hits = lib.query([s for s in spectra if s[0].size], mass, mode, exclude_rows=exclude_rows)
+
+    first = hits[hits['lib_cos'] >= tau]['smiles'].tolist()
+    pool = _pool(idx, mass, exclude_ik14)
+    lib_cos = {}
+    for smi, cos in zip(hits['smiles'], hits['lib_cos']):
+        lib_cos.setdefault(std_ik14(smi), (cos, smi))
+    score = pool['pop'].to_numpy(float) + pool['in_coconut'].to_numpy(float) + \
+        2.0 * np.array([lib_cos.get(k, (0.0, None))[0] for k in pool['ik14']])
+    rest = pd.DataFrame({'smiles': pool['smiles'], 'score': score})
+    only_lib = [(s, 2.0 * c) for k, (c, s) in lib_cos.items() if k not in set(pool['ik14'])]
+    if only_lib:
+        rest = pd.concat([rest, pd.DataFrame(only_lib, columns=['smiles', 'score'])], ignore_index=True)
+    rest = rest.sort_values('score', ascending=False, kind='stable')['smiles'].tolist()
+
+    out, seen = [], set(exclude_ident or ())
+    for smi in (first + rest)[:SHORTLIST]:
+        key = identity(smi)
+        if key is None or key in seen:
+            continue
+        seen.add(key)
+        out.append(smi)
+        if len(out) == MAX_OUT:
+            break
+    return out

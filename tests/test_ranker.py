@@ -1,0 +1,85 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from casmi.candidates import CandidateIndex, write_candidates
+from casmi.metric import identity
+from casmi.ranker import rank_molecule
+from conftest import CAFF_FRAGS, CAFF_INTS, CAFFEINE, tiny_pool_frame
+
+
+def _group(prec, mzs, ints, adduct='[M+H]+', mode='positive', n=2):
+    return pd.DataFrame([dict(molecule_id='m_x', spectrum_id=f's{i}', ms2_mzs=np.array(mzs, float),
+                              ms2_normalized_intensities=np.array(ints, float), adduct=adduct,
+                              ionization_mode=mode, precursor_mz=prec) for i in range(n)])
+
+
+@pytest.fixture
+def tiny_index(tmp_path):
+    path = tmp_path / 'pool.parquet'
+    write_candidates(tiny_pool_frame(), path, row_group_size=2)
+    return CandidateIndex(path)
+
+
+@pytest.fixture
+def tiny_index_with_bad_smiles(tmp_path):
+    extra = pd.DataFrame({'smiles': ['C1CC(', CAFFEINE], 'ik14': ['BADBADBADBADBA', 'RYYVLZVUVIJVGX'],
+                          'formula': ['C8H10N4O2'] * 2, 'mono_mass': [194.080376] * 2, 'n_sid': [10**6, 10**5],
+                          'n_pmid': [10**6, 10**5], 'in_coconut': [False] * 2, 'in_train': [False] * 2})
+    path = tmp_path / 'pool_bad.parquet'
+    write_candidates(pd.concat([tiny_pool_frame(), extra], ignore_index=True), path, row_group_size=3)
+    return CandidateIndex(path)
+
+
+@pytest.fixture
+def caffeine_group():
+    return _group(195.087652, CAFF_FRAGS, CAFF_INTS)
+
+
+@pytest.fixture
+def weird_mass_group():
+    return _group(1000.5, [100.0, 200.0, 300.0], [1.0, 0.5, 0.2])
+
+
+@pytest.fixture
+def empty_peaks_group():
+    return _group(195.087652, [400.0, 500.0], [1.0, 0.5])
+
+
+def test_library_hit_ranks_first(tiny_library, tiny_index, caffeine_group):
+    out = rank_molecule(caffeine_group, tiny_library, tiny_index)
+    assert identity(out[0]) == identity(CAFFEINE)
+
+
+def test_isomer_follows_by_prior(tiny_library, tiny_index, caffeine_group):
+    out = rank_molecule(caffeine_group, tiny_library, tiny_index)
+    assert len(out) == 2 and identity(out[1]) == identity('Cn1cnc2c1n(C)c(=O)n(C)c2=O')
+
+
+def test_never_empty_far_mass(tiny_library, tiny_index, weird_mass_group):
+    out = rank_molecule(weird_mass_group, tiny_library, tiny_index)
+    assert 1 <= len(out) <= 25 and all(out)
+
+
+def test_unparseable_and_duplicates_dropped(tiny_library, tiny_index_with_bad_smiles, caffeine_group):
+    out = rank_molecule(caffeine_group, tiny_library, tiny_index_with_bad_smiles)
+    keys = [identity(s) for s in out]
+    assert None not in keys and len(keys) == len(set(keys))
+
+
+def test_all_spectra_empty_falls_back_to_prior(tiny_library, tiny_index, empty_peaks_group):
+    out = rank_molecule(empty_peaks_group, tiny_library, tiny_index)
+    assert identity(out[0]) == identity(CAFFEINE)
+
+
+def test_unknown_adduct_uses_proton_fallback(tiny_library, tiny_index):
+    out = rank_molecule(_group(195.087652, CAFF_FRAGS, CAFF_INTS, adduct='[M+X]+'), tiny_library, tiny_index)
+    assert identity(out[0]) == identity(CAFFEINE)
+
+
+def test_exclusions_respected(tiny_library, tiny_index, caffeine_group):
+    caf = identity(CAFFEINE)
+    rows = tiny_library.meta.row[tiny_library.meta.ik == caf].to_numpy()
+    out = rank_molecule(caffeine_group, tiny_library, tiny_index, exclude_rows=rows,
+                        exclude_ik14={'RYYVLZVUVIJVGH'}, exclude_ident={caf})
+    assert caf not in {identity(s) for s in out} and len(out) >= 1
