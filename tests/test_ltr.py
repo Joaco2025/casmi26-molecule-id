@@ -143,7 +143,7 @@ def _tiny():
     rows['truth_ident'] = [identity('CCO')] * 3 + [identity('CCC')] * 2
     mols = pd.DataFrame({'variant': 'v', 'seed': 0, 'molecule_id': ['a', 'b', 'c'], 'cls': [2, 1, 3],
                          'truth_ident': [identity('CCO'), identity('CCC'), identity('CCN')],
-                         'first': ['', 'CCC', '']})
+                         'first': ['', 'CCC', ''], 'truth_rank': [2, -1, -1]})
     return rows, mols
 
 
@@ -285,3 +285,32 @@ def test_train_requires_enc_columns_when_requested():
     with pytest.raises(ValueError, match='enc_cos'):
         tl.require_columns(rows, ['lib_cos', 'enc_cos'])
     tl.require_columns(rows, ['lib_cos'])
+
+
+def test_apply_exclusions_c3_truth_is_not_a_positive():
+    from casmi.ltr import train_lambdarank
+    m = _load_tl()
+    rows, mols = _tiny()
+    ci = rows['truth_ident'].iat[0]
+    mols['cls'] = [3, 1, 3]       # molecule a plays a class-3 molecule whose truth identity is excluded
+    rows2, mols2 = m.apply_exclusions(rows, mols, {'v:0:a': {ci}})
+    assert len(rows2) == len(rows) - 1 and rows2['label'].sum() == 0       # truth row (label 1) dropped
+    scores = np.arange(len(rows2), dtype=float)[::-1]
+    assert m.oof_rr(rows2, mols2, scores, 10)['v:0:a'] == 0.0
+    assert m.rule_rr(rows2, mols2)['v:0:a'] == 0.0
+    assert m.rule_rr(rows2, mols2)['v:0:b'] == 1.0                          # untouched molecule
+    # no positive left for 'a' (train_lambdarank skips such groups), and the evaluation sees no truth for it
+    assert rows2[rows2['molecule_id'] == 'a']['label'].sum() == 0
+    row_a = mols2[mols2['molecule_id'] == 'a'].iloc[0]
+    assert row_a['truth_ident'] is None and row_a['truth_rank'] == -1
+
+
+def test_load_exclusions_reads_ident_per_variant_seed(tmp_path):
+    import json
+    m = _load_tl()
+    for name, seed in (('holdout_v2_s3', 3), ('holdout_v2h_s3', 3)):
+        d = tmp_path / name
+        d.mkdir()
+        (d / 'exclusions.json').write_text(json.dumps({'rows': {}, 'ik14': {}, 'ident': {'h3_0001': ['AAA']}}))
+    ex = m.load_exclusions(tmp_path, 'honest', [3])
+    assert ex == {'honest:3:h3_0001': {'AAA'}}

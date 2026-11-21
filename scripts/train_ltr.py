@@ -28,6 +28,38 @@ def mol_key(variant, seed, mid) -> str:
     return f'{variant}:{int(seed)}:{mid}'
 
 
+HOLDOUT_DIRS = {'std': 'data/artifacts/holdout_v2_s{seed}', 'honest': 'data/artifacts/holdout_v2h_s{seed}'}
+
+
+def load_exclusions(root, variant: str, seeds) -> dict:
+    """"<variant>:<seed>:<mid>" -> set of identities the harness removes from that molecule's output
+    (exclude_ident of the holdout: the class-3 truth)."""
+    out = {}
+    for seed in seeds:
+        path = Path(root) / Path(HOLDOUT_DIRS[variant].format(seed=seed)).name / 'exclusions.json'
+        for mid, idents in json.loads(path.read_text()).get('ident', {}).items():
+            out[mol_key(variant, seed, mid)] = set(idents)
+    return out
+
+
+def apply_exclusions(rows: pd.DataFrame, molecules: pd.DataFrame, excl: dict):
+    """Apply the harness's exclude_ident: positive rows whose truth identity is excluded are dropped and the molecule
+    has no truth (truth_ident None, truth_rank -1, truth_in_first False): rr 0 for rule and LTR, no positive to train on."""
+    mk = row_keys(rows)
+    drop = np.array([(t in excl.get(k, ())) and l == 1 for k, t, l in
+                     zip(mk, rows['truth_ident'], rows['label'])], bool)
+    mols = molecules.copy()
+    hit = np.array([mol_key(v, s, m) in excl and t in excl[mol_key(v, s, m)] for v, s, m, t in
+                    zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['truth_ident'])], bool)
+    mols['truth_ident'] = mols['truth_ident'].astype(object)
+    mols.loc[hit, 'truth_ident'] = None
+    if 'truth_rank' in mols:
+        mols.loc[hit, 'truth_rank'] = -1
+    if 'truth_in_first' in mols:
+        mols.loc[hit, 'truth_in_first'] = False
+    return rows[~drop].reset_index(drop=True), mols
+
+
 def row_keys(df: pd.DataFrame) -> np.ndarray:
     return np.array([mol_key(v, s, m) for v, s, m in zip(df['variant'], df['seed'], df['molecule_id'])], dtype=object)
 
@@ -162,6 +194,7 @@ def main():
     ap.add_argument('--final', default=None, help='dir for the model trained on all groups')
     ap.add_argument('--threads', type=int, default=0)
     ap.add_argument('--folds', type=int, default=5)
+    ap.add_argument('--holdouts-root', default='data/artifacts', help='dir with holdout_v2_s*/holdout_v2h_s*')
     ap.add_argument('--reports', default='reports')
     args = ap.parse_args()
 
@@ -169,13 +202,19 @@ def main():
     data = Path(args.data)
     rows = pd.concat([pd.read_parquet(data / f'rows_{v}.parquet') for v in ('std', 'honest')], ignore_index=True)
     mols = pd.concat([pd.read_parquet(data / f'molecules_{v}.parquet') for v in ('std', 'honest')], ignore_index=True)
-    rows = restrict_k(rows, args.k)
-    rows = add_relative(rows, GROUP_COLS)
-    require_columns(rows, feats)
     mols_cls = {mol_key(v, s, m): CLASS_KEYS[int(c)] for v, s, m, c in
                 zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['cls'])}
     cluster = {mol_key(v, s, m): (t if isinstance(t, str) else mol_key(v, s, m)) for v, s, m, t in
                zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['truth_ident'])}
+    rows = restrict_k(rows, args.k)
+    excl = {}
+    for v in ('std', 'honest'):
+        excl.update(load_exclusions(args.holdouts_root, v, sorted(mols.loc[mols['variant'] == v, 'seed'].unique())))
+    n0 = len(rows)
+    rows, mols = apply_exclusions(rows, mols, excl)   # harness exclude_ident (c3 truth) before anything else
+    print(f'exclude_ident: {len(excl)} molecules, dropped {n0 - len(rows)} truth rows', flush=True)
+    rows = add_relative(rows, GROUP_COLS)
+    require_columns(rows, feats)
     print(f'rows={len(rows)} molecules={len(mols)} features={len(feats)} train={args.train_variant}', flush=True)
 
     t0 = time.time()
