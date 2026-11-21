@@ -1,0 +1,227 @@
+"""Out-of-fold LambdaRank evaluation against the rule ranker, ablations and final model.
+
+Folds: group_kfold over the truth identity of ALL rows (both variants), so a model never predicts a molecule whose
+identity (in any seed or variant) it was trained on. Training uses `--train-variant` rows only; out-of-fold scores
+are produced for both variants. Writes reports/ltr_oof_<tag>.json and reports/ltr_oof_<tag>_rr.json; with --final
+OUT it also trains on all groups (median best iteration) and saves an LTRModel.
+"""
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from casmi.ltr import GROUP_COLS, REL_FEATURES, LTRModel, add_relative, group_kfold, predict_scores, rerank, train_lambdarank  # noqa: E402
+from casmi.metric import identity  # noqa: E402
+from casmi.ranker import BASE_FEATURES, assemble  # noqa: E402
+from casmi.validation import CLASS_KEYS, LB_WEIGHTS, paired_bootstrap, paired_bootstrap_by_class  # noqa: E402
+
+TOP = 25
+
+
+def mol_key(variant, seed, mid) -> str:
+    return f'{variant}:{int(seed)}:{mid}'
+
+
+def row_keys(df: pd.DataFrame) -> np.ndarray:
+    return np.array([mol_key(v, s, m) for v, s, m in zip(df['variant'], df['seed'], df['molecule_id'])], dtype=object)
+
+
+def parse_features(spec: str) -> list:
+    """'base[,-name...]' -> BASE_FEATURES + REL_FEATURES minus the dropped names (or an explicit list)."""
+    full = BASE_FEATURES + REL_FEATURES
+    out = []
+    for part in [p.strip() for p in spec.split(',') if p.strip()]:
+        if part == 'base':
+            out += [f for f in full if f not in out]
+        elif part.startswith('-'):
+            if part[1:] not in out:
+                raise ValueError(f'cannot drop unknown feature {part[1:]}')
+            out.remove(part[1:])
+        elif part in full:
+            out.append(part)
+        else:
+            raise ValueError(f'unknown feature {part}')
+    return out
+
+
+def restrict_k(rows: pd.DataFrame, k: int) -> pd.DataFrame:
+    """First k rows (dataset order = rule order) of every molecule."""
+    pos = rows.groupby(GROUP_COLS, sort=False).cumcount().to_numpy()
+    return rows[pos < k].reset_index(drop=True)
+
+
+def _rr_from(out: list, truth_ident) -> float:
+    if truth_ident is None or (isinstance(truth_ident, float) and np.isnan(truth_ident)):
+        return 0.0
+    for i, smi in enumerate(out[:TOP]):
+        if identity(smi) == truth_ident:
+            return 1.0 / (i + 1)
+    return 0.0
+
+
+def _rr(rows, molecules, scores, k) -> dict:
+    scores = np.asarray(scores, float) if scores is not None else None
+    keys = row_keys(rows)
+    by_mol = {}
+    for i, key in enumerate(keys):
+        by_mol.setdefault(key, []).append(i)
+    out = {}
+    for v, s, m, ti, first in zip(molecules['variant'], molecules['seed'], molecules['molecule_id'],
+                                  molecules['truth_ident'], molecules['first']):
+        key = mol_key(v, s, m)
+        idx = np.array(by_mol.get(key, [])[:k] if k else by_mol.get(key, []), int)
+        first_l = [x for x in first.split(';') if x] if isinstance(first, str) else []
+        frame = rows.iloc[idx]
+        if scores is None:
+            ordered = frame['smiles'].to_numpy()[np.argsort(frame['rule_rank'].to_numpy(float), kind='stable')]
+            ranked = assemble(first_l, ordered.tolist())
+        else:
+            ranked = rerank(first_l, frame, scores[idx])
+        out[key] = _rr_from(ranked, ti)
+    return out
+
+
+def oof_rr(rows, molecules, scores, k) -> dict:
+    """"<variant>:<seed>:<mid>" -> rr@25 of rerank() on the first k rows of each molecule. `scores` is aligned with
+    `rows`. Molecules without rows or without a positive stay in the dict with 0."""
+    return _rr(rows, molecules, scores, k)
+
+
+def rule_rr(rows, molecules, k=None) -> dict:
+    """rr@25 of the rule order (rule_rank) through assemble, same keys as oof_rr."""
+    return _rr(rows, molecules, None, k)
+
+
+def ident_groups(rows: pd.DataFrame) -> np.ndarray:
+    """Group key for the folds: the truth identity; a molecule with unknown identity is its own group."""
+    ti, keys = rows['truth_ident'].to_numpy(object), row_keys(rows)
+    return np.array([t if isinstance(t, str) else f'__{k}' for t, k in zip(ti, keys)], dtype=object)
+
+
+def oof_scores(rows, features, train_variant, train_fn, predict_fn, n_splits=5, seed=0):
+    """Out-of-fold score for every row (both variants). Fold f: train on `train_variant` rows whose identity is not
+    in fold f, predict all rows in fold f. Returns (scores, {'best_iteration': [...], 'models': [...]})."""
+    folds = group_kfold(ident_groups(rows), n_splits, seed)
+    is_train = (rows['variant'] == train_variant).to_numpy()
+    scores = np.zeros(len(rows))
+    best, models = [], []
+    for f in range(n_splits):
+        model = train_fn(rows[is_train & (folds != f)], features)
+        te = folds == f
+        scores[te] = predict_fn(model, rows[te], features)
+        best.append(getattr(model, 'best_iteration', None) if not isinstance(model, dict) else model.get('best_iteration'))
+        models.append(model)
+    return scores, {'best_iteration': best, 'models': models}
+
+
+def class_mrr(rr: dict, cls_of: dict) -> dict:
+    """Mean rr per class key (c1, c2, c2b, c3) over every molecule in rr, plus mrr_lb_est."""
+    out = {}
+    for key in sorted(set(cls_of.values())):
+        vals = [v for m, v in rr.items() if cls_of[m] == key]
+        out[f'mrr_{key}'] = float(np.mean(vals)) if vals else 0.0
+        out[f'n_{key}'] = len(vals)
+    out['mrr_lb_est'] = float(sum(w * out.get(f'mrr_{k}', 0.0) for k, w in LB_WEIGHTS.items()))
+    out['mrr_all'] = float(np.mean(list(rr.values()))) if rr else 0.0
+    return out
+
+
+def write_rr(rr_all: dict, path) -> None:
+    """{spec: {variant: {"<seed>:<mid>": rr}}} (same spirit as run_validation.write_rr)."""
+    out = {}
+    for spec, d in rr_all.items():
+        for key, v in d.items():
+            variant, _, rest = key.partition(':')
+            out.setdefault(spec, {}).setdefault(variant, {})[rest] = v
+    Path(path).write_text(json.dumps(out))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--data', required=True, help='dataset dir of build_ltr_dataset.py')
+    ap.add_argument('--k', type=int, required=True)
+    ap.add_argument('--train-variant', default='honest', choices=['std', 'honest'])
+    ap.add_argument('--features', default='base')
+    ap.add_argument('--tag', required=True)
+    ap.add_argument('--final', default=None, help='dir for the model trained on all groups')
+    ap.add_argument('--threads', type=int, default=0)
+    ap.add_argument('--folds', type=int, default=5)
+    ap.add_argument('--reports', default='reports')
+    args = ap.parse_args()
+
+    feats = parse_features(args.features)
+    data = Path(args.data)
+    rows = pd.concat([pd.read_parquet(data / f'rows_{v}.parquet') for v in ('std', 'honest')], ignore_index=True)
+    mols = pd.concat([pd.read_parquet(data / f'molecules_{v}.parquet') for v in ('std', 'honest')], ignore_index=True)
+    rows = restrict_k(rows, args.k)
+    rows = add_relative(rows, GROUP_COLS)
+    mols_cls = {mol_key(v, s, m): CLASS_KEYS[int(c)] for v, s, m, c in
+                zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['cls'])}
+    cluster = {mol_key(v, s, m): (t if isinstance(t, str) else mol_key(v, s, m)) for v, s, m, t in
+               zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['truth_ident'])}
+    print(f'rows={len(rows)} molecules={len(mols)} features={len(feats)} train={args.train_variant}', flush=True)
+
+    t0 = time.time()
+    es_ident = ident_groups(rows)
+    ident_of = pd.Series(es_ident, index=rows.index)
+
+    def train_fn(df, features):
+        return train_lambdarank(df, features, num_threads=args.threads, es_key=ident_of.loc[df.index].to_numpy())
+
+    def predict_fn(booster, df, features):
+        return predict_scores(booster, df, features, num_threads=args.threads or 8)
+
+    scores, info = oof_scores(rows, feats, args.train_variant, train_fn, predict_fn, args.folds, 0)
+    print(f'oof done in {time.time() - t0:.0f}s best_iteration={info["best_iteration"]}', flush=True)
+
+    report = {'tag': args.tag, 'k': args.k, 'train_variant': args.train_variant, 'features': feats,
+              'best_iteration': info['best_iteration'], 'results': {}}
+    gain = np.mean([m.feature_importance('gain') for m in info['models']], axis=0)
+    report['importance_gain'] = dict(sorted(zip(feats, map(float, gain)), key=lambda t: -t[1]))
+    rr_all = {}
+    for v in ('std', 'honest'):
+        mv = mols[mols['variant'] == v]
+        sel = (rows['variant'] == v).to_numpy()
+        rv = rows[sel].reset_index(drop=True)
+        rl = oof_rr(rv, mv, scores[sel], args.k)
+        rb = rule_rr(rv, mv, args.k)
+        cls_v = {m: mols_cls[m] for m in rl}
+        rr_all[f'ltr:{v}'], rr_all[f'rule:{v}'] = rl, rb
+        res = {'ltr': class_mrr(rl, cls_v), 'rule': class_mrr(rb, cls_v),
+               'bootstrap_by_class': paired_bootstrap_by_class(rb, rl, cls_v, clusters=cluster),
+               'bootstrap_all': paired_bootstrap(rb, rl, clusters=cluster)}
+        report['results'][v] = res
+        print(f'[{args.tag}] {v} ltr lb={res["ltr"]["mrr_lb_est"]:.4f} rule lb={res["rule"]["mrr_lb_est"]:.4f} '
+              f'all diff={res["bootstrap_all"]["diff"]:+.4f} CI=({res["bootstrap_all"]["lo"]:+.4f}, '
+              f'{res["bootstrap_all"]["hi"]:+.4f})', flush=True)
+        for c, b in res['bootstrap_by_class'].items():
+            print(f'  {c} n={b["n"]} diff={b["diff"]:+.4f} CI=({b["lo"]:+.4f}, {b["hi"]:+.4f})', flush=True)
+
+    out = Path(args.reports)
+    out.mkdir(exist_ok=True)
+    (out / f'ltr_oof_{args.tag}.json').write_text(json.dumps(report, indent=2))
+    # rr layout: {spec: {variant: {...}}} with spec in {ltr, rule}
+    rr_out = {}
+    for spec_v, d in rr_all.items():
+        spec, v = spec_v.split(':')
+        rr_out.setdefault(spec, {})[v] = {k.split(':', 2)[2]: x for k, x in d.items()}
+    (out / f'ltr_oof_{args.tag}_rr.json').write_text(json.dumps(rr_out))
+
+    if args.final:
+        from statistics import median
+        its = [i for i in info['best_iteration'] if i]
+        rounds = max(int(median(its)), 1) if its else None
+        tr = rows[rows['variant'] == args.train_variant]
+        booster = train_lambdarank(tr, feats, num_threads=args.threads, num_rounds=rounds)
+        LTRModel(booster, feats, args.k).save(args.final)
+        print(f'final model -> {args.final} rounds={rounds}', flush=True)
+
+
+if __name__ == '__main__':
+    main()

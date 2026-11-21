@@ -54,33 +54,44 @@ def _group_key(df: pd.DataFrame) -> np.ndarray:
     return pd.factorize(pd.MultiIndex.from_frame(df[cols]))[0]
 
 
-def train_lambdarank(df: pd.DataFrame, features, params=LTR_PARAMS, seed=0, num_threads=0) -> lgb.Booster:
-    """Train on groups with at least one positive; early stopping on 10% of internal groups."""
+def _valid_mask(key: np.ndarray, es_key=None, seed: int = 0) -> np.ndarray:
+    """Rows of the internal early-stopping split (~10 % of the groups). With `es_key` (one value per row, e.g. the
+    truth identity) whole es_key values go to one side, so the same identity is never on both sides."""
+    basis = key if es_key is None else pd.factorize(np.asarray(es_key))[0]
+    va = group_kfold(basis, 10, seed) == 0
+    return va if (va.any() and not va.all()) else np.zeros(len(key), bool)
+
+
+def train_lambdarank(df: pd.DataFrame, features, params=LTR_PARAMS, seed=0, num_threads=0, es_key=None,
+                     num_rounds=None) -> lgb.Booster:
+    """Train on groups with at least one positive. Early stopping (ndcg@25 only) on ~10% of internal groups, split
+    by `es_key` (aligned with df rows) when given, else by query group. `num_rounds` trains exactly that many
+    rounds on everything (no validation)."""
     features = list(features)
     key = _group_key(df)
     has_pos = pd.Series(df['label'].to_numpy() == 1).groupby(key).transform('any').to_numpy()
+    es = None if es_key is None else np.asarray(es_key)[has_pos]
     df, key = df[has_pos], key[has_pos]
     if len(df) == 0:
         raise ValueError('no group with a positive label')
     order = np.argsort(key, kind='stable')
     df, key = df.iloc[order].reset_index(drop=True), key[order]
-    folds = group_kfold(key, 10, seed)
-    va = folds == 0
-    if va.all() or not va.any():
-        va = np.zeros(len(df), bool)
+    if es is not None:
+        es = es[order]
+    va = np.zeros(len(df), bool) if num_rounds is not None else _valid_mask(key, es, seed)
 
     def ds(mask):
         return lgb.Dataset(df.loc[mask, features].to_numpy(float), label=df.loc[mask, 'label'].to_numpy(),
                            group=pd.Series(key[mask]).groupby(key[mask], sort=False).size().to_numpy(),
                            feature_name=features, free_raw_data=False)
 
-    p = dict(params, seed=seed, num_threads=num_threads, verbose=-1)
+    p = dict(params, seed=seed, num_threads=num_threads, verbose=-1, eval_at=[25], first_metric_only=True)
     dtrain = ds(~va) if va.any() else ds(np.ones(len(df), bool))
     if va.any():
         dval = ds(va)
         return lgb.train(p, dtrain, NUM_ROUNDS, valid_sets=[dval],
-                         callbacks=[lgb.early_stopping(EARLY_STOPPING, verbose=False)])
-    return lgb.train(p, dtrain, NUM_ROUNDS)
+                         callbacks=[lgb.early_stopping(EARLY_STOPPING, first_metric_only=True, verbose=False)])
+    return lgb.train(p, dtrain, num_rounds or NUM_ROUNDS)
 
 
 def predict_scores(booster, df: pd.DataFrame, features, num_threads=1) -> np.ndarray:
