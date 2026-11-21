@@ -64,3 +64,34 @@ analog=30 c2 0.4459 vs analog=100 c2 0.4394: analog=30 is nominally higher by +0
 
 (Source: `reports/honest_holdouts_summary_job2247054.json`.) Concern: the median c2/c2b molecule has no neighbour >= 0.85
 in the library, so the honest variant changes few molecules; a lower threshold (e.g. 0.6-0.7) may be needed for a harder proxy.
+
+## Encoder (Task 9)
+
+Job 2247101 (1 x MI210, node amdgpu-hpc-03, code commit 0db2e23; training code from bf67235), 20 epochs, batch 512, lr 3e-4, cap 16 per (ik, mode): 39 min wall (~39 GPU-min; 2274 s training loop). Artifact: `data/artifacts/encoder/` (copy of `runs/2247101/encoder/best`, git-ignored).
+Exclusions: 12472 identities (3161 truths + 9311 neighbours, Tanimoto >= 0.85 to c2/c2b/c3 truths). Rows: train 1,844,086 / val 96,931; 256,704 identities.
+
+Baseline (per-bit mean frequency): val_bce 0.0798, val_cos 0.4683, val_tani@0.5 0.1755.
+Best epoch 18 (min val_bce): val_bce 0.0577, val_cos 0.6308, val_tani@0.5 0.3725.
+
+| epoch | train_bce | val_bce | val_cos | val_tani@0.5 |
+|---|---|---|---|---|
+| 0 | 0.1042 | 0.0715 | 0.5311 | 0.2400 |
+| 1 | 0.0679 | 0.0659 | 0.5699 | 0.2843 |
+| 2 | 0.0634 | 0.0633 | 0.5882 | 0.3068 |
+| 3 | 0.0605 | 0.0616 | 0.5999 | 0.3216 |
+| 4 | 0.0586 | 0.0605 | 0.6075 | 0.3342 |
+| 5 | 0.0571 | 0.0598 | 0.6129 | 0.3408 |
+| 6 | 0.0560 | 0.0593 | 0.6167 | 0.3472 |
+| 7 | 0.0551 | 0.0590 | 0.6193 | 0.3531 |
+| 8 | 0.0544 | 0.0587 | 0.6221 | 0.3570 |
+| 9 | 0.0537 | 0.0584 | 0.6238 | 0.3591 |
+| 10 | 0.0532 | 0.0582 | 0.6257 | 0.3636 |
+| 11 | 0.0527 | 0.0581 | 0.6268 | 0.3654 |
+| 12 | 0.0523 | 0.0580 | 0.6281 | 0.3670 |
+| 13 | 0.0519 | 0.0579 | 0.6289 | 0.3692 |
+| 14 | 0.0516 | 0.0578 | 0.6297 | 0.3698 |
+| 15 | 0.0514 | 0.0578 | 0.6301 | 0.3711 |
+| 16 | 0.0512 | 0.0578 | 0.6305 | 0.3719 |
+| 17 | 0.0511 | 0.0577 | 0.6307 | 0.3724 |
+| 18 | 0.0510 | 0.0577 | 0.6308 | 0.3725 |
+| 19 | 0.0510 | 0.0577 | 0.6307 | 0.3726 |
