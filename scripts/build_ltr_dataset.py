@@ -4,6 +4,10 @@ molecule with their per-candidate features and an identity label, plus recall@K 
 Writes (DIR = --out): rows_<variant>.parquet, fps_<variant>.npy (Morgan packed, row-aligned with the rows),
 molecules_<variant>.parquet (one row per molecule) and recall.json (merged across runs of different variants).
 `in_train` is never written.
+
+`--enc-pred P.parquet [...] --data DIR --out NEW` instead copies an existing dataset DIR into NEW adding the encoder
+similarity columns enc_cos / enc_tani (casmi.ltr.encoder_features) without recomputing any frame: the stored
+fps_<variant>.npy gives the candidate fingerprints. Molecules without predictions (no non-empty spectrum) get 0.
 """
 import argparse
 import json
@@ -156,7 +160,9 @@ def collect(holdout_paths, variant, lib, idx, weights, analogs, tau, k_max, work
         for rows, fps, summ in done:
             rows.insert(0, 'seed', seed)
             rows.insert(0, 'variant', variant)
-            all_rows.append(rows.drop(columns='fp_row'))
+            slim = rows.drop(columns='fp_row')
+            slim.attrs = {}   # attrs['fps'] is a numpy array: pd.concat compares attrs and would raise
+            all_rows.append(slim)
             all_fps.append(fps)
             all_mols.append({'variant': variant, 'seed': seed, **summ, 'first': ';'.join(summ['first'])})
         if len(results) < len(ids):
@@ -167,12 +173,81 @@ def collect(holdout_paths, variant, lib, idx, weights, analogs, tau, k_max, work
     return all_rows, all_fps, all_mols
 
 
+def concat_rows(frames) -> pd.DataFrame:
+    """pd.concat of per-molecule frames, ignoring attrs (numpy attrs make pandas' attrs comparison ambiguous)."""
+    frames = [f.copy() for f in frames]
+    for f in frames:
+        f.attrs = {}
+    return pd.concat(frames, ignore_index=True)
+
+
+def load_enc_pred(paths) -> dict:
+    """{(seed, molecule_id): probs float32 (2048,)} from predict_encoder.py parquets; the seed is read from the
+    `source` path (.../holdout_v2_s<seed>/queries.parquet), so one prediction serves both variants of that seed."""
+    import pyarrow.parquet as pq
+    out = {}
+    for path in paths:
+        t = pq.read_table(path)
+        probs = t.column('probs').combine_chunks()
+        width = len(probs[0]) if len(probs) else 0
+        mat = probs.values.to_numpy(zero_copy_only=False).astype(np.float32).reshape(len(probs), width)
+        for src, mid, p in zip(t.column('source').to_pylist(), t.column('molecule_id').to_pylist(), mat):
+            key = (seed_of(Path(src).parent), mid)
+            if key in out:
+                raise ValueError(f'duplicate prediction for seed {key[0]} molecule {mid}')
+            out[key] = p
+    return out
+
+
+def add_enc_features(rows: pd.DataFrame, fps: np.ndarray, probs: dict) -> pd.DataFrame:
+    """Copy of `rows` plus enc_cos / enc_tani; `fps` is row-aligned (n, 32) packed Morgan. Rows of a molecule with
+    no entry in `probs` ({(seed, molecule_id): (2048,)}) get 0 (the same value rank_molecule uses at inference)."""
+    from casmi.ltr import encoder_features
+    if len(fps) != len(rows):
+        raise ValueError(f'fps rows ({len(fps)}) != dataset rows ({len(rows)})')
+    out = rows.copy()
+    cos, tani = np.zeros(len(rows)), np.zeros(len(rows))
+    groups = rows.groupby(['variant', 'seed', 'molecule_id'], sort=False).indices
+    for (_, seed, mid), idx in groups.items():
+        p = probs.get((int(seed), mid))
+        if p is not None:
+            f = encoder_features(fps[idx], p)
+            cos[idx], tani[idx] = f['enc_cos'], f['enc_tani']
+    out['enc_cos'], out['enc_tani'] = cos, tani
+    return out
+
+
+def write_enc_dataset(src, dst, probs: dict) -> None:
+    """Dataset dir `src` -> new dir `dst` (must not exist) with enc_* columns added to rows_<variant>.parquet;
+    fps_<variant>.npy is symlinked, molecules_<variant>.parquet and recall.json are copied."""
+    import os
+    import shutil
+    src, dst = Path(src).resolve(), Path(dst).resolve()
+    if src == dst:
+        raise ValueError('the output must be a new directory, never the input dataset')
+    dst.mkdir(parents=True)   # FileExistsError if it exists: never overwrite an artifact
+    for v in ('std', 'honest'):
+        rows = pd.read_parquet(src / f'rows_{v}.parquet')
+        fps = np.load(src / f'fps_{v}.npy', mmap_mode='r')
+        out = add_enc_features(rows, fps, probs)
+        missing = out['enc_cos'].eq(0) & out['enc_tani'].eq(0)
+        n_mol = rows.groupby(['variant', 'seed', 'molecule_id'], sort=False).ngroups
+        print(f'{v}: {len(out)} rows, {n_mol} molecules, {int(missing.sum())} rows with zero enc features', flush=True)
+        out.to_parquet(dst / f'rows_{v}.parquet', index=False)
+        os.symlink(src / f'fps_{v}.npy', dst / f'fps_{v}.npy')
+        shutil.copy2(src / f'molecules_{v}.parquet', dst / f'molecules_{v}.parquet')
+    if (src / 'recall.json').exists():
+        shutil.copy2(src / 'recall.json', dst / 'recall.json')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--library', default='data/artifacts/library')
     ap.add_argument('--candidates', default='data/artifacts/candidates.parquet')
-    ap.add_argument('--holdouts', nargs='+', required=True)
-    ap.add_argument('--variant-tag', choices=['std', 'honest'], required=True)
+    ap.add_argument('--holdouts', nargs='+')
+    ap.add_argument('--variant-tag', choices=['std', 'honest'])
+    ap.add_argument('--enc-pred', nargs='+', help='predict_encoder.py parquets: add enc_* to the dataset in --data')
+    ap.add_argument('--data', help='existing dataset dir (only with --enc-pred)')
     ap.add_argument('--analogs', default=None)
     ap.add_argument('--weights', default='pop=1,coconut=0,lib=2,analog=100')
     ap.add_argument('--tau', type=float, default=0.8)
@@ -181,6 +256,13 @@ def main():
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
 
+    if args.enc_pred:
+        if not args.data:
+            ap.error('--enc-pred requires --data')
+        write_enc_dataset(args.data, args.out, load_enc_pred(args.enc_pred))
+        return
+    if not args.holdouts or not args.variant_tag:
+        ap.error('--holdouts and --variant-tag are required (unless --enc-pred)')
     weights = RankWeights.parse(args.weights)
     if args.analogs is None and weights.analog != 0:
         ap.error('a nonzero analog weight requires --analogs')
@@ -197,7 +279,7 @@ def main():
         print(f'ERROR: {exc}', file=sys.stderr, flush=True)
         sys.exit(1)
 
-    rows = pd.concat(all_rows, ignore_index=True)
+    rows = concat_rows(all_rows)
     cols = ['variant', 'seed', 'molecule_id', 'cls', 'truth_ident'] + BASE_FEATURES + ['label', 'in_first', 'smiles']
     rows[cols].to_parquet(out / f'rows_{args.variant_tag}.parquet', index=False)
     np.save(out / f'fps_{args.variant_tag}.npy', np.concatenate(all_fps))
