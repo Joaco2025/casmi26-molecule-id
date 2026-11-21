@@ -8,7 +8,7 @@ import pandas as pd
 
 from casmi.analogs import analog_score
 from casmi.chem import ADDUCT_DELTA, neutral_mass
-from casmi.fingerprints import morgan_packed
+from casmi.fingerprints import morgan_packed, tanimoto_matrix
 from casmi.metric import identity, std_ik14
 from casmi.spectra import clean_peaks
 
@@ -91,40 +91,91 @@ def analog_neighbours(group: pd.DataFrame, analogs, lib, exclude_lib_ik=None) ->
     return hits.sort_values('mcos', ascending=False, kind='stable').drop_duplicates('ik').reset_index(drop=True)
 
 
-def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows=None,
-                  exclude_ik14=None, exclude_ident=None,
-                  weights: RankWeights = RankWeights(), analogs=None, exclude_lib_ik=None) -> list:
+BASE_FEATURES = ['lib_cos', 'lib_matched', 'in_pool', 'analog_score', 'nb_n', 'nb_mcos_max', 'nb_mcos_mean',
+                 'nb_tani_max', 'nb_tani_top1', 'pop', 'log_nsid', 'log_npmid', 'in_coconut', 'mass_err_ppm',
+                 'n_pool', 'n_same_formula', 'frac_same_formula', 'is_pos', 'n_spectra', 'adduct_code',
+                 'rule_score', 'rule_rank']
+
+
+def candidate_frame(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows=None, exclude_ik14=None,
+                    weights: RankWeights = RankWeights(), analogs=None, exclude_lib_ik=None):
+    """Every candidate (mass pool + library hits outside it) with per-candidate features, sorted by rule score.
+
+    Returns (first, frame): `first` are the library SMILES with lib_cos >= tau; `frame.attrs['fps']` holds the
+    packed Morgan fingerprints, row-aligned with `frame` (`fp_row` indexes it). `in_train` is never a feature."""
     mass = molecule_mass(group)
     hits = library_hits(group, lib, mass, exclude_rows)
-
     first = hits[hits['lib_cos'] >= tau]['smiles'].tolist()
     pool = _pool(idx, mass, exclude_ik14)
-    lib_cos = {}
-    for smi, cos in zip(hits['smiles'], hits['lib_cos']):
-        lib_cos.setdefault(std_ik14(smi), (cos, smi))
-    score = pool['pop'].to_numpy(float) * weights.pop + pool['in_coconut'].to_numpy(float) * weights.coconut + \
-        weights.lib * np.array([lib_cos.get(k, (0.0, None))[0] for k in pool['ik14']])
-    rest = pd.DataFrame({'smiles': pool['smiles'], 'score': score})
-    only_lib = [(s, weights.lib * c) for k, (c, s) in lib_cos.items() if k not in set(pool['ik14'])]
-    if analogs is not None and weights.analog != 0:
+    lib_hit = {}
+    for smi, cos, nm in zip(hits['smiles'], hits['lib_cos'], hits['lib_matched']):
+        lib_hit.setdefault(std_ik14(smi), (float(cos), smi, float(nm)))
+    pool_ik = pool['ik14'].tolist()
+    pool_set = set(pool_ik)
+    only_lib = [(k, v) for k, v in lib_hit.items() if k not in pool_set]
+
+    smiles = pool['smiles'].tolist() + [v[1] for _, v in only_lib]
+    n_pool = len(pool)
+    n_all = len(smiles)
+    fps = morgan_packed(smiles)
+    cos = np.array([lib_hit.get(k, (0.0,))[0] for k in pool_ik] + [v[0] for _, v in only_lib], float)
+    matched = np.array([lib_hit.get(k, (0.0, None, 0.0))[2] for k in pool_ik] + [v[2] for _, v in only_lib], float)
+    pad = np.zeros(n_all - n_pool)
+    pop = np.concatenate([pool['pop'].to_numpy(float), pad])
+    coco = np.concatenate([pool['in_coconut'].to_numpy(float), pad])
+    log_sid = np.concatenate([np.log1p(pool['n_sid'].to_numpy(float)), pad])
+    log_pm = np.concatenate([np.log1p(pool['n_pmid'].to_numpy(float)), pad])
+    mass_err = np.concatenate([(pool['mono_mass'].to_numpy(float) - mass) / mass * 1e6, np.full(n_all - n_pool, np.nan)])
+    formula = pool['formula'].tolist() + [''] * (n_all - n_pool)
+    score = pop * weights.pop + coco * weights.coconut + weights.lib * cos
+
+    bonus, nb_n = np.zeros(n_all), 0
+    nb_tani_max, nb_tani_top1, mcos_max, mcos_mean = np.zeros(n_all), np.zeros(n_all), 0.0, 0.0
+    if analogs is not None:
         try:   # a broken analog index must degrade to the non-analog ranking, not to the nearest-mass fallback
             neigh = analog_neighbours(group, analogs, lib, exclude_lib_ik)
             if len(neigh):
-                fps = morgan_packed(rest['smiles'].tolist() + [s for s, _ in only_lib])
-                bonus = weights.analog * analog_score(fps, morgan_packed(neigh['smiles'].tolist()),
-                                                      neigh['mcos'].to_numpy(float))
-                new_scores = rest['score'].to_numpy(float) + bonus[:len(rest)]
-                new_only = [(s, v + b) for (s, v), b in zip(only_lib, bonus[len(rest):])]
-                rest['score'], only_lib = new_scores, new_only
+                neigh_fps = morgan_packed(neigh['smiles'].tolist())
+                mcos = neigh['mcos'].to_numpy(float)
+                bonus = analog_score(fps, neigh_fps, mcos)
+                tani = tanimoto_matrix(fps, neigh_fps)
+                nb_tani_max, nb_tani_top1 = tani.max(1).astype(float), tani[:, int(np.argmax(mcos))].astype(float)
+                nb_n, mcos_max, mcos_mean = len(neigh), float(mcos.max()), float(mcos.mean())
         except (ValueError, MemoryError) as exc:
+            bonus, nb_n, mcos_max, mcos_mean = np.zeros(n_all), 0, 0.0, 0.0
+            nb_tani_max, nb_tani_top1 = np.zeros(n_all), np.zeros(n_all)
             log.warning('analog bonus skipped for %s: %s', group['molecule_id'].iat[0]
                         if 'molecule_id' in group and len(group) else '?', exc)
-    if only_lib:
-        rest = pd.concat([rest, pd.DataFrame(only_lib, columns=['smiles', 'score'])], ignore_index=True)
-    rest = rest.sort_values('score', ascending=False, kind='stable')['smiles'].tolist()
+    if weights.analog != 0:
+        score = score + weights.analog * bonus
 
+    formula_counts = pd.Series(formula[:n_pool]).value_counts()
+    n_same = np.array([formula_counts.get(f, 0) if i < n_pool else 0 for i, f in enumerate(formula)], float)
+    adducts = list(ADDUCT_DELTA)
+    top_adduct = group['adduct'].mode().iat[0] if len(group) and group['adduct'].notna().any() else None
+    frame = pd.DataFrame({
+        'smiles': smiles, 'ik14': pool_ik + [k for k, _ in only_lib], 'formula': formula,
+        'lib_cos': cos, 'lib_matched': matched, 'in_pool': (np.arange(n_all) < n_pool).astype(float),
+        'analog_score': bonus, 'nb_n': float(nb_n), 'nb_mcos_max': mcos_max, 'nb_mcos_mean': mcos_mean,
+        'nb_tani_max': nb_tani_max, 'nb_tani_top1': nb_tani_top1, 'pop': pop, 'log_nsid': log_sid,
+        'log_npmid': log_pm, 'in_coconut': coco, 'mass_err_ppm': mass_err, 'n_pool': float(n_pool),
+        'n_same_formula': n_same, 'frac_same_formula': n_same / max(n_pool, 1),
+        'is_pos': float((group['ionization_mode'] == 'positive').mean() >= 0.5) if len(group) else 0.0,
+        'n_spectra': float(len(group)),
+        'adduct_code': float(adducts.index(top_adduct) if top_adduct in ADDUCT_DELTA else len(adducts)),
+        'rule_score': score})
+    order = frame['rule_score'].sort_values(ascending=False, kind='stable').index.to_numpy()
+    frame = frame.loc[order].reset_index(drop=True)
+    frame['rule_rank'] = np.arange(len(frame), dtype=float)
+    frame['fp_row'] = np.arange(len(frame))
+    frame.attrs['fps'] = fps[order]
+    return first, frame
+
+
+def assemble(first: list, ordered: list, exclude_ident=None) -> list:
+    """Identity-deduplicated top MAX_OUT of the first SHORTLIST of first + ordered."""
     out, seen = [], set(exclude_ident or ())
-    for smi in (first + rest)[:SHORTLIST]:
+    for smi in (first + ordered)[:SHORTLIST]:
         key = identity(smi)
         if key is None or key in seen:
             continue
@@ -133,3 +184,10 @@ def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows
         if len(out) == MAX_OUT:
             break
     return out
+
+
+def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows=None,
+                  exclude_ik14=None, exclude_ident=None,
+                  weights: RankWeights = RankWeights(), analogs=None, exclude_lib_ik=None) -> list:
+    first, frame = candidate_frame(group, lib, idx, tau, exclude_rows, exclude_ik14, weights, analogs, exclude_lib_ik)
+    return assemble(first, frame['smiles'].tolist(), exclude_ident)
