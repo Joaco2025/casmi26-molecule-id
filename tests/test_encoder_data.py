@@ -95,3 +95,30 @@ def test_exclusions_cover_truths_and_neighbours(tmp_path):
     assert res['n_truth'] == 2 and res['n_neigh'] == 1 and res['threshold'] == 0.85
     ex.write(res, out)
     assert json.loads(out.read_text())['ik'] == res['ik']
+
+
+def test_library_tokens_precursors_match_library_precursors(tiny_library):
+    from casmi.analogs import library_precursors
+    rows = np.array([3, 0, 2])
+    assert np.allclose(library_tokens(tiny_library, rows)['prec'], library_precursors(tiny_library)[rows], atol=1e-4)
+
+
+def test_library_tokens_fixed_width(tiny_library):
+    from casmi.library import SpectralLibrary
+    lib = tiny_library
+    n = len(lib.meta)
+    wide = SpectralLibrary(np.pad(lib.mz, ((0, 0), (0, 16))), np.pad(lib.it, ((0, 0), (0, 16))), lib.npk, lib.meta)
+    narrow = SpectralLibrary(lib.mz[:, :8], lib.it[:, :8], np.minimum(lib.npk, 8), lib.meta)
+    for x in (wide, narrow, lib):
+        t = library_tokens(x, np.arange(n))
+        assert t['mz'].shape == t['it'].shape == t['mask'].shape == (n, 64)
+
+
+def test_exclusion_key_matches_library_ik(tiny_library):
+    smiles = tiny_library.meta['smiles'].iat[0]
+    ik = identity(smiles)
+    same = tiny_library.meta['row'][tiny_library.meta['ik'] == ik]
+    assert ik == tiny_library.meta['ik'].iat[0] and len(same) >= 1
+    rows = encoder_rows(tiny_library, {identity(smiles)})
+    assert not set(same) & set(rows['row'])
+    assert len(rows) == len(tiny_library.meta) - len(same)

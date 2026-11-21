@@ -7,7 +7,6 @@ import hashlib
 import numpy as np
 import pandas as pd
 
-from casmi.analogs import library_precursors
 from casmi.chem import ADDUCT_DELTA
 from casmi.spectra import clean_peaks
 
@@ -41,15 +40,24 @@ def token_arrays(mz_list, it_list, prec, adducts, modes, n_peaks: int = N_PEAKS)
             'adduct': _ids(adducts, ADDUCT_VOCAB), 'mode': _ids(modes, MODE_VOCAB)}
 
 
-def library_tokens(lib, rows) -> dict:
-    """Tokens of library rows (already clean_peaks output, sorted by m/z, padded with zeros)."""
+def _precursors(meta: pd.DataFrame) -> np.ndarray:
+    """Same values as casmi.analogs.library_precursors, computed only for the rows of `meta`."""
+    delta = meta['adduct'].map(ADDUCT_DELTA).to_numpy(np.float64, na_value=np.nan)
+    return meta['struct_mass'].to_numpy(np.float64) + delta
+
+
+def library_tokens(lib, rows, n_peaks: int = N_PEAKS) -> dict:
+    """Tokens of library rows (already clean_peaks output, sorted by m/z, zero-padded); width is always `n_peaks`."""
     rows = np.asarray(rows, np.int64)
-    n_peaks = lib.mz.shape[1]
-    mask = np.arange(n_peaks)[None, :] < np.asarray(lib.npk)[rows][:, None]
     meta = lib.meta.iloc[rows]
-    return {'mz': np.where(mask, np.asarray(lib.mz[rows], np.float32), 0).astype(np.float32),
-            'it': np.where(mask, np.asarray(lib.it[rows], np.float32), 0).astype(np.float32),
-            'mask': mask, 'prec': library_precursors(lib)[rows].astype(np.float32),
+    mz = np.asarray(lib.mz[rows], np.float32)[:, :n_peaks]
+    it = np.asarray(lib.it[rows], np.float32)[:, :n_peaks]
+    mask = np.arange(mz.shape[1])[None, :] < np.asarray(lib.npk)[rows][:, None]
+    mz, it = np.where(mask, mz, 0).astype(np.float32), np.where(mask, it, 0).astype(np.float32)
+    pad = n_peaks - mz.shape[1]
+    if pad > 0:
+        mz, it, mask = (np.pad(a, ((0, 0), (0, pad))) for a in (mz, it, mask))
+    return {'mz': mz, 'it': it, 'mask': mask, 'prec': _precursors(meta).astype(np.float32),
             'adduct': _ids(meta['adduct'], ADDUCT_VOCAB), 'mode': _ids(meta['mode'], MODE_VOCAB)}
 
 
@@ -73,7 +81,7 @@ def split_of(ik: str) -> str:
 def encoder_rows(lib, exclude_ik: set) -> pd.DataFrame:
     """Library rows usable for encoder training: finite precursor (known adduct), peaks present, identity not excluded."""
     meta = lib.meta
-    ok = np.isfinite(library_precursors(lib)) & (np.asarray(lib.npk) > 0) & ~meta['ik'].isin(exclude_ik).to_numpy()
+    ok = np.isfinite(_precursors(meta)) & (np.asarray(lib.npk) > 0) & ~meta['ik'].isin(exclude_ik).to_numpy()
     out = meta.loc[ok, ['row', 'ik', 'mode']].reset_index(drop=True)
     out['split'] = out['ik'].map(split_of)
     return out
