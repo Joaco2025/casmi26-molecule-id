@@ -1,6 +1,7 @@
 """Phase-1 rule ranker: library matches first, then the mass-matched pool ordered by the popularity prior."""
 import logging
 import math
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -190,6 +191,8 @@ def assemble(first: list, ordered: list, exclude_ident=None) -> list:
 def ltr_order(first, frame, ltr, exclude_ident=None):
     """Learned order: the first `ltr.k` rule-ranked rows are rescored (relative features computed within that
     window, as in training), the rest keep the rule order after them. Any failure falls back to the rule order."""
+    if getattr(ltr, '_disabled_pid', None) == os.getpid():   # latched: one warning and one attempt per process
+        return assemble(first, frame['smiles'].tolist(), exclude_ident)
     try:
         from casmi.ltr import add_relative, rerank   # lazy: lightgbm is only needed when a model is given
         head = frame.iloc[:ltr.k].assign(_grp=0)
@@ -199,7 +202,11 @@ def ltr_order(first, frame, ltr, exclude_ident=None):
         full = np.concatenate([scores, np.full(len(frame) - len(head), -np.inf)])   # tail: rule order via rule_rank
         return rerank(first, frame, full, exclude_ident)
     except Exception as exc:   # noqa: BLE001 - a broken model must never cost a molecule
-        log.warning('LTR rerank failed, using rule order: %s: %s', type(exc).__name__, exc)
+        log.warning('LTR rerank failed, using rule order for the rest of this process: %s: %s', type(exc).__name__, exc)
+        try:
+            ltr._disabled_pid = os.getpid()
+        except Exception:   # noqa: BLE001 - an unsettable attribute only costs the latch
+            pass
         return assemble(first, frame['smiles'].tolist(), exclude_ident)
 
 

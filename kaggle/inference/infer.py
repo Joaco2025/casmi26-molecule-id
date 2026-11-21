@@ -63,15 +63,34 @@ def lightgbm_version(pylib, importer=None):
     importer = importer or importlib.import_module
     try:
         return importer('lightgbm').__version__
-    except ImportError:
+    except Exception:   # noqa: BLE001 - ImportError, or OSError/LightGBMError from a broken shared library
         pass
     if pylib is not None and Path(pylib).is_dir():
         sys.path.insert(0, str(pylib))
         try:
             return importer('lightgbm').__version__
-        except ImportError:
+        except Exception:   # noqa: BLE001
             pass
     return None
+
+
+def setup_ltr(ranker, ltr_path, pylib):
+    """(ranker, model or None, lightgbm version or None, warnings). Any failure cascades to the rule ranker."""
+    if ranker != 'ltr':
+        return 'rule', None, None, []
+    version = lightgbm_version(pylib)
+    warn = ltr_warning(ranker, ltr_path, version)
+    if warn:
+        return 'rule', None, version, [warn]
+    try:
+        from casmi.ltr import LTRModel
+        model = LTRModel.load(ltr_path)
+        names = list(model.booster.feature_name())   # parent-side check; workers reload lazily per process
+        if names != list(model.features):
+            raise ValueError(f'features.json {list(model.features)} does not match the model {names}')
+    except Exception as exc:   # noqa: BLE001
+        return 'rule', None, version, [f'WARNING fallback: ltr model unusable ({type(exc).__name__}: {exc}): using the RULE ranker']
+    return 'ltr', model, version, []
 
 
 def ltr_warning(ranker, ltr_path, lgb_version):
@@ -156,15 +175,9 @@ def main():
     analogs, warn = check_analogs_rows(analogs, lib)
     if warn:
         print(warn, file=sys.stderr, flush=True)
-    lgb_version = lightgbm_version(paths['pylib']) if args.ranker == 'ltr' else None
-    warn = ltr_warning(args.ranker, paths['ltr'], lgb_version)
-    if warn:
+    ranker, ltr, lgb_version, warns = setup_ltr(args.ranker, paths['ltr'], paths['pylib'])
+    for warn in warns:
         print(warn, file=sys.stderr, flush=True)
-    ranker = resolve_ranker(args.ranker, paths['ltr'], lgb_version)
-    ltr = None
-    if ranker == 'ltr':   # lazy per-process booster load: safe with the forked workers
-        from casmi.ltr import LTRModel
-        ltr = LTRModel.load(paths['ltr'])
     print(f'ranker={ranker} lightgbm={lgb_version or "off"}', flush=True)
     print(f'weights={weights} analogs={"on" if analogs is not None else "off"}', flush=True)
     test = pd.read_parquet(paths['test'])

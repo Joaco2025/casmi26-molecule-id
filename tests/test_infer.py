@@ -77,3 +77,21 @@ def test_lightgbm_version_falls_back_to_pylib(tmp_path, monkeypatch):
     assert infer.lightgbm_version(tmp_path / 'absent', importer) is None
     assert str(tmp_path / 'absent') not in sys.path
     assert infer.lightgbm_version(pylib, importer) == '9.9.9' and sys.path[0] == str(pylib)
+
+
+def test_setup_ltr_cascades_on_corrupt_model(tmp_path):
+    (tmp_path / 'features.json').write_text('{"features": ["pop"], "k": 3}')
+    (tmp_path / 'model.txt').write_text('garbage')
+    ranker, model, _, warns = infer.setup_ltr('ltr', tmp_path, None)
+    if infer.lightgbm_version(None) is None:   # lightgbm absent in this env: still a fallback with a warning
+        assert ranker == 'rule' and warns
+    else:
+        assert ranker == 'rule' and model is None and warns and warns[0].startswith('WARNING fallback')
+    assert infer.setup_ltr('rule', tmp_path, None)[0] == 'rule'
+
+
+def test_lightgbm_import_oserror_means_off(tmp_path):
+    def importer(name):
+        raise OSError('libgomp.so.1: cannot open shared object file')
+
+    assert infer.lightgbm_version(tmp_path, importer) is None

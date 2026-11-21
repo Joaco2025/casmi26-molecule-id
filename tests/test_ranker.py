@@ -323,3 +323,20 @@ def test_ltr_failure_falls_back_to_rule(tiny_library, isomer_pool_index, caffein
         out = rank_molecule(caffeine_group, tiny_library, isomer_pool_index,
                             ltr=_StubLTR({}, exc=RuntimeError('boom')))
     assert out == rule and 'boom' in caplog.text
+
+
+def test_ltr_failure_latches_per_process(tiny_library, isomer_pool_index, caffeine_group, caplog):
+    rule = rank_molecule(caffeine_group, tiny_library, isomer_pool_index)
+    calls = []
+
+    class Failing(_StubLTR):
+        def predict(self, frame):
+            calls.append(1)
+            raise RuntimeError('no booster')
+
+    stub = Failing({})
+    with caplog.at_level('WARNING'):
+        a = rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=stub)
+        b = rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=stub)
+    assert a == b == rule and len(calls) == 1
+    assert caplog.text.count('LTR rerank failed') == 1
