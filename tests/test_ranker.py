@@ -4,7 +4,7 @@ import pytest
 
 from casmi.candidates import CandidateIndex, write_candidates
 from casmi.metric import identity
-from casmi.ranker import RankWeights, rank_molecule
+from casmi.ranker import BASE_FEATURES, RankWeights, candidate_frame, rank_molecule
 from conftest import CAFF_FRAGS, CAFF_INTS, CAFFEINE, ISOCAFFEINE, tiny_pool_frame
 
 
@@ -206,3 +206,59 @@ def test_failing_analog_query_keeps_non_analog_ranking(analog_setup, caffeine_gr
     w = RankWeights(1.0, 0.0, 2.0, 100.0)
     ref = rank_molecule(caffeine_group, lib, cand, weights=w, analogs=None)
     assert rank_molecule(caffeine_group, lib, cand, weights=w, analogs=Broken()) == ref
+
+
+_ISO, _CAF, _GLU = 'Cn1cnc2c1n(C)c(=O)n(C)c2=O', 'CN1C=NC2=C1C(=O)N(C)C(=O)N2C', 'OCC1OC(O)C(O)C(O)C1O'
+_BASELINE = {
+    ('caff', 0.0): [_ISO, _CAF], ('caff', 3.0): [_ISO, _CAF],
+    ('weird', 0.0): [_ISO, _GLU, _CAF, 'CN1C=NC2=C1C(=O)NC(=O)N2C', 'CCCCCCCCCCCCCCCCCCCCC(=O)O', 'C' * 40],
+    ('weird', 3.0): [_ISO, _GLU, _CAF, 'CN1C=NC2=C1C(=O)NC(=O)N2C', 'CCCCCCCCCCCCCCCCCCCCC(=O)O', 'C' * 40],
+    ('empty', 0.0): [_ISO, _CAF], ('empty', 3.0): [_ISO, _CAF],
+}
+
+
+def test_rank_molecule_unchanged_by_refactor(analog_setup, caffeine_group, weird_mass_group, empty_peaks_group):
+    lib, idx, cand = analog_setup
+    groups = {'caff': caffeine_group, 'weird': weird_mass_group, 'empty': empty_peaks_group}
+    for (name, analog), expected in _BASELINE.items():
+        w = RankWeights(1.0, 0.0, 2.0, analog)
+        assert rank_molecule(groups[name], lib, cand, weights=w, analogs=idx) == expected, (name, analog)
+
+
+def test_candidate_frame_columns_and_order(analog_setup, caffeine_group):
+    lib, idx, cand = analog_setup
+    first, frame = candidate_frame(caffeine_group, lib, cand, weights=RankWeights(1.0, 0.0, 2.0, 3.0), analogs=idx)
+    assert set(BASE_FEATURES) <= set(frame.columns) and {'smiles', 'ik14', 'formula', 'fp_row'} <= set(frame.columns)
+    assert (np.diff(frame['rule_score'].to_numpy()) <= 0).all()
+    assert (frame['rule_rank'].to_numpy() == np.arange(len(frame))).all()
+    assert frame.attrs['fps'].shape == (len(frame), 32) and frame.attrs['fps'].dtype == np.uint64
+    assert frame['nb_n'].iat[0] >= 1 and frame['mass_err_ppm'].notna().all()
+
+
+def test_candidate_frame_has_no_in_train(tiny_library, tiny_index, tmp_path, caffeine_group):
+    _, frame = candidate_frame(caffeine_group, tiny_library, tiny_index)
+    assert 'in_train' not in frame.columns
+    flipped = tiny_pool_frame().assign(in_train=lambda d: ~d.in_train)
+    path = tmp_path / 'pool_flipped2.parquet'
+    write_candidates(flipped, path, row_group_size=2)
+    _, frame2 = candidate_frame(caffeine_group, tiny_library, CandidateIndex(path))
+    pd.testing.assert_frame_equal(frame[BASE_FEATURES], frame2[BASE_FEATURES])
+
+
+def test_candidate_frame_without_neighbours_or_hits(analog_setup, empty_peaks_group):
+    lib, idx, cand = analog_setup
+    first, frame = candidate_frame(empty_peaks_group, lib, cand, weights=RankWeights(1.0, 0.0, 2.0, 3.0), analogs=idx)
+    assert first == [] and len(frame) >= 1
+    assert (frame['nb_n'] == 0).all() and (frame['lib_cos'] == 0).all()
+    assert (frame[['nb_mcos_max', 'nb_mcos_mean', 'nb_tani_max', 'nb_tani_top1']] == 0).all().all()
+
+
+def test_only_lib_rows_marked(tiny_library, tmp_path, caffeine_group):
+    pool = tiny_pool_frame()
+    pool = pool[pool.ik14 != 'RYYVLZVUVIJVGH']   # caffeine is a library hit but absent from the pool
+    path = tmp_path / 'pool_nocaf.parquet'
+    write_candidates(pool, path, row_group_size=2)
+    _, frame = candidate_frame(caffeine_group, tiny_library, CandidateIndex(path))
+    row = frame[frame['smiles'].map(identity) == identity(CAFFEINE)]
+    assert len(row) == 1 and row['in_pool'].iat[0] == 0 and np.isnan(row['mass_err_ppm'].iat[0])
+    assert row['lib_cos'].iat[0] > 0.8 and (frame.loc[frame.smiles != row['smiles'].iat[0], 'in_pool'] == 1).all()
