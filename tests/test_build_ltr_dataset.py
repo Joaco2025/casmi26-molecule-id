@@ -51,7 +51,7 @@ def test_molecule_rows_labels_truth_by_identity(tiny_library, tiny_index, truth)
 def test_in_first_marks_library_hits(tiny_library, tiny_index):
     rows, summ = _rows(_group('CN1C=NC2=C1C(=O)N(C)C(=O)N2C'), 2, tiny_library, tiny_index)
     assert rows['in_first'].sum() == len(summ['first']) >= 1
-    assert summ['truth_in_first'] is True or summ['truth_in_first'] == True  # noqa: E712
+    assert summ['truth_in_first'] is True
 
 
 def test_truth_rank_minus_one_when_absent(tiny_library, tiny_index):
@@ -97,3 +97,37 @@ def test_choose_k_rule():
 
 def test_seed_of_holdout_path():
     assert bl.seed_of('data/artifacts/holdout_v2h_s3') == 3
+
+
+def test_collect_fails_loudly_when_a_molecule_fails(tiny_library, tiny_index, tmp_path, monkeypatch):
+    q = pd.concat([_group('CN1C=NC2=C1C(=O)N(C)C(=O)N2C').assign(molecule_id=m) for m in ('m_a', 'm_b')],
+                  ignore_index=True)
+    Holdout(queries=q).save(tmp_path / 'holdout_s0')
+    real = bl.molecule_rows
+
+    def flaky(group, holdout, mid, *a, **k):
+        if mid == 'm_b':
+            raise ValueError('boom')
+        return real(group, holdout, mid, *a, **k)
+
+    args = ([str(tmp_path / 'holdout_s0')], 'std', tiny_library, tiny_index, RankWeights(), None, 0.8, 1000, 1)
+    rows, fps, mols = bl.collect(*args)
+    assert len(mols) == 2
+    monkeypatch.setattr(bl, 'molecule_rows', flaky)
+    with pytest.raises(bl.BuildError, match=r"m_b.*boom"):
+        bl.collect(*args)
+
+
+def test_collect_aborts_early_when_every_molecule_fails(tiny_library, tiny_index, tmp_path, monkeypatch):
+    q = pd.concat([_group('CCO').assign(molecule_id=f'm{i}') for i in range(bl.EARLY_ABORT + 5)], ignore_index=True)
+    Holdout(queries=q).save(tmp_path / 'holdout_s0')
+    calls = []
+
+    def always(group, holdout, mid, *a, **k):
+        calls.append(mid)
+        raise ValueError('systematic')
+
+    monkeypatch.setattr(bl, 'molecule_rows', always)
+    with pytest.raises(bl.BuildError, match='systematic'):
+        bl.collect([str(tmp_path / 'holdout_s0')], 'std', tiny_library, tiny_index, RankWeights(), None, 0.8, 1000, 1)
+    assert len(calls) == bl.EARLY_ABORT

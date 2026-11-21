@@ -113,3 +113,125 @@ def test_predict_rejects_missing_feature(tmp_path):
         m2.predict(_model_frame()[['a']])
     # column order follows features.json, extra columns ignored
     assert len(m2.predict(_model_frame()[['c', 'b', 'a']])) == 30
+
+
+# ---- scripts/train_ltr.py (pure functions) ----
+import importlib.util
+from pathlib import Path
+
+_SPEC = importlib.util.spec_from_file_location('casmi_train_ltr',
+                                               Path(__file__).resolve().parents[1] / 'scripts/train_ltr.py')
+tl = importlib.util.module_from_spec(_SPEC)
+
+
+def _load_tl():
+    if not hasattr(tl, 'oof_rr'):
+        _SPEC.loader.exec_module(tl)
+    return tl
+
+
+def _tiny():
+    """3 molecules (variant v, seed 0): a (c2) truth CCO at row 2, b (c1) truth CCC in `first`, c (c3) no positive."""
+    rows = pd.DataFrame({
+        'variant': 'v', 'seed': 0,
+        'molecule_id': ['a'] * 3 + ['b'] * 2,
+        'truth_ident': [None] * 5,
+        'smiles': ['CCCC', 'CCCCC', 'CCO', 'CCCCCC', 'CCCCCCC'],
+        'rule_rank': [0., 1., 2., 0., 1.],
+        'label': [0, 0, 1, 0, 0]})
+    from casmi.metric import identity
+    rows['truth_ident'] = [identity('CCO')] * 3 + [identity('CCC')] * 2
+    mols = pd.DataFrame({'variant': 'v', 'seed': 0, 'molecule_id': ['a', 'b', 'c'], 'cls': [2, 1, 3],
+                         'truth_ident': [identity('CCO'), identity('CCC'), identity('CCN')],
+                         'first': ['', 'CCC', '']})
+    return rows, mols
+
+
+def test_oof_mrr_counts_molecules_without_positive():
+    m = _load_tl()
+    rows, mols = _tiny()
+    scores = np.array([0.1, 0.9, 0.5, 0.3, 0.2])   # a: CCCCC, CCO, CCCC -> rr 1/2 ; b: first CCC -> rr 1 ; c: 0
+    rr = m.oof_rr(rows, mols, scores, k=10)
+    assert rr == {'v:0:a': 0.5, 'v:0:b': 1.0, 'v:0:c': 0.0}
+    assert sum(rr.values()) / len(rr) == pytest.approx(0.5)
+
+
+def test_rule_rr_matches_assemble_on_rule_order():
+    from casmi.ranker import assemble
+    from casmi.metric import identity
+    m = _load_tl()
+    rows, mols = _tiny()
+    rr = m.rule_rr(rows, mols)
+    out = assemble([], ['CCCC', 'CCCCC', 'CCO'])
+    assert rr['v:0:a'] == 1.0 / (out.index('CCO') + 1)
+    assert rr['v:0:b'] == 1.0 and rr['v:0:c'] == 0.0     # CCC is in `first`
+    assert set(rr) == {'v:0:a', 'v:0:b', 'v:0:c'}
+
+
+def test_oof_never_scores_with_a_model_that_saw_the_identity():
+    m = _load_tl()
+    rng = np.random.default_rng(0)
+    idents = [f'I{i % 23}' for i in range(120)]
+    rows = pd.DataFrame({'variant': ['honest'] * 120 + ['std'] * 60,
+                         'seed': 0, 'molecule_id': list(range(120)) + list(range(60)),
+                         'truth_ident': idents + idents[:60], 'x': rng.normal(size=180)})
+    seen = []
+
+    def train_fn(df, features):
+        seen.append(set(df['truth_ident']))
+        return {'id': len(seen) - 1, 'best_iteration': 7}
+
+    def predict_fn(model, df, features):
+        assert not (seen[model['id']] & set(df['truth_ident'])), 'model saw a predicted identity'
+        return np.full(len(df), float(model['id']))
+
+    scores, info = m.oof_scores(rows, ['x'], 'honest', train_fn, predict_fn, n_splits=5, seed=0)
+    assert len(scores) == len(rows) and len(seen) == 5
+    assert info['best_iteration'] == [7] * 5
+    # every row, in both variants, got exactly one fold's score
+    assert set(np.unique(scores)) <= set(map(float, range(5)))
+    # same identity -> same fold -> same score, across variants
+    d = pd.DataFrame({'i': rows['truth_ident'], 's': scores})
+    assert (d.groupby('i')['s'].nunique() == 1).all()
+
+
+def test_oof_scores_gives_unknown_identities_their_own_group():
+    m = _load_tl()
+    rows = pd.DataFrame({'variant': 'honest', 'seed': 0, 'molecule_id': [1, 1, 2, 2], 'truth_ident': [None] * 4,
+                         'x': 0.0})
+    scores, _ = m.oof_scores(rows, ['x'], 'honest', lambda d, f: 0, lambda mo, d, f: np.zeros(len(d)), 2, 0)
+    assert len(scores) == 4
+
+
+def test_parse_features():
+    m = _load_tl()
+    from casmi.ltr import REL_FEATURES
+    from casmi.ranker import BASE_FEATURES
+    assert m.parse_features('base') == BASE_FEATURES + REL_FEATURES
+    got = m.parse_features('base,-in_coconut')
+    assert 'in_coconut' not in got and len(got) == len(BASE_FEATURES + REL_FEATURES) - 1
+    assert 'in_train' not in got
+    with pytest.raises(ValueError):
+        m.parse_features('base,-nope')
+    with pytest.raises(ValueError):
+        m.parse_features('in_train')
+
+
+def test_early_stopping_split_is_identity_aware():
+    from casmi.ltr import _valid_mask
+    key = np.repeat(np.arange(60), 5)            # 60 molecule groups x 5 rows
+    es = np.repeat(np.arange(60) % 12, 5)        # 12 identities shared by 5 molecules each
+    va = _valid_mask(key, es, seed=0)
+    assert va.any() and not va.all()
+    for e in np.unique(es):
+        assert len(set(va[es == e])) == 1
+
+
+def test_train_lambdarank_fixed_rounds_and_es_key():
+    from casmi.ltr import train_lambdarank
+    df = _synthetic(60, 10)
+    df['variant'], df['seed'], df['molecule_id'] = 'v', 0, df['gid']
+    b = train_lambdarank(df, ['x', 'z'], num_threads=1, num_rounds=5)
+    assert b.num_trees() == 5
+    b2 = train_lambdarank(df, ['x', 'z'], num_threads=1, es_key=(df['gid'] % 7).to_numpy())
+    assert b2.num_trees() >= 1 and b2.best_iteration >= 1

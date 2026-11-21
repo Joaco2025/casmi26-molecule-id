@@ -112,9 +112,59 @@ def _work(mid):
         rows, summ = molecule_rows(group, _STATE['holdout'], mid, _STATE['lib'], _STATE['idx'], _STATE['weights'],
                                    _STATE['analogs'], _STATE['tau'], _STATE['k_max'])
         return rows, rows.attrs['fps'], summ
-    except Exception as exc:   # one molecule must not sink hours of work
+    except Exception as exc:   # reported by run(), which fails the whole variant: a silent drop would bias recall
         log.warning('molecule %s failed: %r', mid, exc)
-        return None
+        return mid, repr(exc)
+
+
+class BuildError(RuntimeError):
+    """Some molecule's worker failed; nothing may be written for the variant (recall would be inflated)."""
+
+
+EARLY_ABORT = 20   # abort when the first this-many molecules of a holdout all failed (systematic bug)
+
+
+def collect(holdout_paths, variant, lib, idx, weights, analogs, tau, k_max, workers):
+    """Run every molecule of every holdout; returns (rows list, fps list, molecule summaries) or raises BuildError
+    listing the failed (seed, molecule_id) with the first exception."""
+    all_rows, all_fps, all_mols, failed = [], [], [], []
+    for path in holdout_paths:
+        h, seed, t0 = Holdout.load(path), seed_of(path), time.time()
+        groups = {m: g for m, g in h.queries.groupby('molecule_id', sort=False)}
+        _STATE.update(groups=groups, holdout=h, lib=lib, idx=idx, weights=weights, analogs=analogs, tau=tau,
+                      k_max=k_max)
+        ids, results = list(groups), []
+        try:
+            if workers > 1:
+                with mp.get_context('fork').Pool(workers) as pool:
+                    for r in pool.imap(_work, ids, chunksize=1):
+                        results.append(r)
+                        if len(results) == EARLY_ABORT and all(len(x) == 2 for x in results):
+                            break
+            else:
+                for m in ids:
+                    results.append(_work(m))
+                    if len(results) == EARLY_ABORT and all(len(x) == 2 for x in results):
+                        break
+        finally:
+            _STATE.clear()
+        done = [r for r in results if len(r) == 3]
+        failed += [(seed, r[0], r[1]) for r in results if len(r) == 2]
+        if len(results) < len(ids):
+            failed.append((seed, '*', f'first {len(results)} molecules all failed; aborted'))
+        print(f'{path}: {len(done)}/{len(ids)} molecules in {time.time() - t0:.0f}s', flush=True)
+        for rows, fps, summ in done:
+            rows.insert(0, 'seed', seed)
+            rows.insert(0, 'variant', variant)
+            all_rows.append(rows.drop(columns='fp_row'))
+            all_fps.append(fps)
+            all_mols.append({'variant': variant, 'seed': seed, **summ, 'first': ';'.join(summ['first'])})
+        if len(results) < len(ids):
+            break
+    if failed:
+        raise BuildError(f'{len(failed)} molecule(s) failed (seed, molecule_id): '
+                         f'{[(s, m) for s, m, _ in failed][:50]}; first error: {failed[0][2]}')
+    return all_rows, all_fps, all_mols
 
 
 def main():
@@ -140,24 +190,12 @@ def main():
     idx = CandidateIndex(args.candidates)
     analogs = AnalogIndex.load(args.analogs, mmap=True) if args.analogs else None
 
-    all_rows, all_fps, all_mols = [], [], []
-    for path in args.holdouts:
-        h, seed, t0 = Holdout.load(path), seed_of(path), time.time()
-        groups = {m: g for m, g in h.queries.groupby('molecule_id', sort=False)}
-        _STATE.update(groups=groups, holdout=h, lib=lib, idx=idx, weights=weights, analogs=analogs, tau=args.tau,
-                      k_max=args.k_max)
-        ids = list(groups)
-        with mp.get_context('fork').Pool(args.workers) as pool:
-            results = pool.map(_work, ids, chunksize=1)
-        _STATE.clear()
-        done = [r for r in results if r is not None]
-        print(f'{path}: {len(done)}/{len(ids)} molecules in {time.time() - t0:.0f}s', flush=True)
-        for rows, fps, summ in done:
-            rows.insert(0, 'seed', seed)
-            rows.insert(0, 'variant', args.variant_tag)
-            all_rows.append(rows.drop(columns='fp_row'))
-            all_fps.append(fps)
-            all_mols.append({'variant': args.variant_tag, 'seed': seed, **summ, 'first': ';'.join(summ['first'])})
+    try:
+        all_rows, all_fps, all_mols = collect(args.holdouts, args.variant_tag, lib, idx, weights, analogs, args.tau,
+                                              args.k_max, args.workers)
+    except BuildError as exc:
+        print(f'ERROR: {exc}', file=sys.stderr, flush=True)
+        sys.exit(1)
 
     rows = pd.concat(all_rows, ignore_index=True)
     cols = ['variant', 'seed', 'molecule_id', 'cls', 'truth_ident'] + BASE_FEATURES + ['label', 'in_first', 'smiles']
