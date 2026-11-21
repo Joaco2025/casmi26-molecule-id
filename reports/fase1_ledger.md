@@ -105,3 +105,27 @@ Con derangement, analog=10 cae de 0.4626 a 0.031 (honesta 0.017): desaparece ~97
 Chequeos de fuga (analog=3 y 10): 0 de 200 con vecino de identidad = verdad (tampoco por ik14; assert duro, paso). `tanimoto_eq_1` ahora solo se reporta: 1 molecula, h4_0086 (Tanimoto 1.0 con un vecino de identidad e ik14 distintos: isomero con la misma huella Morgan r2 2048, no es fuga). Diagnostico informativo (nunca feature): la verdad esta en train 100% y en COCONUT 0%; rank-1 en train 100% y en COCONUT 1.5% -> en el pool reducido in_train no discrimina. rank-1 es la verdad 29.5% (analog=10); si es falso, 33% es una estructura vecina (23.5% global). analog_score mediano verdad 0.292 vs rank-1 0.269; el rank-1 supera a la verdad en score en 27%.
 
 Interpretacion: la ganancia de analog en c2b es analogia espectral con la propia molecula (permutar vecinos la elimina casi por completo), no un proxy de in_train ni de "se parece a la biblioteca"; quedan sin explicar el sd bajo entre semillas de c2b en analog=10 (0.0045; analog=30 tiene 0.0167) y el desajuste con E3, y el nivel absoluto depende del pool reducido (~109 candidatos por molecula, todos de train). DEFAULT_WEIGHTS sigue en la honesta (provisional); decide el coordinador.
+
+## Fase 1.5 con POOL=full (PubChem + COCONUT + train)
+
+Datos: archivos de PubChem Extras copiados a mano por el usuario, verificados (gzip -t, sha256) en el job 2246999 y registrados en `data/external/SOURCES.md`. Job 2247000 (phase1, commit 55e70cb, 10 min): pool de 92,004,192 filas (73 s, MaxRSS 81 GB). Job 2247001 (phase15, 1h23m): 5 holdouts v2 sobre el pool completo (`holdout_v2_s{0..4}`, 845 moleculas cada uno). Job 2247012 (commit 896c226): grilla extendida. Media +- sd en 5 semillas, tau 0.8, `--analogs analogs_val`.
+
+E1-E4 (s0): candidatos por molecula (mediana) c1 5,637 / c2 5,428 / c3 5,308 / c2b 10,876 (reducido: 59 / 50 / 39 / 110). Misma formula c2b 3,555 (reducido 51). Azar c2b 0.005 (reducido 0.195). truth_in_pool c3 0.09.
+
+| config | c1 | c2 | c2b | mrr_lb_est | bootstrap vs honesta: c1 / c2 / c2b |
+|---|---|---|---|---|---|
+| honesta `pop=1,lib=2,analog=0` | 0.906 | 0.259 | 0.001 | 0.145 | — |
+| `coconut=1` | 0.907 | 0.308 | 0.001 | 0.146 | +0.001 / +0.049 / 0.000 |
+| `analog=1` | 0.909 | 0.276 | 0.001 | 0.146 | +0.003 / +0.017 / +0.000 |
+| `analog=3` | 0.909 | 0.303 | 0.002 | 0.146 | +0.003 / +0.045 / +0.001 |
+| `analog=10` | 0.913 | 0.379 | 0.020 | 0.155 | +0.007 / +0.120 / +0.019 |
+| `analog=30` | 0.926 | 0.456 | 0.265 | 0.267 | +0.020 / +0.198 / +0.264 |
+| **`analog=100`** | **0.914** | **0.458** | **0.485** | **0.365** | +0.008 [-0.001, +0.017] / +0.199 / +0.484 [+0.460, +0.510] |
+| `analog=300` | 0.899 | 0.404 | 0.495 | 0.367 | -0.007 / +0.145 / +0.494 |
+| `pop=0.3,analog=10` | 0.927 | 0.439 | 0.260 | 0.265 | +0.022 / +0.180 / +0.259 |
+| `pop=0.3,analog=30` | 0.919 | 0.444 | 0.467 | 0.357 | +0.013 / +0.185 / +0.466 |
+| `pop=0,analog=10` | 0.913 | 0.277 | 0.383 | 0.318 | +0.007 / +0.018 / +0.382 |
+
+Lectura: `pop` = ln(1+n_sid) + ln(1+n_pmid) llega a ~20 y `analog_score` esta en [0, 1], asi que con analog <= 10 el prior de popularidad entierra a los productos naturales raros entre miles de isomeros. Con analog 30-100 los analogos ordenan y `pop` desempata; `pop=0` pierde en c2 (el prior si sirve para la Clase 2). analog=300 empieza a costar c1 y c2.
+
+Ruling: `DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=100'` (commit 6bbf7a1) — cumple el criterio de salida (c2b +0.484 con lo > 0; c1 +0.008, sin caida) y tiene la mejor c2 junto con analog=30; analog=300 da +0.002 de mrr_lb_est a costa de c1 -0.015 y c2 -0.054 — si es demasiado, analog=30 es la alternativa conservadora (mejor c1 y mrr_mean). Cautelas: misma sobreestimacion de 2b que en el pool reducido (en el LB se tradujo ~30%); sd de c2b otra vez baja (0.015). Inferencia con analogos y pool completo: 389 s el test visible con 4 workers, ~5.5 GB por worker (job 2247001).
