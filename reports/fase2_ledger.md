@@ -65,6 +65,63 @@ analog=30 c2 0.4459 vs analog=100 c2 0.4394: analog=30 is nominally higher by +0
 (Source: `reports/honest_holdouts_summary_job2247054.json`.) Concern: the median c2/c2b molecule has no neighbour >= 0.85
 in the library, so the honest variant changes few molecules; a lower threshold (e.g. 0.6-0.7) may be needed for a harder proxy.
 
+## Task 3 — dataset
+
+Job 2247098 (1 h 21 min), `data/artifacts/ltr_data_2247098/` (1.1 GB, git-ignored): top-1000 rule-ranked candidates per molecule, 4225 molecules per variant (std / honest), none dropped, identity labels. **K = 500** (smallest K with recall@K >= recall@1000 - 0.01 in c2 and c2b on std: 500).
+Caveat: the harness removes the class-3 truth (`exclude_ident`) from the output; the dataset keeps those rows with label 1 (c3 recall@25 = 0.035). `scripts/train_ltr.py` drops them before training and evaluation (commit 7f31e97).
+
+Recall of the candidate frame (fraction of molecules whose truth is within the first K rule-ranked candidates):
+
+| variant | class | @25 | @100 | @500 | @1000 | whole frame |
+|---|---|---|---|---|---|---|
+| std | c1 | 0.991 | 0.995 | 0.998 | 1.000 | 1.000 |
+| std | c2 | 0.761 | 0.834 | 0.878 | 0.893 | 0.923 |
+| std | c2b | 0.824 | 0.878 | 0.926 | 0.947 | 1.000 |
+| std | c3 (excluded by the harness) | 0.035 | 0.053 | 0.067 | 0.076 | 0.096 |
+| honest | c1 | 0.991 | 0.995 | 0.998 | 1.000 | 1.000 |
+| honest | c2 | 0.743 | 0.822 | 0.876 | 0.892 | 0.923 |
+| honest | c2b | 0.824 | 0.878 | 0.926 | 0.947 | 1.000 |
+| honest | c3 (excluded by the harness) | 0.035 | 0.053 | 0.067 | 0.076 | 0.096 |
+
+## Task 5 — LTR without encoder
+
+Job 2247111 (1 h 31 min, 32 CPU), commit 7f31e97, K = 500, 26 features (`BASE_FEATURES` + 4 relative). 5 folds grouped by truth identity over both variants; training on the honest variant (M1-std: std variant); out-of-fold predictions on both. Early stopping on ndcg@25 over an identity-aware 10 % split. Reports: `reports/ltr_oof_<M1|M1-coco|M1-rule|M1-std>_job2247111[_rr].json`. Cluster bootstrap (by truth identity), 2000 replicates, difference LTR - rule.
+
+**Consistency with Task 1** (rule recomputed from the dataset rows, same rr@25): std c1 0.9137 / c2 0.4579 / c2b 0.4854 / c3 0 ; honest c1 0.9137 / c2 0.4394 / c2b 0.4841 / c3 0. Matches Task 1 to 4 decimals.
+
+mrr_lb_est = 0.16 c1 + 0.45 c2b + 0.39 c3 (c3 = 0 by construction; c2 is not in the leaderboard estimate).
+
+| config | variant | c1 | c2 | c2b | c3 | mrr_lb_est | c2 diff vs rule [95 % CI] | c2b diff [CI] | c1 diff [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| rule | std | 0.9137 | 0.4579 | 0.4854 | 0 | 0.3646 | | | |
+| rule | honest | 0.9137 | 0.4394 | 0.4841 | 0 | 0.3640 | | | |
+| M1 | std | 0.9152 | 0.5775 | 0.5642 | 0 | 0.4003 | +0.120 [+0.103, +0.137] | +0.079 [+0.064, +0.094] | +0.002 [-0.011, +0.014] |
+| M1 | honest | 0.9152 | 0.5911 | 0.5669 | 0 | 0.4015 | +0.152 [+0.136, +0.170] | +0.083 [+0.069, +0.098] | +0.002 [-0.011, +0.014] |
+| M1-coco | std | 0.9131 | 0.5159 | 0.5610 | 0 | 0.3986 | +0.058 [+0.044, +0.073] | +0.076 [+0.062, +0.090] | -0.001 [-0.012, +0.012] |
+| M1-coco | honest | 0.9131 | 0.5313 | 0.5643 | 0 | 0.4000 | +0.092 [+0.078, +0.107] | +0.080 [+0.067, +0.095] | -0.001 [-0.012, +0.012] |
+| M1-rule | std | 0.9201 | 0.5849 | 0.5622 | 0 | 0.4002 | +0.127 [+0.110, +0.145] | +0.077 [+0.062, +0.092] | +0.006 [-0.006, +0.020] |
+| M1-rule | honest | 0.9201 | 0.5940 | 0.5644 | 0 | 0.4012 | +0.155 [+0.138, +0.172] | +0.080 [+0.065, +0.096] | +0.006 [-0.006, +0.020] |
+| M1-std | std | 0.9159 | 0.5875 | 0.5582 | 0 | 0.3977 | +0.130 [+0.115, +0.145] | +0.073 [+0.060, +0.087] | +0.002 [-0.009, +0.014] |
+| M1-std | honest | 0.9159 | 0.5734 | 0.5589 | 0 | 0.3980 | +0.134 [+0.119, +0.150] | +0.075 [+0.062, +0.089] | +0.002 [-0.009, +0.014] |
+
+Overall (all classes) diff vs rule, honest: M1 +0.056 [+0.049, +0.064]; M1-coco +0.041 [+0.035, +0.047]; M1-rule +0.057 [+0.051, +0.065]; M1-std +0.050 [+0.044, +0.057]. c1 is identical in both variants (the harness does not change c1).
+Best iteration per fold: M1 [222, 294, 143, 211, 202]; M1-coco [282, 415, 153, 270, 169]; M1-rule [277, 240, 132, 128, 139]; M1-std [275, 202, 140, 130, 211].
+
+Top-10 features by gain (mean over folds):
+- M1: rule_rank 204173, nb_tani_max 64638, rule_score 29568, in_coconut 22952, analog_rel 14153, nb_tani_max_rel 10252, pop 10160, nb_tani_top1 8110, log_nsid 7910, pop_rel 7843.
+- M1-coco: rule_rank 232711, nb_tani_max 62987, pop 15925, rule_score 14522, analog_rel 12543, log_nsid 10076, nb_tani_max_rel 9949, nb_tani_top1 8094, pop_rel 7873, mass_err_ppm 6627.
+- M1-rule: nb_tani_max 215682, in_coconut 45500, analog_rel 37872, nb_tani_max_rel 14487, pop_rel 13141, nb_tani_top1 13005, pop 12343, log_nsid 11060, analog_score 6441, mass_err_ppm 5384.
+- M1-std: rule_rank 208555, nb_tani_max 61904, rule_score 29122, in_coconut 20998, analog_rel 15082, pop 10685, nb_tani_max_rel 9161, log_nsid 7459, nb_tani_top1 7425, pop_rel 7176.
+
+Reading:
+- The LTR beats the rule in c2 (+0.12 to +0.15) and c2b (+0.08), with CIs far from 0; c1 is unchanged (CI contains 0). c3 stays 0 in the harness, so mrr_lb_est rises only through c2b: 0.3640 -> 0.4015 (honest). c2 does not enter mrr_lb_est.
+- M1-rule (no rule_score / rule_rank) is as good as M1 (honest lb 0.4012 vs 0.4015): the model does not need the rule's own order; the candidate features carry the signal. in_coconut gets the second place by gain there.
+- **Bias flag 1 (COCONUT bias of the harness): partly raised.** `in_coconut` is a harness shortcut (c2 truth always in COCONUT, c2b never). M1-coco loses about 0.06 of the c2 gain (honest +0.152 -> +0.092; std +0.120 -> +0.058) but still beats the rule in c2 with a CI far from 0, and c2b is unchanged (+0.083 -> +0.080). So roughly 40 % of the c2 gain is the COCONUT shortcut; the rest is real. The mrr_lb_est difference between M1 and M1-coco is 0.0015, within noise for the leaderboard-relevant classes.
+- **Bias flag 2 (M1-std exploits the chemical series): not raised.** M1-std is not better than M1 on std (lb 0.3977 vs 0.4003; c2 0.5875 vs 0.5775 is the only gain) and is worse on honest than M1 (c2 0.5734 vs 0.5911, lb 0.3980 vs 0.4015). Training on the honest variant is slightly better in honest and no worse in std.
+- c2 is higher on honest than on std for the honest-trained M1 (0.591 vs 0.578) while the rule is lower (0.439 vs 0.458): the gap vs rule is larger on honest. Not read as a bias until checked with the encoder run.
+
+Step 7: chosen model = M1 (best honest mrr_lb_est 0.4015; honest c1 0.9152 >= 0.9137 - 0.005). `runs/2247111/ltr_noenc` copied to `data/artifacts/ltr_noenc/` (git-ignored; features.json records K = 500 and commit 7f31e97). M1-coco was not chosen.
+
 ## Encoder (Task 9)
 
 Job 2247101 (1 x MI210, node amdgpu-hpc-03, code commit 0db2e23; training code from bf67235), 20 epochs, batch 512, lr 3e-4, cap 16 per (ik, mode): 39 min wall (~39 GPU-min; 2274 s training loop). Artifact: `data/artifacts/encoder/` (copy of `runs/2247101/encoder/best`, git-ignored).
