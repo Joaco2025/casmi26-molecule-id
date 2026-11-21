@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from casmi.analogs import analog_score
+from casmi.analogs import analog_score_from_matrix
 from casmi.chem import ADDUCT_DELTA, neutral_mass
 from casmi.fingerprints import morgan_packed, tanimoto_matrix
 from casmi.metric import identity, std_ik14
@@ -137,9 +137,10 @@ def candidate_frame(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_ro
             if len(neigh):
                 neigh_fps = morgan_packed(neigh['smiles'].tolist())
                 mcos = neigh['mcos'].to_numpy(float)
-                bonus = analog_score(fps, neigh_fps, mcos)
-                tani = tanimoto_matrix(fps, neigh_fps)
-                nb_tani_max, nb_tani_top1 = tani.max(1).astype(float), tani[:, int(np.argmax(mcos))].astype(float)
+                t = tanimoto_matrix(neigh_fps, fps)   # (n_neigh, n_cand): blocks run over the candidates
+                bonus = analog_score_from_matrix(t, mcos)
+                nb_tani_max, nb_tani_top1 = (t.max(0).astype(float) if n_all else np.zeros(0)), \
+                    t[int(np.argmax(mcos))].astype(float)
                 nb_n, mcos_max, mcos_mean = len(neigh), float(mcos.max()), float(mcos.mean())
         except (ValueError, MemoryError) as exc:
             bonus, nb_n, mcos_max, mcos_mean = np.zeros(n_all), 0, 0.0, 0.0

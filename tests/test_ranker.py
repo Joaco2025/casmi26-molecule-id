@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from casmi.fingerprints import morgan_packed, tanimoto_one_to_many
 from casmi.candidates import CandidateIndex, write_candidates
 from casmi.metric import identity
 from casmi.ranker import BASE_FEATURES, RankWeights, candidate_frame, rank_molecule
@@ -262,3 +263,14 @@ def test_only_lib_rows_marked(tiny_library, tmp_path, caffeine_group):
     row = frame[frame['smiles'].map(identity) == identity(CAFFEINE)]
     assert len(row) == 1 and row['in_pool'].iat[0] == 0 and np.isnan(row['mass_err_ppm'].iat[0])
     assert row['lib_cos'].iat[0] > 0.8 and (frame.loc[frame.smiles != row['smiles'].iat[0], 'in_pool'] == 1).all()
+
+
+def test_candidate_frame_nb_tanimoto_matches_hand_value(analog_setup, caffeine_group):
+    from conftest import THEOBROMINE
+    lib, idx, cand = analog_setup
+    _, frame = candidate_frame(caffeine_group, lib, cand, weights=RankWeights(1.0, 0.0, 2.0, 3.0), analogs=idx)
+    assert frame['nb_n'].iat[0] == 1   # single neighbour: theobromine
+    expected = tanimoto_one_to_many(morgan_packed([THEOBROMINE])[0], frame.attrs['fps'])
+    np.testing.assert_allclose(frame['nb_tani_max'], expected, rtol=1e-6)
+    np.testing.assert_allclose(frame['nb_tani_top1'], expected, rtol=1e-6)
+    assert (expected > 0).any()
