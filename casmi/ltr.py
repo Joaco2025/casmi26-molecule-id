@@ -8,6 +8,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
+from .fingerprints import N_BITS
 from .ranker import assemble
 
 ENC_FEATURES = ['enc_cos', 'enc_tani', 'enc_cos_rel', 'enc_tani_rel']
@@ -22,6 +23,31 @@ LTR_PARAMS = dict(objective='lambdarank', metric='ndcg', eval_at=[1, 5, 25], lam
                   bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0, deterministic=True, seed=0)
 NUM_ROUNDS = 2000
 EARLY_STOPPING = 100
+
+
+def unpack_bits(fps: np.ndarray) -> np.ndarray:
+    """(n, 32) packed uint64 Morgan words -> (n, 2048) uint8 bits (same little-endian convention as morgan_packed)."""
+    fps = np.ascontiguousarray(fps, dtype=np.uint64)
+    return np.unpackbits(fps.view(np.uint8), axis=-1, bitorder='little')
+
+
+def encoder_features(cand_fps: np.ndarray, probs: np.ndarray) -> dict:
+    """Similarity between the encoder's predicted bit probabilities `probs` (2048,) and each candidate's fingerprint
+    bits b: enc_cos = p.b / (|p||b|), enc_tani = p.b / (sum p + sum b - p.b) (soft Tanimoto). A candidate with no
+    bits (or an all-zero p) gets 0. Returns {'enc_cos': (n,), 'enc_tani': (n,)} float64; the *_rel columns come
+    from add_relative."""
+    b = unpack_bits(cand_fps).astype(np.float64)
+    p = np.asarray(probs, np.float64)
+    if p.shape != (N_BITS,):
+        raise ValueError(f'probs must have shape ({N_BITS},), got {p.shape}')
+    inter = b @ p
+    nb = b.sum(1)
+    sp = float(p.sum())
+    cos_den = float(np.linalg.norm(p)) * np.sqrt(nb)
+    tani_den = sp + nb - inter
+    cos = np.divide(inter, cos_den, out=np.zeros(len(b)), where=cos_den > 0)
+    tani = np.divide(inter, tani_den, out=np.zeros(len(b)), where=tani_den > 0)
+    return {'enc_cos': cos, 'enc_tani': tani}
 
 
 def add_relative(df: pd.DataFrame, by) -> pd.DataFrame:

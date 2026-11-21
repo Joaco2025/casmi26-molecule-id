@@ -188,14 +188,23 @@ def assemble(first: list, ordered: list, exclude_ident=None) -> list:
     return out
 
 
-def ltr_order(first, frame, ltr, exclude_ident=None):
+def ltr_order(first, frame, ltr, exclude_ident=None, enc_probs=None):
     """Learned order: the first `ltr.k` rule-ranked rows are rescored (relative features computed within that
-    window, as in training), the rest keep the rule order after them. Any failure falls back to the rule order."""
+    window, as in training), the rest keep the rule order after them. Any failure falls back to the rule order.
+
+    Encoder features (ENC_FEATURES) are computed only when the model asks for them. With `enc_probs` None (molecule
+    without a usable spectrum) they are 0, the same value the training rows of such molecules got."""
     if getattr(ltr, '_disabled_pid', None) == os.getpid():   # latched: one warning and one attempt per process
         return assemble(first, frame['smiles'].tolist(), exclude_ident)
     try:
-        from casmi.ltr import add_relative, rerank   # lazy: lightgbm is only needed when a model is given
+        from casmi.ltr import ENC_FEATURES, add_relative, encoder_features, rerank   # lazy: lightgbm only with a model
         head = frame.iloc[:ltr.k].assign(_grp=0)
+        if any(f in ENC_FEATURES for f in getattr(ltr, 'features', ())):
+            if enc_probs is None:
+                enc = {'enc_cos': np.zeros(len(head)), 'enc_tani': np.zeros(len(head))}
+            else:
+                enc = encoder_features(frame.attrs['fps'][head['fp_row'].to_numpy()], enc_probs)
+            head = head.assign(**enc)
         scores = np.asarray(ltr.predict(add_relative(head, ['_grp'])), float)
         if scores.shape != (len(head),) or not np.isfinite(scores).all():
             raise ValueError(f'bad LTR scores shape {scores.shape} for {len(head)} rows')
@@ -214,8 +223,9 @@ def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows
                   exclude_ik14=None, exclude_ident=None,
                   weights: RankWeights = RankWeights(), analogs=None, exclude_lib_ik=None,
                   ltr=None, enc_probs=None) -> list:
-    """Rule ranking, or the learned reranker when `ltr` (an LTRModel) is given. `enc_probs` is reserved (Task 10)."""
+    """Rule ranking, or the learned reranker when `ltr` (an LTRModel) is given. `enc_probs` (2048,) are the encoder's mean
+    bit probabilities for this molecule; they are used only if the model lists ENC_FEATURES (None -> zeros)."""
     first, frame = candidate_frame(group, lib, idx, tau, exclude_rows, exclude_ik14, weights, analogs, exclude_lib_ik)
     if ltr is None:
         return assemble(first, frame['smiles'].tolist(), exclude_ident)
-    return ltr_order(first, frame, ltr, exclude_ident)
+    return ltr_order(first, frame, ltr, exclude_ident, enc_probs)

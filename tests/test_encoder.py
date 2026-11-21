@@ -123,3 +123,57 @@ def test_train_one_epoch_smoke(tiny_library, tmp_path):
     assert set(res['baseline']) >= {'val_cos', 'val_tani@0.5', 'val_bce'}
     model, cfg2 = load_encoder(tmp_path / 'enc' / 'best')
     assert cfg2 == cfg
+
+
+def _load_predict_script():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location('casmi_predict_encoder',
+                                                  Path(__file__).resolve().parents[1] / 'scripts/predict_encoder.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _StubEncoder(torch.nn.Module):
+    """logits = (precursor - 195) * [1, -1, 2, 0]: a known function of each spectrum."""
+    def __init__(self):
+        super().__init__()
+        self.cfg = EncoderConfig(n_bits=4)
+
+    def forward(self, mz, it, mask, prec, adduct, mode):
+        return (prec - 195.0).unsqueeze(1) * torch.tensor([1.0, -1.0, 2.0, 0.0])
+
+
+def test_predict_encoder_means_over_spectra():
+    import pandas as pd
+    from conftest import CAFF_FRAGS, CAFF_INTS
+    mod = _load_predict_script()
+
+    def spec(mid, prec, mode='positive', adduct='[M+H]+', mzs=CAFF_FRAGS):
+        return dict(molecule_id=mid, ms2_mzs=np.array(mzs, float), ms2_normalized_intensities=np.array(CAFF_INTS[:len(mzs)], float),
+                    adduct=adduct, ionization_mode=mode, precursor_mz=prec)
+
+    q = pd.DataFrame([spec('a', 196.0), spec('b', 197.0), spec('a', 199.0, 'negative', '[M-H]-'),
+                      spec('c', 200.0, mzs=[]), spec('b', 195.0)])
+    out = mod.predict_molecules(_StubEncoder(), q, device='cpu', batch=2)
+    assert sorted(out['molecule_id']) == ['a', 'b']   # 'c' has no non-empty spectrum
+    sig = lambda x: 1 / (1 + np.exp(-x))
+    scale = np.array([1.0, -1.0, 2.0, 0.0])
+    for mid, precs in (('a', [196.0, 199.0]), ('b', [197.0, 195.0])):
+        want = np.mean([sig((p - 195.0) * scale) for p in precs], axis=0)
+        got = out.set_index('molecule_id').loc[mid, 'probs']
+        assert got.dtype == np.float16
+        np.testing.assert_allclose(got.astype(np.float32), want, atol=2e-3)
+
+
+def test_predict_encoder_parquet_roundtrip(tmp_path):
+    import pandas as pd
+    mod = _load_predict_script()
+    df = pd.DataFrame({'molecule_id': ['x', 'y'], 'probs': [np.full(8, .25, np.float16), np.full(8, .75, np.float16)]})
+    path = tmp_path / 'p.parquet'
+    mod.write_predictions([('data/artifacts/holdout_v2_s0/queries.parquet', df)], path)
+    back = pd.read_parquet(path)
+    assert list(back.columns) == ['source', 'molecule_id', 'probs']
+    assert back['source'].iat[0].endswith('holdout_v2_s0/queries.parquet')
+    assert np.asarray(back['probs'].iat[1], np.float32) == pytest.approx(0.75, abs=1e-3)

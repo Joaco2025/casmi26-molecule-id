@@ -16,7 +16,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from casmi.ltr import GROUP_COLS, REL_FEATURES, LTRModel, add_relative, group_kfold, predict_scores, rerank, train_lambdarank  # noqa: E402
+from casmi.ltr import ENC_FEATURES, GROUP_COLS, REL_FEATURES, LTRModel, add_relative, group_kfold, predict_scores, rerank, train_lambdarank  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import BASE_FEATURES, assemble  # noqa: E402
 from casmi.validation import CLASS_KEYS, LB_WEIGHTS, paired_bootstrap, paired_bootstrap_by_class  # noqa: E402
@@ -33,12 +33,16 @@ def row_keys(df: pd.DataFrame) -> np.ndarray:
 
 
 def parse_features(spec: str) -> list:
-    """'base[,-name...]' -> BASE_FEATURES + REL_FEATURES minus the dropped names (or an explicit list)."""
-    full = BASE_FEATURES + REL_FEATURES
+    """'base[,enc][,-name...]' -> BASE_FEATURES + REL_FEATURES (+ ENC_FEATURES for 'enc') minus the dropped names
+    (or an explicit list). M1 = 'base'; M2 = 'base,enc'; M2-coco = 'base,enc,-in_coconut'; M2-std = M2 with
+    --train-variant std."""
+    full = BASE_FEATURES + REL_FEATURES + ENC_FEATURES
     out = []
     for part in [p.strip() for p in spec.split(',') if p.strip()]:
         if part == 'base':
-            out += [f for f in full if f not in out]
+            out += [f for f in BASE_FEATURES + REL_FEATURES if f not in out]
+        elif part == 'enc':
+            out += [f for f in ENC_FEATURES if f not in out]
         elif part.startswith('-'):
             if part[1:] not in out:
                 raise ValueError(f'cannot drop unknown feature {part[1:]}')
@@ -48,6 +52,12 @@ def parse_features(spec: str) -> list:
         else:
             raise ValueError(f'unknown feature {part}')
     return out
+
+
+def require_columns(rows: pd.DataFrame, feats) -> None:
+    missing = [f for f in feats if f not in rows.columns]
+    if missing:
+        raise ValueError(f'dataset lacks columns {missing}; build it with build_ltr_dataset.py --enc-pred')
 
 
 def restrict_k(rows: pd.DataFrame, k: int) -> pd.DataFrame:
@@ -161,6 +171,7 @@ def main():
     mols = pd.concat([pd.read_parquet(data / f'molecules_{v}.parquet') for v in ('std', 'honest')], ignore_index=True)
     rows = restrict_k(rows, args.k)
     rows = add_relative(rows, GROUP_COLS)
+    require_columns(rows, feats)
     mols_cls = {mol_key(v, s, m): CLASS_KEYS[int(c)] for v, s, m, c in
                 zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['cls'])}
     cluster = {mol_key(v, s, m): (t if isinstance(t, str) else mol_key(v, s, m)) for v, s, m, t in

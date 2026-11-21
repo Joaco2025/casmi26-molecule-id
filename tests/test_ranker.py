@@ -340,3 +340,38 @@ def test_ltr_failure_latches_per_process(tiny_library, isomer_pool_index, caffei
         b = rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=stub)
     assert a == b == rule and len(calls) == 1
     assert caplog.text.count('LTR rerank failed') == 1
+
+
+class _EncStub(_StubLTR):
+    def __init__(self, features, k=3):
+        super().__init__({}, k=k)
+        self.features = features
+
+
+def test_rank_molecule_enc_probs_used_only_when_model_requests(tiny_library, isomer_pool_index, caffeine_group):
+    from casmi.fingerprints import morgan_packed
+    from casmi.ltr import unpack_bits
+    probs = unpack_bits(morgan_packed([CAFFEINE]))[0].astype(np.float32)
+    plain = _EncStub(['pop', 'pop_rel'])
+    rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=plain, enc_probs=probs)
+    assert 'enc_cos' not in plain.seen.columns   # not requested: not computed
+    enc = _EncStub(['pop', 'enc_cos', 'enc_tani', 'enc_cos_rel', 'enc_tani_rel'])
+    rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=enc, enc_probs=probs)
+    seen = enc.seen.set_index(enc.seen['smiles'].map(identity))
+    assert seen.loc[identity(CAFFEINE), 'enc_cos'] == pytest.approx(1.0)
+    assert seen['enc_cos'].max() == pytest.approx(1.0) and (seen['enc_cos_rel'] <= 1e-12).all()
+    assert seen['enc_cos_rel'].max() == pytest.approx(0.0)
+    assert (seen['enc_cos'].drop(identity(CAFFEINE)) < 1.0).all()
+
+
+def test_rank_molecule_enc_probs_none_gives_zeros_for_enc_model(tiny_library, isomer_pool_index, caffeine_group):
+    enc = _EncStub(['pop', 'enc_cos', 'enc_tani', 'enc_cos_rel', 'enc_tani_rel'])
+    out = rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=enc, enc_probs=None)
+    assert len(out) == 3
+    assert (enc.seen[['enc_cos', 'enc_tani', 'enc_cos_rel', 'enc_tani_rel']] == 0).all().all()
+
+
+def test_rank_molecule_bad_enc_probs_falls_back_to_rule(tiny_library, isomer_pool_index, caffeine_group):
+    rule = rank_molecule(caffeine_group, tiny_library, isomer_pool_index)
+    enc = _EncStub(['enc_cos'])
+    assert rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=enc, enc_probs=np.zeros(5)) == rule

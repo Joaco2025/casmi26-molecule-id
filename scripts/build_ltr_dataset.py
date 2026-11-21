@@ -189,7 +189,7 @@ def load_enc_pred(paths) -> dict:
     for path in paths:
         t = pq.read_table(path)
         probs = t.column('probs').combine_chunks()
-        width = len(probs[0]) if len(probs) else 0
+        width = len(probs.values) // len(probs) if len(probs) else 0
         mat = probs.values.to_numpy(zero_copy_only=False).astype(np.float32).reshape(len(probs), width)
         for src, mid, p in zip(t.column('source').to_pylist(), t.column('molecule_id').to_pylist(), mat):
             key = (seed_of(Path(src).parent), mid)

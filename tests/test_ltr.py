@@ -235,3 +235,53 @@ def test_train_lambdarank_fixed_rounds_and_es_key():
     assert b.num_trees() == 5
     b2 = train_lambdarank(df, ['x', 'z'], num_threads=1, es_key=(df['gid'] % 7).to_numpy())
     assert b2.num_trees() >= 1 and b2.best_iteration >= 1
+
+
+def test_encoder_features_perfect_and_empty():
+    from casmi.fingerprints import morgan_packed
+    from casmi.ltr import encoder_features, unpack_bits
+    fps = morgan_packed(['CCO', 'c1ccccc1O', 'not a smiles'])   # last row: all-zero fingerprint
+    bits = unpack_bits(fps)
+    assert bits.shape == (3, 2048) and bits[2].sum() == 0 and bits[0].sum() > 0
+    out = encoder_features(fps, bits[0].astype(float))   # p == b of candidate 0
+    assert out['enc_cos'][0] == pytest.approx(1.0) and out['enc_tani'][0] == pytest.approx(1.0)
+    assert 0 <= out['enc_cos'][1] < 1 and 0 <= out['enc_tani'][1] < 1
+    assert out['enc_cos'][2] == 0.0 and out['enc_tani'][2] == 0.0   # empty b
+    zero = encoder_features(fps, np.zeros(2048))   # all-zero p: no NaN
+    assert np.isfinite(zero['enc_cos']).all() and np.isfinite(zero['enc_tani']).all()
+    with pytest.raises(ValueError):
+        encoder_features(fps, np.zeros(10))
+
+
+def test_encoder_features_soft_tanimoto_value():
+    from casmi.ltr import encoder_features
+    fps = np.zeros((1, 32), np.uint64)
+    fps[0, 0] = np.uint64(0b11)   # bits 0 and 1 set
+    p = np.zeros(2048)
+    p[0], p[5] = 0.5, 0.5
+    out = encoder_features(fps, p)   # p.b = .5, sum p = 1, sum b = 2
+    assert out['enc_tani'][0] == pytest.approx(0.5 / (1 + 2 - 0.5))
+    assert out['enc_cos'][0] == pytest.approx(0.5 / (np.sqrt(0.5) * np.sqrt(2)))
+
+
+def test_add_relative_covers_enc_and_parse_features_enc():
+    from casmi.ltr import ENC_FEATURES, add_relative
+    df = pd.DataFrame({'g': [0, 0, 1], 'enc_cos': [0.2, 0.5, 0.1], 'enc_tani': [0.1, 0.4, 0.3]})
+    out = add_relative(df, ['g'])
+    assert out['enc_cos_rel'].tolist() == pytest.approx([-0.3, 0.0, 0.0])
+    assert set(ENC_FEATURES) <= set(out.columns)
+    tl = _load_tl()
+    from casmi.ranker import BASE_FEATURES
+    from casmi.ltr import REL_FEATURES
+    assert tl.parse_features('base,enc') == BASE_FEATURES + REL_FEATURES + ENC_FEATURES
+    assert 'in_coconut' not in tl.parse_features('base,enc,-in_coconut')
+    assert tl.parse_features('base,enc,-in_coconut')[-4:] == ENC_FEATURES
+    assert tl.parse_features('base') == BASE_FEATURES + REL_FEATURES   # M1 unchanged
+
+
+def test_train_requires_enc_columns_when_requested():
+    tl = _load_tl()
+    rows = pd.DataFrame({'lib_cos': [0.1]})
+    with pytest.raises(ValueError, match='enc_cos'):
+        tl.require_columns(rows, ['lib_cos', 'enc_cos'])
+    tl.require_columns(rows, ['lib_cos'])
