@@ -18,7 +18,7 @@
    - Entrenamiento en 1 MI210, predicción por molécula y features `enc_*` para el ranker.
 4. **Kaggle (Task 11):** `infer.py` corre el encoder en un subproceso, después el LTR por worker, y cae en cascada a LTR sin encoder y luego a la regla.
 
-**Tech Stack:** Python 3.12 (`.venv` offline desde `bundle/`), numpy, pandas, pyarrow, numba, rdkit==2026.3.3, pytest. **Dependencias nuevas:** `lightgbm==4.6.0` y `scipy` (Task 0) y `torch` con build ROCm 6.4 para cp312 (Task 7). Las tres llegan como wheels desde el laptop.
+**Tech Stack:** Python 3.12 (`.venv` offline desde `bundle/`), numpy, pandas, pyarrow, numba, rdkit==2026.3.3, pytest. **Dependencias nuevas:** `lightgbm==4.7.0`, `scipy==1.18.1` y `torch==2.8.0+rocm6.4`. Se copiaron de los venvs del equipo en p082 a `$CASMI_ROOT/pydeps` (Task 0).
 
 **Spec:** `docs/superpowers/specs/2026-11-19-ruta3-hibrida-design.md` (fila "2 Encoder + ranker" de la tabla de fases). Estado y números de partida en `reports/fase1_ledger.md` (secciones "Fase 1.5" y "Fase 1.5 con POOL=full") y `reports/lb_log.md`. **Desviación acordada con el usuario (prompt del 2026-11-21):** el encoder tiene una sola cabeza (fingerprint Morgan, BCE). InfoNCE contra un encoder de estructura queda fuera de esta fase.
 
@@ -100,17 +100,15 @@
   - driver amdgpu 6.12.12, glibc 2.34, ROCm 6.4.3 y 7.2.2 instalados;
   - no hay módulo de PyTorch.
 
-  El plan asume **MI210**: los datos ya están en Lustre, no consume la cuota de ~30 h/semana de Kaggle (que se reserva para la inferencia) y las predicciones para los holdouts quedan en yuca sin pasar por el laptop. El coste es traer una vez los wheels de torch ROCm (~4–5 GB). La alternativa Kaggle GPU se describe en la Task 9.
-- **D2 — Wheels desde el laptop:** `lightgbm`+`scipy` para la Task 0 y `torch` ROCm para la Task 7. Las Tasks 0 y 7 dejan listo el cambio en `deploy/yuca/`; el usuario corre `stage_bundle.sh` en el laptop y copia `bundle/wheelhouse/` a yuca.
+  El plan asume **MI210**: los datos ya están en Lustre, no consume la cuota de ~30 h/semana de Kaggle (que se reserva para la inferencia) y las predicciones para los holdouts quedan en yuca sin pasar por el laptop. La alternativa Kaggle GPU se describe en la Task 9.
+- **D2 — resuelta:** las librerías vienen de los venvs del equipo (Task 0); no hace falta traer wheels del laptop.
 
 ---
 
 ## File Structure
 
 ```
-deploy/yuca/requirements-fase2.txt   # NUEVO: lightgbm, scipy (Task 0); torch ROCm (Task 7)
-deploy/yuca/stage_bundle.sh          # + descarga requirements-fase2.txt (índice ROCm de PyTorch para torch)
-jobs/casmi_setup.slurm               # + instala requirements-fase2.txt si sus wheels están en el bundle
+jobs/casmi_pydeps.slurm, casmi_torch_gpu.slurm, scripts/check_pydeps.py   # YA HECHO: pydeps (Task 0)
 casmi/validation.py                  # + honest_variant, paired_bootstrap(clusters=...)
 scripts/make_honest_holdouts.py      # NUEVO: holdout_v2_s* → holdout_v2h_s*
 scripts/run_validation.py            # + bootstrap por clúster
@@ -124,7 +122,7 @@ scripts/encoder_exclusions.py        # NUEVO
 scripts/train_encoder.py             # NUEVO
 scripts/predict_encoder.py           # NUEVO: probabilidades medias por molécula → parquet
 kaggle/inference/infer.py            # + --ranker {rule,ltr}, encoder en subproceso, cascada de fallback
-scripts/stage_kaggle_assets.sh       # + ltr/, encoder/, wheels/lightgbm
+scripts/stage_kaggle_assets.sh       # + ltr/, encoder/, pylib/lightgbm
 jobs/casmi_fase2_honest.slurm, casmi_ltr_dataset.slurm, casmi_train_ltr.slurm,
 jobs/casmi_train_encoder.slurm (gpu), casmi_infer_timing.slurm   # NUEVOS
 tests/test_validation.py, test_ranker.py, test_infer.py          # ampliados
@@ -134,26 +132,20 @@ reports/fase2_ledger.md              # NUEVO (Task 1), se amplía en cada task
 
 ---
 
-### Task 0: lightgbm y scipy en el entorno offline
+### Task 0: lightgbm, scipy y torch en el entorno (copiados de los venvs del equipo)
+
+**Ya ejecutado fuera del plan** (2026-11-21, a petición del usuario): `jobs/casmi_pydeps.slurm` copió, sólo leyendo el origen, estos paquetes a `$CASMI_ROOT/pydeps/` y registró ese directorio en `.venv` con `casmi_pydeps.pth`, que va después de site-packages, así que siguen mandando el numpy 2.5.5 y el pandas del proyecto:
+- `lightgbm==4.7.0`, de `/lustre/proyectos/p082/venvs/arboles_extra`;
+- `scipy==1.18.1`, `torch==2.8.0+rocm6.4` y `pytorch_triton_rocm==3.4.0` con sus dependencias, de `/lustre/proyectos/p082/venvs/rsna`.
+
+La procedencia queda en `pydeps/SOURCES.txt`. `scripts/check_pydeps.py` las verifica en CPU (job `casmi_pydeps`) y en una MI210 (`jobs/casmi_torch_gpu.slurm`, bf16). Si `pydeps/` se pierde, el mismo job lo regenera.
 
 **Files:**
-- Create: `deploy/yuca/requirements-fase2.txt`
-- Modify: `deploy/yuca/stage_bundle.sh`, `jobs/casmi_setup.slurm`
 - Test: `tests/test_ltr.py` (sólo el smoke test de import)
 
-**Interfaces:**
-- Produces: `.venv` con `import lightgbm` (4.6.0) y `scipy`. `casmi_setup.slurm` instala `requirements-fase2.txt` desde `bundle/wheelhouse` con `--no-index` y, si falta un wheel, avisa y sigue (la Fase 1 no se rompe).
-
-- [ ] **Step 1:** Escribir el test `test_lightgbm_available`: `lgb = pytest.importorskip('lightgbm')` no basta, porque ocultaría la falta. Usar `import lightgbm as lgb; assert lgb.__version__ == '4.6.0'`.
-- [ ] **Step 2:** Run `TESTS='tests/test_ltr.py::test_lightgbm_available'`. Expected: FAIL `ModuleNotFoundError: lightgbm`.
-- [ ] **Step 3:** Escribir `requirements-fase2.txt`:
-  - `lightgbm==4.6.0` (wheel `py3-none-manylinux`, sirve también en el py3.13 de Kaggle);
-  - `scipy==<la más nueva con wheel cp312 manylinux compatible con numpy==2.5.5>`, versión exacta fijada al descargar.
-
-  En `stage_bundle.sh`, segunda llamada `pip download -r deploy/yuca/requirements-fase2.txt` con las mismas plataformas. En `casmi_setup.slurm`, `uv pip install --no-index --find-links bundle/wheelhouse -r requirements-fase2.txt` con aviso si falla.
-- [ ] **Step 4 (usuario, laptop):** `deploy/yuca/stage_bundle.sh` y copiar `bundle/wheelhouse/` (y `wheelhouse.sha256`) a `~/casmi26/bundle/`. Luego `sbatch jobs/casmi_setup.slurm`.
-- [ ] **Step 5:** Run la suite completa. Expected: todos los tests anteriores + `test_lightgbm_available` PASS.
-- [ ] **Step 6: Commit** `deploy: lightgbm and scipy wheels for phase 2 (offline bundle)`.
+- [ ] **Step 1:** Escribir el test `test_lightgbm_available`: `import lightgbm as lgb; assert lgb.__version__ == '4.7.0'`. No vale `importorskip`, porque ocultaría la falta.
+- [ ] **Step 2:** Run la suite completa. Expected: todos los tests anteriores + `test_lightgbm_available` PASS (si falla, reportar: `pydeps` no está registrado).
+- [ ] **Step 3: Commit** `tests: lightgbm 4.7.0 available from pydeps`.
 
 ---
 
@@ -355,10 +347,10 @@ reports/fase2_ledger.md              # NUEVO (Task 1), se amplía en cada task
   - `run_validation.py --ltr DIR`: sanity check end-to-end (dentro de muestra) y timing; **no** sirve para decidir.
   - `infer.py`:
     - `DEFAULT_RANKER = 'rule'` y `--ranker {rule,ltr}`;
-    - en Kaggle, `ltr/` se busca en los assets; si `import lightgbm` falla, `pip install --no-deps --no-index` desde `wheels/` de los assets;
+    - en Kaggle, `ltr/` se busca en los assets; si `import lightgbm` falla, se antepone a `sys.path` el directorio `pylib/` de los assets (copia de `pydeps/lightgbm` 4.7.0, que es `py3-none` y sirve en el py3.13 de Kaggle);
     - el log imprime `ranker=… lightgbm=<versión>|off`;
     - si falta `ltr/` o lightgbm, aviso y regla.
-  - `stage_kaggle_assets.sh` copia `data/artifacts/ltr_noenc/` → `ltr/` y `bundle/wheelhouse/lightgbm-4.6.0-*.whl` → `wheels/`, si existen.
+  - `stage_kaggle_assets.sh` copia `data/artifacts/ltr_noenc/` → `ltr/` y `$CASMI_ROOT/pydeps/lightgbm{,-4.7.0.dist-info}` → `pylib/`, si existen.
 
 - [ ] **Step 1:** Tests:
   - `test_ltr_reorders_tail_but_not_first`: un stub de `LTRModel` puntúa más alto a la isocafeína. Sale antes que la teobromina; el acierto de librería sigue primero.
@@ -372,16 +364,16 @@ reports/fase2_ledger.md              # NUEVO (Task 1), se amplía en cada task
 
 ---
 
-### Task 7: torch ROCm en el entorno y tokenización de espectros (sin torch)
+### Task 7: Tokenización de espectros (sin torch) y exclusiones del encoder
+
+torch 2.8.0+rocm6.4 ya está en `pydeps` (Task 0) y verificado en una MI210 por `jobs/casmi_torch_gpu.slurm`.
 
 **Files:**
-- Modify: `deploy/yuca/requirements-fase2.txt`, `deploy/yuca/stage_bundle.sh`
 - Create: `casmi/encoder_data.py`, `scripts/encoder_exclusions.py`
 - Test: `tests/test_encoder_data.py`
 
 **Interfaces:**
 - Produces:
-  - `requirements-fase2.txt` + `torch==<la versión más nueva con wheel cp312 manylinux en https://download.pytorch.org/whl/rocm6.4>` con sus dependencias (`pytorch-triton-rocm`, etc.). `stage_bundle.sh` descarga torch con `--index-url https://download.pytorch.org/whl/rocm6.4` (el resto, de PyPI).
   - `ADDUCT_VOCAB = list(ADDUCT_DELTA)`; `MODE_VOCAB = ['positive', 'negative']`; un desconocido es `len(vocab)`.
   - `token_arrays(mz_list, it_list, prec, adducts, modes, n_peaks=64) -> dict`: claves `mz (b,64) f32`, `it (b,64) f32`, `mask (b,64) bool` (True = pico real), `prec (b,) f32`, `adduct (b,) i64`, `mode (b,) i64`. Picos ordenados por m/z y truncados a los 64 más intensos.
   - `library_tokens(lib, rows) -> dict`: mismas claves, desde `lib.mz/it/npk`, con `library_precursors(lib)` como precursor.
@@ -401,9 +393,7 @@ reports/fase2_ledger.md              # NUEVO (Task 1), se amplía en cada task
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implementar.
 - [ ] **Step 4:** Run `TESTS='tests/test_encoder_data.py'` y la suite. Expected: PASS.
-- [ ] **Step 5 (usuario, laptop):** `stage_bundle.sh` y copiar el wheelhouse; luego `sbatch jobs/casmi_setup.slurm`.
-- [ ] **Step 6:** Verificar torch en un nodo GPU con `jobs/casmi_gpu_probe.slurm`, ampliado con `.venv/bin/python -c "import torch; print(torch.__version__, torch.version.hip, torch.cuda.is_available(), torch.cuda.get_device_name(0))"`. Expected: `True` y `AMD Instinct MI210`. Si `is_available()` es False, **parar** y reportar al usuario: probar el índice `rocm7.x` o pasar a la ruta Kaggle (Task 9). No reintentar en bucle.
-- [ ] **Step 7: Commit** `encoder: torch-free spectrum tokenisation, training exclusions; torch ROCm in the offline bundle`.
+- [ ] **Step 5: Commit** `encoder: torch-free spectrum tokenisation and training exclusions`.
 
 ---
 
@@ -434,7 +424,7 @@ reports/fase2_ledger.md              # NUEVO (Task 1), se amplía en cada task
   - `test_overfits_tiny_batch`: 8 espectros y 200 pasos de Adam → BCE < 0.1;
   - `test_save_load_roundtrip_identical`;
   - `test_fourier_shape_and_range`.
-- [ ] **Step 2:** Run (la suite ya tiene torch tras la Task 7). Expected: FAIL.
+- [ ] **Step 2:** Run (la suite tiene torch desde la Task 0). Expected: FAIL.
 - [ ] **Step 3:** Implementar.
 - [ ] **Step 4:** Run `TESTS='tests/test_encoder.py'` y la suite. Expected: PASS.
 - [ ] **Step 5: Commit** `encoder: peak transformer predicting Morgan bits (single fingerprint head)`.
