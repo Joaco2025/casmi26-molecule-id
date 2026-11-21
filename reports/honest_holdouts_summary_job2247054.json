@@ -1,0 +1,115 @@
+{
+  "threshold": 0.85,
+  "holdouts": {
+    "data/artifacts/holdout_v2h_s0": {
+      "c1": {
+        "n": 245,
+        "median_structures": 0.0,
+        "median_rows": 4.0
+      },
+      "c2": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 15.5
+      },
+      "c3": {
+        "n": 200,
+        "median_structures": 2.0,
+        "median_rows": 42.0
+      },
+      "c2b": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 6.0
+      }
+    },
+    "data/artifacts/holdout_v2h_s1": {
+      "c1": {
+        "n": 245,
+        "median_structures": 0.0,
+        "median_rows": 4.0
+      },
+      "c2": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 13.0
+      },
+      "c3": {
+        "n": 200,
+        "median_structures": 2.0,
+        "median_rows": 33.0
+      },
+      "c2b": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 5.0
+      }
+    },
+    "data/artifacts/holdout_v2h_s2": {
+      "c1": {
+        "n": 245,
+        "median_structures": 0.0,
+        "median_rows": 4.0
+      },
+      "c2": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 16.5
+      },
+      "c3": {
+        "n": 200,
+        "median_structures": 2.0,
+        "median_rows": 36.0
+      },
+      "c2b": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 5.5
+      }
+    },
+    "data/artifacts/holdout_v2h_s3": {
+      "c1": {
+        "n": 245,
+        "median_structures": 0.0,
+        "median_rows": 4.0
+      },
+      "c2": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 13.0
+      },
+      "c3": {
+        "n": 200,
+        "median_structures": 2.0,
+        "median_rows": 21.5
+      },
+      "c2b": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 6.0
+      }
+    },
+    "data/artifacts/holdout_v2h_s4": {
+      "c1": {
+        "n": 245,
+        "median_structures": 0.0,
+        "median_rows": 4.0
+      },
+      "c2": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 13.5
+      },
+      "c3": {
+        "n": 200,
+        "median_structures": 2.0,
+        "median_rows": 47.5
+      },
+      "c2b": {
+        "n": 200,
+        "median_structures": 1.0,
+        "median_rows": 6.0
+      }
+    }
+  }
+}
