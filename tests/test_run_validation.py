@@ -15,3 +15,12 @@ def test_write_rr_persists_per_config_per_holdout(tmp_path):
     data = json.loads(out.read_text())
     assert data['pop=1']['0']['m2'] == 0.5 and data['pop=1']['1']['m3'] == 0.0
     assert data['pop=2']['0']['m1'] == 0.25
+
+
+def test_cluster_of_uses_identity_of_truth_across_holdouts():
+    import pandas as pd
+    from casmi.validation import Holdout
+    q1 = pd.DataFrame({'molecule_id': ['a', 'b'], 'cls': [2, 3], 'truth_smiles': ['CCO', 'CCCO']})
+    q2 = pd.DataFrame({'molecule_id': ['a'], 'cls': [2], 'truth_smiles': ['OCC']})
+    cl = rv.cluster_of([Holdout(queries=q1), Holdout(queries=q2)])
+    assert cl['0:a'] == cl['1:a'] != cl['0:b']

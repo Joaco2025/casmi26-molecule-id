@@ -175,24 +175,60 @@ def evaluate(ranked: dict, holdout: Holdout) -> dict:
     return out
 
 
-def paired_bootstrap(rr_a: dict, rr_b: dict, n: int = 2000, seed: int = 0) -> dict:
-    """Mean per-molecule difference (b - a) over common molecules, with a 95% percentile bootstrap CI."""
+def honest_variant(h: Holdout, fp_iks: np.ndarray, fps: np.ndarray, threshold: float = 0.85,
+                   lib_meta: pd.DataFrame = None) -> Holdout:
+    """Copy of `h` where every class 2/3/4 truth also hides its library neighbours (Morgan Tanimoto >= threshold).
+
+    The neighbours join `exclude_lib_ik` (analog index) and, when `lib_meta` (columns row, ik) is given, all their
+    library rows join `exclude_rows`. Class 1 and the pool exclusions (`exclude_ik14`, `exclude_ident`) are untouched.
+    Idempotent: exclusions only grow by union."""
+    fp_iks = np.asarray(fp_iks).astype(str)
+    by_ik = lib_meta.groupby('ik')['row'].apply(np.asarray) if lib_meta is not None else None
+    out = Holdout(queries=h.queries, exclude_rows=dict(h.exclude_rows),
+                  exclude_ik14={k: set(v) for k, v in h.exclude_ik14.items()},
+                  exclude_ident={k: set(v) for k, v in h.exclude_ident.items()},
+                  exclude_lib_ik={k: set(v) for k, v in h.exclude_lib_ik.items()})
+    truth = h.queries.groupby('molecule_id').agg(cls=('cls', 'first'), smi=('truth_smiles', 'first'))
+    for mid, cls, smi in truth.itertuples():
+        if int(cls) == 1:
+            continue
+        sim = tanimoto_one_to_many(morgan_packed([smi])[0], fps)
+        near = out.exclude_lib_ik.get(mid, set()) | {str(n) for n in fp_iks[sim >= threshold]}
+        out.exclude_lib_ik[mid] = near
+        if by_ik is not None:
+            rows = [np.asarray(out.exclude_rows.get(mid, []), np.int64)] + [by_ik[n] for n in sorted(near) if n in by_ik.index]
+            out.exclude_rows[mid] = np.unique(np.concatenate(rows)).astype(np.int64)
+    return out
+
+
+def paired_bootstrap(rr_a: dict, rr_b: dict, n: int = 2000, seed: int = 0, clusters: dict = None) -> dict:
+    """Mean per-molecule difference (b - a) over common molecules, with a 95% percentile bootstrap CI.
+
+    With `clusters` (key -> cluster id) whole clusters are resampled and each replicate averages over the molecules
+    of the chosen clusters (keys missing from `clusters` are their own cluster)."""
     common = sorted(set(rr_a) & set(rr_b))
     if not common:
         return {'diff': 0.0, 'lo': 0.0, 'hi': 0.0}
     d = np.array([rr_b[m] - rr_a[m] for m in common])
-    idx = np.random.default_rng(seed).integers(0, len(d), size=(n, len(d)))
-    means = d[idx].mean(axis=1)
+    if clusters is None:
+        idx = np.random.default_rng(seed).integers(0, len(d), size=(n, len(d)))
+        means = d[idx].mean(axis=1)
+    else:
+        _, inv = np.unique([str(clusters.get(m, m)) for m in common], return_inverse=True)
+        tot, cnt = np.bincount(inv, weights=d), np.bincount(inv).astype(float)
+        idx = np.random.default_rng(seed).integers(0, len(tot), size=(n, len(tot)))
+        means = tot[idx].sum(axis=1) / cnt[idx].sum(axis=1)
     lo, hi = np.percentile(means, [2.5, 97.5])
     return {'diff': float(d.mean()), 'lo': float(lo), 'hi': float(hi)}
 
 
-def paired_bootstrap_by_class(rr_a: dict, rr_b: dict, classes: dict, n: int = 2000, seed: int = 0) -> dict:
+def paired_bootstrap_by_class(rr_a: dict, rr_b: dict, classes: dict, n: int = 2000, seed: int = 0,
+                              clusters: dict = None) -> dict:
     """paired_bootstrap restricted to each class; `classes` maps a molecule key to its class key (c1, c2, c3, c2b)."""
     out = {}
     for key in sorted(set(classes.values())):
         mols = {m for m, c in classes.items() if c == key}
         a = {m: v for m, v in rr_a.items() if m in mols}
         b = {m: v for m, v in rr_b.items() if m in mols}
-        out[key] = {**paired_bootstrap(a, b, n=n, seed=seed), 'n': len(set(a) & set(b))}
+        out[key] = {**paired_bootstrap(a, b, n=n, seed=seed, clusters=clusters), 'n': len(set(a) & set(b))}
     return out

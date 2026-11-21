@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from casmi.analogs import AnalogIndex  # noqa: E402
 from casmi.candidates import CandidateIndex  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
+from casmi.metric import identity  # noqa: E402
 from casmi.ranker import RankWeights, rank_molecule  # noqa: E402
 from casmi.submit import make_submission  # noqa: E402
 from casmi.validation import CLASS_KEYS, Holdout, evaluate, paired_bootstrap, paired_bootstrap_by_class  # noqa: E402
@@ -29,6 +30,16 @@ def aggregate(per_holdout: list) -> dict:
     for key in per_holdout[0]:
         vals = np.array([r[key] for r in per_holdout], float)
         out[key] = {'mean': float(vals.mean()), 'sd': float(vals.std(ddof=1)) if len(vals) > 1 else 0.0}
+    return out
+
+
+def cluster_of(holdouts: list) -> dict:
+    """"<holdout i>:<molecule_id>" -> identity of the truth structure; the same molecule drawn in several holdouts
+    (or as several spectra) is one cluster for the bootstrap."""
+    out = {}
+    for i, h in enumerate(holdouts):
+        for m, smi in h.queries.groupby('molecule_id')['truth_smiles'].first().items():
+            out[f'{i}:{m}'] = identity(smi) or f'{i}:{m}'
     return out
 
 
@@ -67,6 +78,7 @@ def main():
     rr_all = {}   # weights spec -> {"<holdout i>:<molecule_id>": rr}; saved by write_rr
     cls_of = {f'{i}:{m}': CLASS_KEYS[int(c)] for i, (_, h) in enumerate(holdouts)
               for m, c in h.queries.groupby('molecule_id')['cls'].first().items()}
+    clusters = cluster_of([h for _, h in holdouts])
     for spec, w in configs:
         per_holdout, rr_all[spec] = {}, {}
         for i, (path, h) in enumerate(holdouts):
@@ -94,10 +106,12 @@ def main():
     for spec, _ in configs[1:]:
         boot = paired_bootstrap(rr_all[base], rr_all[spec])
         report['results'][spec]['bootstrap_vs_first'] = boot
-        by_cls = paired_bootstrap_by_class(rr_all[base], rr_all[spec], cls_of)
+        by_cls = paired_bootstrap_by_class(rr_all[base], rr_all[spec], cls_of, clusters=clusters)
         report['results'][spec]['bootstrap_vs_first_by_class'] = by_cls
+        report['results'][spec]['bootstrap_vs_first_by_class_iid'] = paired_bootstrap_by_class(
+            rr_all[base], rr_all[spec], cls_of)
         for key, b in by_cls.items():
-            print(f'[{spec}] vs [{base}] class {key} n={b["n"]} diff={b["diff"]:+.4f} CI95=({b["lo"]:+.4f}, {b["hi"]:+.4f})', flush=True)
+            print(f'[{spec}] vs [{base}] class {key} (cluster) n={b["n"]} diff={b["diff"]:+.4f} CI95=({b["lo"]:+.4f}, {b["hi"]:+.4f})', flush=True)
         print(f'[{spec}] vs [{base}] diff={boot["diff"]:+.4f} CI95=({boot["lo"]:+.4f}, {boot["hi"]:+.4f})', flush=True)
 
     out = Path('reports') / f'validation_{dt.date.today().isoformat()}_{args.tag}.json'

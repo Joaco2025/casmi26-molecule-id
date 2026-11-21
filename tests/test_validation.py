@@ -8,7 +8,9 @@ from casmi.data import LIBRARY_COLUMNS, iter_spectra
 from casmi.fingerprints import morgan_packed
 from casmi.library import SpectralLibrary
 from casmi.metric import identity
-from casmi.validation import Holdout, build_holdout, evaluate, paired_bootstrap, reciprocal_ranks
+from casmi.fingerprints import tanimoto_one_to_many
+from casmi.validation import (Holdout, build_holdout, evaluate, honest_variant, paired_bootstrap,
+                              paired_bootstrap_by_class, reciprocal_ranks)
 from conftest import _row
 
 ALCOHOLS = ['C' * n + 'O' for n in range(10, 40)]
@@ -246,3 +248,68 @@ def test_paired_bootstrap_by_class_ignores_unclassified_molecules():
     from casmi.validation import paired_bootstrap_by_class
     out = paired_bootstrap_by_class({'x': 0.0, 'y': 0.0}, {'x': 1.0, 'y': 1.0}, {'x': 'c3'})
     assert set(out) == {'c3'} and out['c3']['n'] == 1
+
+
+CAFFEINE = 'Cn1cnc2c1c(=O)n(C)c(=O)n2C'
+ISOCAFFEINE = 'Cn1c(=O)c2c(ncn2C)n(C)c1=O'
+GLUCOSE = 'OCC1OC(O)C(O)C(O)C1O'
+
+
+def _honest_fixture(cls=2):
+    iks = np.array(['IKCAF', 'IKISO', 'IKGLU'])
+    fps = morgan_packed([CAFFEINE, ISOCAFFEINE, GLUCOSE])
+    lib_meta = pd.DataFrame({'row': np.arange(6), 'ik': ['IKCAF', 'IKISO', 'IKISO', 'IKGLU', 'IKGLU', 'IKCAF']})
+    q = pd.DataFrame({'molecule_id': ['m1', 'm1', 'c1'], 'spectrum_id': ['m1_s0', 'm1_s1', 'c1_s0'],
+                      'cls': [cls, cls, 1], 'truth_smiles': [CAFFEINE, CAFFEINE, GLUCOSE]})
+    h = Holdout(queries=q, exclude_rows={'m1': np.array([0, 5]), 'c1': np.array([3])},
+                exclude_ik14={'m1': {'X'} if cls == 3 else set()}, exclude_ident={'m1': {'IKCAF'} if cls == 3 else set()},
+                exclude_lib_ik={'m1': {'IKCAF'}, 'c1': set()})
+    return h, iks, fps, lib_meta
+
+
+def test_honest_variant_hides_near_neighbours():
+    h, iks, fps, meta = _honest_fixture()
+    assert tanimoto_one_to_many(fps[0], fps)[1] >= 0.5 > tanimoto_one_to_many(fps[0], fps)[2]
+    out = honest_variant(h, iks, fps, threshold=0.5, lib_meta=meta)
+    assert out.exclude_lib_ik['m1'] == {'IKCAF', 'IKISO'}
+    assert set(out.exclude_rows['m1'].tolist()) == {0, 1, 2, 5}
+    assert h.exclude_lib_ik['m1'] == {'IKCAF'}   # input untouched
+
+
+def test_honest_variant_leaves_class1_and_pool_exclusions():
+    h, iks, fps, meta = _honest_fixture(cls=3)
+    out = honest_variant(h, iks, fps, threshold=0.5, lib_meta=meta)
+    assert out.exclude_lib_ik['c1'] == set() and out.exclude_rows['c1'].tolist() == [3]
+    assert out.exclude_ik14 == h.exclude_ik14 and out.exclude_ident == h.exclude_ident
+
+
+def test_honest_variant_is_idempotent():
+    h, iks, fps, meta = _honest_fixture()
+    once = honest_variant(h, iks, fps, threshold=0.5, lib_meta=meta)
+    twice = honest_variant(once, iks, fps, threshold=0.5, lib_meta=meta)
+    assert twice.exclude_lib_ik == once.exclude_lib_ik
+    assert {k: v.tolist() for k, v in twice.exclude_rows.items()} == {k: v.tolist() for k, v in once.exclude_rows.items()}
+
+
+def test_cluster_bootstrap_wider_than_iid():
+    rng = np.random.default_rng(1)
+    base = rng.random(50)
+    rr_a = {f'{c}_{j}': 0.0 for c in range(50) for j in range(5)}
+    rr_b = {f'{c}_{j}': float(base[c]) for c in range(50) for j in range(5)}
+    clusters = {k: k.split('_')[0] for k in rr_a}
+    iid = paired_bootstrap(rr_a, rr_b)
+    cl = paired_bootstrap(rr_a, rr_b, clusters=clusters)
+    assert cl['diff'] == pytest.approx(iid['diff'])
+    assert cl['hi'] - cl['lo'] > 1.5 * (iid['hi'] - iid['lo'])
+    by = paired_bootstrap_by_class(rr_a, rr_b, {k: 'c2' for k in rr_a}, clusters=clusters)
+    assert by['c2']['hi'] - by['c2']['lo'] == pytest.approx(cl['hi'] - cl['lo'])
+
+
+def test_cluster_bootstrap_none_matches_previous():
+    rr_a = {f'm{i}': i / 10 for i in range(10)}
+    rr_b = {f'm{i}': (i % 3) / 3 for i in range(10)}
+    d = np.array([rr_b[m] - rr_a[m] for m in sorted(rr_a)])
+    idx = np.random.default_rng(0).integers(0, len(d), size=(2000, len(d)))
+    lo, hi = np.percentile(d[idx].mean(axis=1), [2.5, 97.5])
+    assert paired_bootstrap(rr_a, rr_b) == {'diff': float(d.mean()), 'lo': float(lo), 'hi': float(hi)}
+    assert paired_bootstrap(rr_a, rr_b, clusters=None) == paired_bootstrap(rr_a, rr_b)
