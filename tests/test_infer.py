@@ -95,3 +95,78 @@ def test_lightgbm_import_oserror_means_off(tmp_path):
         raise OSError('libgomp.so.1: cannot open shared object file')
 
     assert infer.lightgbm_version(tmp_path, importer) is None
+
+
+def test_select_ranker_cascade():
+    import itertools
+    for enc_ok, lgb_ok, has_enc, has_ltr in itertools.product([True, False], repeat=4):
+        paths = {'ltr_enc': Path('e') if has_enc else None, 'ltr': Path('l') if has_ltr else None}
+        got = infer.select_ranker(paths, lgb_ok, enc_ok)
+        if not lgb_ok:
+            want = 'rule'
+        elif enc_ok and has_enc:
+            want = 'ltr_enc'
+        elif has_ltr:
+            want = 'ltr'
+        else:
+            want = 'rule'
+        assert got == want, (enc_ok, lgb_ok, has_enc, has_ltr)
+
+
+def test_encoder_subprocess_failure_falls_back(tmp_path, monkeypatch):
+    stub = tmp_path / 'predict_encoder.py'
+    stub.write_text('import sys\nsys.stderr.write("No module named torch\\n")\nsys.exit(1)\n')
+    out, reason = infer.run_encoder(stub, tmp_path, tmp_path / 'q.parquet', tmp_path / 'o.parquet', timeout=60)
+    assert out is None and 'code 1' in reason and 'torch' in reason
+    # full cascade: encoder fails -> ltr (without encoder) with a WARNING fallback
+    import casmi
+    monkeypatch.setattr(casmi, '__file__', str(tmp_path / 'casmi' / '__init__.py'))
+    (tmp_path / 'scripts').mkdir()
+    (tmp_path / 'scripts' / 'predict_encoder.py').write_text(stub.read_text())
+    monkeypatch.setattr(infer, 'lightgbm_version', lambda pylib, importer=None: '4.7.0')
+    loaded = []
+
+    def fake_setup_ltr(ranker, path, pylib):
+        loaded.append(path)
+        return 'ltr', object(), '4.7.0', []
+
+    monkeypatch.setattr(infer, 'setup_ltr', fake_setup_ltr)
+    paths = {'ltr': Path('ltr'), 'ltr_enc': Path('ltr_enc'), 'encoder': tmp_path, 'pylib': None}
+    ranker, model, probs, ver, warns = infer.setup_ranker('ltr', paths, tmp_path / 'q.parquet', tmp_path)
+    assert ranker == 'ltr' and model is not None and probs is None and loaded == [Path('ltr')]
+    assert any(w.startswith('WARNING fallback:') for w in warns)
+
+
+def test_encoder_subprocess_timeout(tmp_path):
+    stub = tmp_path / 's.py'
+    stub.write_text('import time\ntime.sleep(30)\n')
+    out, reason = infer.run_encoder(stub, tmp_path, 'q', tmp_path / 'o.parquet', timeout=1)
+    assert out is None and 'timed out' in reason
+
+
+def test_load_enc_probs_float16_roundtrip_matches_training_parity(tmp_path):
+    import numpy as np
+    import pandas as pd
+    p16 = np.random.default_rng(0).random((3, 8)).astype(np.float16)
+    pd.DataFrame({'source': 'q', 'molecule_id': ['a', 'b', 'c'], 'probs': list(p16)}).to_parquet(tmp_path / 'p.parquet')
+    d = infer.load_enc_probs(tmp_path / 'p.parquet')
+    assert set(d) == {'a', 'b', 'c'} and d['b'].dtype == np.float32
+    assert np.array_equal(d['b'], p16[1].astype(np.float32))   # float16 values, exactly as the training rows saw them
+
+
+def test_parent_never_imports_torch(tmp_path):
+    import subprocess
+    import sys
+    stub = tmp_path / 'p.py'
+    stub.write_text('import sys\nsys.exit(1)\n')
+    code = (
+        'import importlib.util, sys\n'
+        f'spec = importlib.util.spec_from_file_location("casmi_infer", r"{_SPEC.origin}")\n'
+        'm = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n'
+        f'm.run_encoder(r"{stub}", r"{tmp_path}", "q", r"{tmp_path}/o.parquet", timeout=60)\n'
+        'import numpy, pandas\n'
+        'assert "torch" not in sys.modules\n'
+        'print("ok")\n')
+    res = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
+    assert res.returncode == 0 and 'ok' in res.stdout, res.stderr
+    assert 'import torch' not in Path(_SPEC.origin).read_text()

@@ -52,3 +52,7 @@ Contenido del zip:
 - Submissions anteriores (pool reducido): fase 1 sin análogos 0.166; fase 1.5 `analog=10` 0.227.
 - Proyección para esta (pool completo, `analog=100`): ~0.26 (rango 0.22–0.31).
 - Tiempo: ~390 s en yuca con 4 workers para el test visible (400 moléculas), ~5.5 GB de RAM por worker; en Kaggle puede tardar más, pero lejos del límite.
+
+## Ranker aprendido (fase 2)
+
+Con `--ranker ltr`, `infer.py` usa la cascada `ltr_enc` -> `ltr` -> `rule`. Si el dataset trae `encoder/` (`encoder.pt`, `encoder.json`) y `ltr_enc/`, corre `scripts/predict_encoder.py` en un subproceso (CPU, timeout 30 min) y rankea con `ltr_enc`; si el subproceso falla (p. ej. sin torch) usa `ltr`; sin `ltr/` o sin lightgbm usa la regla. Cada salto imprime `WARNING fallback: <motivo>`. Antes de enviar, revisa en el log la línea `ranker=ltr_enc lightgbm=... encoder=on`: si dice otra cosa, la submission salió con un escalón inferior.

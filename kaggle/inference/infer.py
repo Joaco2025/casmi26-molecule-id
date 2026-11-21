@@ -108,6 +108,87 @@ def resolve_ranker(ranker, ltr_path, lgb_version):
     return 'ltr' if ranker == 'ltr' and ltr_path is not None and lgb_version is not None else 'rule'
 
 
+def select_ranker(paths, lightgbm_ok, enc_ok) -> str:
+    """Cascade ltr_enc -> ltr -> rule (pure). paths: dict with 'ltr' and 'ltr_enc' (None when the asset is absent);
+    enc_ok: the encoder subprocess produced predictions."""
+    if not lightgbm_ok:
+        return 'rule'
+    if enc_ok and paths.get('ltr_enc') is not None:
+        return 'ltr_enc'
+    if paths.get('ltr') is not None:
+        return 'ltr'
+    return 'rule'
+
+
+def run_encoder(script, encoder_dir, queries, out, timeout=1800):
+    """Run predict_encoder.py in a SUBPROCESS (the parent never imports torch: forked workers would inherit its threads).
+    Returns (out path or None, failure reason or None)."""
+    cmd = [sys.executable, str(script), '--model', str(encoder_dir), '--queries', str(queries),
+           '--out', str(out), '--device', 'cpu']
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, f'encoder subprocess timed out after {timeout}s'
+    except OSError as exc:
+        return None, f'encoder subprocess could not start ({exc})'
+    if res.returncode != 0:
+        tail = (res.stderr or '').strip().splitlines()[-1:] or ['']
+        return None, f'encoder subprocess exited with code {res.returncode}: {tail[0][:300]}'
+    if not Path(out).is_file():
+        return None, 'encoder subprocess wrote no output'
+    return Path(out), None
+
+
+def load_enc_probs(path):
+    """molecule_id -> float32 (2048,) from the predict_encoder parquet (pandas/numpy only)."""
+    import numpy as np
+    import pandas as pd
+    df = pd.read_parquet(path)
+    arr = np.stack(df['probs'].to_numpy()).astype(np.float32) if len(df) else np.zeros((0, 0), np.float32)
+    return {m: arr[i] for i, m in enumerate(df['molecule_id'])}
+
+
+def setup_ranker(requested, paths, queries, workdir, timeout=1800):
+    """(ranker name, model or None, enc_probs dict or None, lightgbm version, warnings).
+    Cascade ltr_enc -> ltr -> rule; each jump adds 'WARNING fallback: <reason>'."""
+    if requested != 'ltr':
+        return 'rule', None, None, None, []
+    warns = []
+    version = lightgbm_version(paths.get('pylib'))
+    if version is None:
+        return 'rule', None, None, None, ['WARNING fallback: lightgbm cannot be imported: using the RULE ranker']
+    enc_probs = None
+    if paths.get('ltr_enc') is not None and paths.get('encoder') is not None:
+        import casmi
+        script = Path(casmi.__file__).resolve().parents[1] / 'scripts' / 'predict_encoder.py'
+        out, reason = run_encoder(script, paths['encoder'], queries, Path(workdir) / 'enc_probs.parquet', timeout)
+        if out is not None:
+            try:
+                enc_probs = load_enc_probs(out)
+            except Exception as exc:   # noqa: BLE001
+                reason = f'encoder predictions unreadable ({type(exc).__name__}: {exc})'
+        if enc_probs is None:
+            warns.append(f'WARNING fallback: {reason}: using ltr without encoder')
+    else:
+        warns.append('WARNING fallback: no encoder/ or ltr_enc/ asset: using ltr without encoder')
+    choice = select_ranker(paths, True, enc_probs is not None)
+    if choice == 'ltr_enc':
+        _, model, _, w = setup_ltr('ltr', paths['ltr_enc'], paths.get('pylib'))
+        if model is not None:
+            return 'ltr_enc', model, enc_probs, version, warns
+        warns += [w_.replace('WARNING fallback:', 'WARNING fallback: ltr_enc') for w_ in w]
+        enc_probs = None
+        choice = select_ranker({'ltr': paths.get('ltr')}, True, False)
+    if choice == 'ltr':
+        ranker, model, _, w = setup_ltr('ltr', paths['ltr'], paths.get('pylib'))
+        warns += w
+        if model is not None:
+            return 'ltr', model, None, version, warns
+    elif paths.get('ltr') is None:
+        warns.append('WARNING fallback: no ltr/ asset: using the RULE ranker')
+    return 'rule', None, None, version, warns
+
+
 def kaggle_setup():
     try:
         import rdkit  # noqa: F401
@@ -120,7 +201,10 @@ def kaggle_setup():
     comp = find('sample_submission.csv').parent
     has_analogs = (assets / 'analogs').is_dir() or (assets / 'analogs.zip').exists()
     has_ltr = (assets / 'ltr').is_dir() or (assets / 'ltr.zip').exists()
+    has = lambda n: (assets / n).is_dir() or (assets / f'{n}.zip').exists()   # noqa: E731
     return dict(ltr=materialize(assets, 'ltr') if has_ltr else None,
+                ltr_enc=materialize(assets, 'ltr_enc') if has('ltr_enc') else None,
+                encoder=materialize(assets, 'encoder') if has('encoder') else None,
                 pylib=assets / 'pylib' if (assets / 'pylib').is_dir() else None,
                 library=materialize(assets, 'library'), candidates=assets / 'candidates.parquet',
                 analogs=materialize(assets, 'analogs') if has_analogs else None,
@@ -141,6 +225,8 @@ def main():
     ap.add_argument('--weights', default=DEFAULT_WEIGHTS, help='RankWeights spec, e.g. pop=1,coconut=0,lib=2,analog=3')
     ap.add_argument('--ranker', choices=['rule', 'ltr'], default=DEFAULT_RANKER)
     ap.add_argument('--ltr', help='local: LTRModel dir (default: <assets>/ltr when present)')
+    ap.add_argument('--ltr-enc', help='local: LTRModel dir trained with encoder features (default: <assets>/ltr_enc when present)')
+    ap.add_argument('--encoder', help='local: encoder dir with encoder.pt + encoder.json (default: <assets>/encoder when present)')
     ap.add_argument('--pylib', help='local: dir with a lightgbm copy used if the import fails (default: <assets>/pylib)')
     ap.add_argument('--analogs', help='local: AnalogIndex dir (default: <assets>/analogs when present)')
     args, _ = ap.parse_known_args()
@@ -152,6 +238,8 @@ def main():
                      candidates=Path(args.candidates) if args.candidates else assets / 'candidates.parquet',
                      analogs=Path(args.analogs) if args.analogs else (assets / 'analogs' if (assets / 'analogs').is_dir() else None),
                      ltr=Path(args.ltr) if args.ltr else (assets / 'ltr' if (assets / 'ltr').is_dir() else None),
+                     ltr_enc=Path(args.ltr_enc) if args.ltr_enc else (assets / 'ltr_enc' if (assets / 'ltr_enc').is_dir() else None),
+                     encoder=Path(args.encoder) if args.encoder else (assets / 'encoder' if (assets / 'encoder').is_dir() else None),
                      pylib=Path(args.pylib) if args.pylib else (assets / 'pylib' if (assets / 'pylib').is_dir() else None),
                      test=Path(args.queries), sample=Path(args.sample) if args.sample else None,
                      out=Path(args.out))
@@ -175,10 +263,10 @@ def main():
     analogs, warn = check_analogs_rows(analogs, lib)
     if warn:
         print(warn, file=sys.stderr, flush=True)
-    ranker, ltr, lgb_version, warns = setup_ltr(args.ranker, paths['ltr'], paths['pylib'])
+    ranker, ltr, enc_probs, lgb_version, warns = setup_ranker(args.ranker, paths, paths['test'], paths['out'].parent)
     for warn in warns:
         print(warn, file=sys.stderr, flush=True)
-    print(f'ranker={ranker} lightgbm={lgb_version or "off"}', flush=True)
+    print(f'ranker={ranker} lightgbm={lgb_version or "off"} encoder={"on" if enc_probs is not None else "off"}', flush=True)
     print(f'weights={weights} analogs={"on" if analogs is not None else "off"}', flush=True)
     test = pd.read_parquet(paths['test'])
     sample = (pd.read_csv(paths['sample']) if paths['sample'] else
@@ -192,7 +280,7 @@ def main():
         return idx.nearest(molecule_mass(g), 25)['smiles'].tolist()[:25] or ['C']
 
     sub = make_submission(test, sample, lambda g: rank_molecule(g, lib, idx, tau=args.tau, weights=weights, analogs=analogs,
-                                                    ltr=ltr),
+                                                    ltr=ltr, enc_probs=enc_probs.get(g['molecule_id'].iloc[0]) if enc_probs and len(g) else None),
                           workers=args.workers, fallback=fallback)
     paths['out'].parent.mkdir(parents=True, exist_ok=True)
     sub.to_csv(paths['out'], index=False)
