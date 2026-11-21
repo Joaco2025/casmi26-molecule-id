@@ -1,0 +1,100 @@
+import numpy as np
+import pytest
+
+torch = pytest.importorskip('torch')
+
+from casmi.encoder import (EncoderConfig, SpectrumEncoder, fourier, load_encoder, predict_probs,  # noqa: E402
+                           save_encoder)
+from casmi.encoder_data import token_arrays  # noqa: E402
+
+TINY = dict(n_bits=64, d_model=32, n_layers=2, n_heads=4, d_ff=64, dropout=0.0)
+
+
+def _tokens(b=3, n_peaks=64, seed=0):
+    rng = np.random.default_rng(seed)
+    mzs = [np.sort(rng.uniform(50, 400, rng.integers(3, 12))) for _ in range(b)]
+    its = [rng.uniform(0.1, 1, m.size) for m in mzs]
+    adducts = (['[M+H]+', '[M-H]-', 'weird'] * b)[:b]
+    modes = (['positive', 'negative', 'x'] * b)[:b]
+    return token_arrays(mzs, its, rng.uniform(300, 500, b), adducts, modes, n_peaks=n_peaks)
+
+
+def _t(tokens):
+    return {k: torch.as_tensor(v) for k, v in tokens.items()}
+
+
+def test_forward_shape():
+    cfg = EncoderConfig(**TINY)
+    model = SpectrumEncoder(cfg).eval()
+    t = _t(_tokens(3))
+    out = model(t['mz'], t['it'], t['mask'], t['prec'], t['adduct'], t['mode'])
+    assert out.shape == (3, 64)
+
+
+def test_default_config_forward_shape():
+    cfg = EncoderConfig()
+    assert cfg.n_bits == 2048 and cfg.d_model == 256 and cfg.n_layers == 4 and cfg.n_heads == 8 and cfg.d_ff == 1024
+    model = SpectrumEncoder(cfg).eval()
+    t = _t(_tokens(2))
+    assert model(t['mz'], t['it'], t['mask'], t['prec'], t['adduct'], t['mode']).shape == (2, 2048)
+
+
+def test_padding_does_not_change_output():
+    torch.manual_seed(0)
+    model = SpectrumEncoder(EncoderConfig(**TINY)).eval()
+    a, b = _t(_tokens(3, n_peaks=12)), _t(_tokens(3, n_peaks=64))
+    with torch.no_grad():
+        oa = model(a['mz'], a['it'], a['mask'], a['prec'], a['adduct'], a['mode'])
+        ob = model(b['mz'], b['it'], b['mask'], b['prec'], b['adduct'], b['mode'])
+    assert torch.allclose(oa, ob, atol=1e-5)
+
+
+def test_overfits_tiny_batch():
+    torch.manual_seed(0)
+    model = SpectrumEncoder(EncoderConfig(**TINY)).train()
+    t = _t(_tokens(8))
+    y = torch.as_tensor((np.random.default_rng(1).random((8, 64)) < 0.3).astype(np.float32))
+    opt = torch.optim.Adam(model.parameters(), lr=3e-3)
+    loss_fn = torch.nn.BCEWithLogitsLoss()
+    for _ in range(200):
+        opt.zero_grad()
+        loss = loss_fn(model(t['mz'], t['it'], t['mask'], t['prec'], t['adduct'], t['mode']), y)
+        loss.backward()
+        opt.step()
+    assert loss.item() < 0.1
+
+
+def test_save_load_roundtrip_identical(tmp_path):
+    torch.manual_seed(0)
+    cfg = EncoderConfig(**TINY)
+    model = SpectrumEncoder(cfg).eval()
+    tokens = _tokens(3)
+    before = predict_probs(model, tokens)
+    save_encoder(model, cfg, tmp_path, {'commit': 'abc', 'epochs': 3, 'metrics': {'val_bce': 0.1}, 'excl_hash': 'h'})
+    assert (tmp_path / 'encoder.pt').exists() and (tmp_path / 'encoder.json').exists()
+    model2, cfg2 = load_encoder(tmp_path)
+    assert cfg2 == cfg and not model2.training
+    after = predict_probs(model2, tokens)
+    assert before.dtype == np.float32 and before.shape == (3, 64)
+    np.testing.assert_array_equal(before, after)
+    assert ((before >= 0) & (before <= 1)).all()
+
+
+def test_predict_probs_batching_matches():
+    model = SpectrumEncoder(EncoderConfig(**TINY)).eval()
+    tokens = _tokens(3)
+    np.testing.assert_allclose(predict_probs(model, tokens, batch=1), predict_probs(model, tokens, batch=8), atol=1e-6)
+
+
+def test_config_json_roundtrip():
+    cfg = EncoderConfig(**TINY)
+    assert EncoderConfig.from_json(cfg.to_json()) == cfg
+
+
+def test_fourier_shape_and_range():
+    cfg = EncoderConfig()
+    x = torch.tensor([[0.0, 1.5, 300.0], [10.0, 500.0, 999.0]])
+    f = fourier(x, cfg)
+    assert f.shape == (2, 3, 2 * cfg.n_freq)
+    assert f.abs().max() <= 1.0 + 1e-6
+    assert torch.isfinite(f).all()
