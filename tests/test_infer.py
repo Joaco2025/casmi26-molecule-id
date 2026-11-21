@@ -40,3 +40,40 @@ def test_n_rows_guard_disables_mismatched_analogs():
     A.n_rows = None   # legacy index without n_rows: nothing to compare
     assert infer.check_analogs_rows(A(), L())[1] is None
     assert infer.check_analogs_rows(None, L()) == (None, None)
+
+
+def test_default_ranker_is_rule():
+    assert infer.DEFAULT_RANKER == 'rule'
+
+
+def test_ltr_requested_without_asset_warns_and_uses_rule():
+    msg = infer.ltr_warning('ltr', None, '4.7.0')
+    assert msg and msg.startswith('WARNING') and 'ltr/' in msg
+    msg = infer.ltr_warning('ltr', Path('x'), None)
+    assert msg and msg.startswith('WARNING') and 'lightgbm' in msg
+    assert infer.ltr_warning('ltr', Path('x'), '4.7.0') is None
+    assert infer.ltr_warning('rule', None, None) is None
+    assert infer.resolve_ranker('ltr', None, '4.7.0') == 'rule'
+    assert infer.resolve_ranker('ltr', Path('x'), None) == 'rule'
+    assert infer.resolve_ranker('ltr', Path('x'), '4.7.0') == 'ltr'
+    assert infer.resolve_ranker('rule', Path('x'), '4.7.0') == 'rule'
+
+
+def test_lightgbm_version_falls_back_to_pylib(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.setattr(sys, 'path', list(sys.path))
+    pylib = tmp_path / 'pylib'
+    pylib.mkdir()
+
+    class Mod:
+        __version__ = '9.9.9'
+
+    def importer(name):   # lightgbm is importable only once pylib/ is on sys.path
+        if str(pylib) not in sys.path:
+            raise ImportError(name)
+        return Mod
+
+    assert infer.lightgbm_version(None, importer) is None
+    assert infer.lightgbm_version(tmp_path / 'absent', importer) is None
+    assert str(tmp_path / 'absent') not in sys.path
+    assert infer.lightgbm_version(pylib, importer) == '9.9.9' and sys.path[0] == str(pylib)

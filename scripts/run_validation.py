@@ -61,6 +61,8 @@ def main():
     ap.add_argument('--weights', nargs='+', default=['pop=1,coconut=1,lib=2,analog=0'],
                     help='RankWeights.parse strings; the first is the bootstrap baseline')
     ap.add_argument('--analogs', default=None, help='AnalogIndex dir (required when any analog weight is nonzero)')
+    ap.add_argument('--ltr', default=None, help='LTRModel dir: sanity check + timing of the learned reranker; the '
+                    'model is trained on these molecules so the numbers are in-sample and NOT for decisions')
     ap.add_argument('--tau', type=float, default=0.8)
     ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--tag', default='full', help='label for the pool used, e.g. full or no-pubchem')
@@ -72,6 +74,11 @@ def main():
     lib = SpectralLibrary.load(args.library, mmap=True)
     idx = CandidateIndex(args.candidates)
     analogs = AnalogIndex.load(args.analogs, mmap=True) if args.analogs else None
+    ltr = None
+    if args.ltr:
+        from casmi.ltr import LTRModel   # lazy: lightgbm only when asked; booster loads per worker process
+        ltr = LTRModel.load(args.ltr)
+        print('WARNING --ltr: in-sample sanity check, do not use these numbers to choose a ranker', flush=True)
     holdouts = [(p, Holdout.load(p)) for p in args.holdouts]
 
     report = {'tag': args.tag, 'tau': args.tau, 'holdouts': args.holdouts, 'results': {}}
@@ -86,7 +93,7 @@ def main():
                 m = g['molecule_id'].iat[0]
                 return rank_molecule(g, lib, idx, tau=args.tau, exclude_rows=h.exclude_rows.get(m),
                                      exclude_ik14=h.exclude_ik14.get(m), exclude_ident=h.exclude_ident.get(m),
-                                     weights=w, analogs=analogs, exclude_lib_ik=h.exclude_lib_ik.get(m))
+                                     weights=w, analogs=analogs, exclude_lib_ik=h.exclude_lib_ik.get(m), ltr=ltr)
             ids = pd.DataFrame({'molecule_id': h.queries['molecule_id'].unique()})
             t0 = time.time()
             sub = make_submission(h.queries, ids, rank, workers=args.workers)

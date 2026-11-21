@@ -6,6 +6,7 @@
 # Never deletes anything: it stages into a FRESH directory kaggle/assets/<VERSION> and fails if it already exists.
 # Code is copied (without __pycache__/*.pyc); large artifacts are hard-linked (same filesystem) or copied.
 # Staged: dataset-metadata.json, code/ (casmi, scripts), SOURCES.md, library/, analogs/ (AnalogIndex files only, phase 1.5),
+# ltr/ (data/artifacts/ltr_noenc, if present), pylib/ (lightgbm + narwhals from $CASMI_ROOT/pydeps, if present),
 # candidates.parquet (from $CANDIDATES, default data/artifacts/candidates.parquet). Prints the staged path; use it as `-p` for kaggle.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,6 +26,18 @@ if [ -d data/artifacts/analogs_kaggle ]; then   # AnalogIndex only; fps.npy / fp
     ln "data/artifacts/analogs_kaggle/$n" "$A/analogs/" 2>/dev/null || cp "data/artifacts/analogs_kaggle/$n" "$A/analogs/"
   done
 fi
+if [ -d data/artifacts/ltr_noenc ]; then   # learned reranker (model.txt + features.json)
+  mkdir -p "$A/ltr"
+  for f in data/artifacts/ltr_noenc/*; do ln "$f" "$A/ltr/" 2>/dev/null || cp "$f" "$A/ltr/"; done
+fi
+# lightgbm 4.7.0 is py3-none (works on Kaggle's py3.13) and imports narwhals: copy both so infer.py can use pylib/
+PYDEPS=${CASMI_ROOT:-$HOME/casmi26}/pydeps
+for d in lightgbm lightgbm-4.7.0.dist-info narwhals narwhals-2.27.1.dist-info; do
+  if [ -d "$PYDEPS/$d" ]; then
+    mkdir -p "$A/pylib"
+    rsync -a --exclude '__pycache__' --exclude '*.pyc' "$PYDEPS/$d" "$A/pylib/"
+  fi
+done
 ln "$CANDIDATES" "$A/candidates.parquet" 2>/dev/null || cp "$CANDIDATES" "$A/candidates.parquet"
 du -sh "$A"/*
 echo "staged: $A"

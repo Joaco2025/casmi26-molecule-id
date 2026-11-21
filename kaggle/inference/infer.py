@@ -18,6 +18,7 @@ T0 = time.time()
 # honest analog=0 (0.906 / 0.259 / 0.001). Requires the full-pool candidates.parquet; with the reduced pool use
 # analog=10 (LB 0.227). The honest config is 'pop=1,coconut=0,lib=2,analog=0'.
 DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=100'
+DEFAULT_RANKER = 'rule'   # 'ltr' = LightGBM LambdaRank reranker over the rule order (needs ltr/ asset + lightgbm)
 
 
 def find(pattern: str) -> Path:
@@ -56,6 +57,38 @@ def check_analogs_rows(analogs, lib):
     return analogs, None
 
 
+def lightgbm_version(pylib, importer=None):
+    """lightgbm's version, or None. If the import fails, try once with `pylib` (assets copy of pydeps) prepended."""
+    import importlib
+    importer = importer or importlib.import_module
+    try:
+        return importer('lightgbm').__version__
+    except ImportError:
+        pass
+    if pylib is not None and Path(pylib).is_dir():
+        sys.path.insert(0, str(pylib))
+        try:
+            return importer('lightgbm').__version__
+        except ImportError:
+            pass
+    return None
+
+
+def ltr_warning(ranker, ltr_path, lgb_version):
+    """Warning text when the learned ranker was requested but its model or lightgbm is unavailable."""
+    if ranker != 'ltr':
+        return None
+    if ltr_path is None:
+        return 'WARNING: --ranker ltr but no ltr/ asset was found: using the RULE ranker'
+    if lgb_version is None:
+        return 'WARNING: --ranker ltr but lightgbm cannot be imported (no pylib/ fallback worked): using the RULE ranker'
+    return None
+
+
+def resolve_ranker(ranker, ltr_path, lgb_version):
+    return 'ltr' if ranker == 'ltr' and ltr_path is not None and lgb_version is not None else 'rule'
+
+
 def kaggle_setup():
     try:
         import rdkit  # noqa: F401
@@ -67,7 +100,10 @@ def kaggle_setup():
     sys.path.insert(0, str(materialize(assets, 'code')))
     comp = find('sample_submission.csv').parent
     has_analogs = (assets / 'analogs').is_dir() or (assets / 'analogs.zip').exists()
-    return dict(library=materialize(assets, 'library'), candidates=assets / 'candidates.parquet',
+    has_ltr = (assets / 'ltr').is_dir() or (assets / 'ltr.zip').exists()
+    return dict(ltr=materialize(assets, 'ltr') if has_ltr else None,
+                pylib=assets / 'pylib' if (assets / 'pylib').is_dir() else None,
+                library=materialize(assets, 'library'), candidates=assets / 'candidates.parquet',
                 analogs=materialize(assets, 'analogs') if has_analogs else None,
                 test=comp / 'test.parquet', sample=comp / 'sample_submission.csv',
                 out=Path('/kaggle/working/submission.csv'))
@@ -84,6 +120,9 @@ def main():
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--tau', type=float, default=0.80)
     ap.add_argument('--weights', default=DEFAULT_WEIGHTS, help='RankWeights spec, e.g. pop=1,coconut=0,lib=2,analog=3')
+    ap.add_argument('--ranker', choices=['rule', 'ltr'], default=DEFAULT_RANKER)
+    ap.add_argument('--ltr', help='local: LTRModel dir (default: <assets>/ltr when present)')
+    ap.add_argument('--pylib', help='local: dir with a lightgbm copy used if the import fails (default: <assets>/pylib)')
     ap.add_argument('--analogs', help='local: AnalogIndex dir (default: <assets>/analogs when present)')
     args, _ = ap.parse_known_args()
 
@@ -93,6 +132,8 @@ def main():
         paths = dict(library=assets / 'library',
                      candidates=Path(args.candidates) if args.candidates else assets / 'candidates.parquet',
                      analogs=Path(args.analogs) if args.analogs else (assets / 'analogs' if (assets / 'analogs').is_dir() else None),
+                     ltr=Path(args.ltr) if args.ltr else (assets / 'ltr' if (assets / 'ltr').is_dir() else None),
+                     pylib=Path(args.pylib) if args.pylib else (assets / 'pylib' if (assets / 'pylib').is_dir() else None),
                      test=Path(args.queries), sample=Path(args.sample) if args.sample else None,
                      out=Path(args.out))
     else:
@@ -115,6 +156,16 @@ def main():
     analogs, warn = check_analogs_rows(analogs, lib)
     if warn:
         print(warn, file=sys.stderr, flush=True)
+    lgb_version = lightgbm_version(paths['pylib']) if args.ranker == 'ltr' else None
+    warn = ltr_warning(args.ranker, paths['ltr'], lgb_version)
+    if warn:
+        print(warn, file=sys.stderr, flush=True)
+    ranker = resolve_ranker(args.ranker, paths['ltr'], lgb_version)
+    ltr = None
+    if ranker == 'ltr':   # lazy per-process booster load: safe with the forked workers
+        from casmi.ltr import LTRModel
+        ltr = LTRModel.load(paths['ltr'])
+    print(f'ranker={ranker} lightgbm={lgb_version or "off"}', flush=True)
     print(f'weights={weights} analogs={"on" if analogs is not None else "off"}', flush=True)
     test = pd.read_parquet(paths['test'])
     sample = (pd.read_csv(paths['sample']) if paths['sample'] else
@@ -127,7 +178,8 @@ def main():
             return ['C']
         return idx.nearest(molecule_mass(g), 25)['smiles'].tolist()[:25] or ['C']
 
-    sub = make_submission(test, sample, lambda g: rank_molecule(g, lib, idx, tau=args.tau, weights=weights, analogs=analogs),
+    sub = make_submission(test, sample, lambda g: rank_molecule(g, lib, idx, tau=args.tau, weights=weights, analogs=analogs,
+                                                    ltr=ltr),
                           workers=args.workers, fallback=fallback)
     paths['out'].parent.mkdir(parents=True, exist_ok=True)
     sub.to_csv(paths['out'], index=False)

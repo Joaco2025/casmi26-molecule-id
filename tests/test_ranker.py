@@ -274,3 +274,52 @@ def test_candidate_frame_nb_tanimoto_matches_hand_value(analog_setup, caffeine_g
     np.testing.assert_allclose(frame['nb_tani_max'], expected, rtol=1e-6)
     np.testing.assert_allclose(frame['nb_tani_top1'], expected, rtol=1e-6)
     assert (expected > 0).any()
+
+
+class _StubLTR:
+    """Stands in for LTRModel: scores by truth identity, records the frame it was given."""
+    def __init__(self, scores, k=3, exc=None):
+        self.scores, self.k, self.exc, self.seen = scores, k, exc, None
+        self.features = ['pop', 'pop_rel']
+
+    def predict(self, frame):
+        self.seen = frame
+        if self.exc:
+            raise self.exc
+        return np.array([self.scores.get(identity(s), 0.0) for s in frame['smiles']])
+
+
+@pytest.fixture
+def isomer_pool_index(tmp_path):
+    from conftest import THEOBROMINE
+    pool = tiny_pool_frame()
+    pool.loc[pool.smiles == THEOBROMINE, 'mono_mass'] = 194.080376   # theobromine now competes at caffeine's mass
+    path = tmp_path / 'pool_iso.parquet'
+    write_candidates(pool, path, row_group_size=2)
+    return CandidateIndex(path)
+
+
+def test_ltr_reorders_tail_but_not_first(tiny_library, isomer_pool_index, caffeine_group):
+    from conftest import THEOBROMINE
+    rule = rank_molecule(caffeine_group, tiny_library, isomer_pool_index)
+    assert [identity(s) for s in rule] == [identity(s) for s in (CAFFEINE, THEOBROMINE, ISOCAFFEINE)]
+    stub = _StubLTR({identity(ISOCAFFEINE): 5.0, identity(CAFFEINE): -9.0})
+    out = rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=stub)
+    assert [identity(s) for s in out] == [identity(s) for s in (CAFFEINE, ISOCAFFEINE, THEOBROMINE)]
+    assert 'pop_rel' in stub.seen.columns and len(stub.seen) == 3   # relative features reach the model
+
+
+def test_ltr_only_reranks_first_k_rows(tiny_library, isomer_pool_index, caffeine_group):
+    from conftest import THEOBROMINE
+    stub = _StubLTR({identity(ISOCAFFEINE): 5.0}, k=2)   # isocaffeine is row 3: outside the window
+    out = rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=stub)
+    assert [identity(s) for s in out] == [identity(s) for s in (CAFFEINE, THEOBROMINE, ISOCAFFEINE)]
+    assert len(stub.seen) == 2
+
+
+def test_ltr_failure_falls_back_to_rule(tiny_library, isomer_pool_index, caffeine_group, caplog):
+    rule = rank_molecule(caffeine_group, tiny_library, isomer_pool_index)
+    with caplog.at_level('WARNING'):
+        out = rank_molecule(caffeine_group, tiny_library, isomer_pool_index,
+                            ltr=_StubLTR({}, exc=RuntimeError('boom')))
+    assert out == rule and 'boom' in caplog.text

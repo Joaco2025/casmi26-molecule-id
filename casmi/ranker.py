@@ -187,8 +187,28 @@ def assemble(first: list, ordered: list, exclude_ident=None) -> list:
     return out
 
 
+def ltr_order(first, frame, ltr, exclude_ident=None):
+    """Learned order: the first `ltr.k` rule-ranked rows are rescored (relative features computed within that
+    window, as in training), the rest keep the rule order after them. Any failure falls back to the rule order."""
+    try:
+        from casmi.ltr import add_relative, rerank   # lazy: lightgbm is only needed when a model is given
+        head = frame.iloc[:ltr.k].assign(_grp=0)
+        scores = np.asarray(ltr.predict(add_relative(head, ['_grp'])), float)
+        if scores.shape != (len(head),) or not np.isfinite(scores).all():
+            raise ValueError(f'bad LTR scores shape {scores.shape} for {len(head)} rows')
+        full = np.concatenate([scores, np.full(len(frame) - len(head), -np.inf)])   # tail: rule order via rule_rank
+        return rerank(first, frame, full, exclude_ident)
+    except Exception as exc:   # noqa: BLE001 - a broken model must never cost a molecule
+        log.warning('LTR rerank failed, using rule order: %s: %s', type(exc).__name__, exc)
+        return assemble(first, frame['smiles'].tolist(), exclude_ident)
+
+
 def rank_molecule(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_rows=None,
                   exclude_ik14=None, exclude_ident=None,
-                  weights: RankWeights = RankWeights(), analogs=None, exclude_lib_ik=None) -> list:
+                  weights: RankWeights = RankWeights(), analogs=None, exclude_lib_ik=None,
+                  ltr=None, enc_probs=None) -> list:
+    """Rule ranking, or the learned reranker when `ltr` (an LTRModel) is given. `enc_probs` is reserved (Task 10)."""
     first, frame = candidate_frame(group, lib, idx, tau, exclude_rows, exclude_ik14, weights, analogs, exclude_lib_ik)
-    return assemble(first, frame['smiles'].tolist(), exclude_ident)
+    if ltr is None:
+        return assemble(first, frame['smiles'].tolist(), exclude_ident)
+    return ltr_order(first, frame, ltr, exclude_ident)
