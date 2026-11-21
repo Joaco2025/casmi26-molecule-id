@@ -98,3 +98,28 @@ def test_fourier_shape_and_range():
     assert f.shape == (2, 3, 2 * cfg.n_freq)
     assert f.abs().max() <= 1.0 + 1e-6
     assert torch.isfinite(f).all()
+
+
+def test_train_one_epoch_smoke(tiny_library, tmp_path):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    from casmi.encoder_data import encoder_rows
+    from casmi.fingerprints import morgan_packed
+    from train_encoder import fit
+
+    rows = encoder_rows(tiny_library, set())
+    rows['split'] = ['val' if i % 3 == 0 else 'train' for i in range(len(rows))]   # tiny library: force a val split
+    smi = tiny_library.meta.drop_duplicates('ik').set_index('ik')['smiles']
+    packed = morgan_packed(smi.tolist())
+    fp_by_ik = {ik: packed[i] for i, ik in enumerate(smi.index)}
+    cfg = EncoderConfig(n_bits=2048, d_model=32, n_layers=1, n_heads=4, d_ff=64, dropout=0.0)
+    res = fit(tiny_library, rows, fp_by_ik, cfg, epochs=1, batch=4, lr=1e-3, cap_per_key=16, seed=0,
+              device='cpu', out=tmp_path / 'enc', log_every=1, max_steps=5)
+    assert (tmp_path / 'enc' / 'best' / 'encoder.pt').exists()
+    h = res['history'][-1]
+    assert np.isfinite(h['val_bce']) and np.isfinite(h['train_bce'])
+    assert 0 <= h['val_cos'] <= 1 and 0 <= h['val_tani@0.5'] <= 1
+    assert set(res['baseline']) >= {'val_cos', 'val_tani@0.5', 'val_bce'}
+    model, cfg2 = load_encoder(tmp_path / 'enc' / 'best')
+    assert cfg2 == cfg
