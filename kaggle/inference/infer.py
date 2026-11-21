@@ -12,12 +12,12 @@ import time
 from pathlib import Path
 
 T0 = time.time()
-# Ranker weights used for the submission. LB EXPERIMENT (user-requested 2026-11-20): analog=10 with the REDUCED pool
-# assets, same pool as the phase-1 submission (LB 0.166), to measure analog propagation on the hidden test.
-# analog=10 met the phase-1.5 exit criterion (job 2246790) only on the reduced pool, where pop == 0 for every
-# candidate (build_candidates sets n_sid=n_pmid=0 for COCONUT/train rows), so analog was never weighed against pop.
-# Re-decide on POOL=full (reports/fase1_ledger.md); the honest config is 'pop=1,coconut=0,lib=2,analog=0'.
-DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=10'
+# Ranker weights used for the submission, chosen on the FULL pool (PubChem + COCONUT + train) over five v2 holdouts
+# (jobs 2247001 + 2247012, reports/fase1_ledger.md). pop = ln(1+n_sid) + ln(1+n_pmid) reaches ~20 while the analog
+# score is in [0, 1], so analog must be large to matter: analog=100 gives c1 0.914 / c2 0.458 / c2b 0.485 vs the
+# honest analog=0 (0.906 / 0.259 / 0.001). Requires the full-pool candidates.parquet; with the reduced pool use
+# analog=10 (LB 0.227). The honest config is 'pop=1,coconut=0,lib=2,analog=0'.
+DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=100'
 
 
 def find(pattern: str) -> Path:

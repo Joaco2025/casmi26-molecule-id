@@ -8,9 +8,10 @@ infer = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(infer)
 
 
-def test_default_weights_are_lb_experiment_analog10():
+def test_default_weights_are_full_pool_analog100():
+    # chosen on the full pool (PubChem + COCONUT + train), 5 v2 holdouts, job 2247012
     w = RankWeights.parse(infer.DEFAULT_WEIGHTS)
-    assert w == RankWeights(pop=1.0, coconut=0.0, lib=2.0, analog=10.0)
+    assert w == RankWeights(pop=1.0, coconut=0.0, lib=2.0, analog=100.0)
 
 
 
