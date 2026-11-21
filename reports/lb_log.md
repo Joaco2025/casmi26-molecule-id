@@ -4,6 +4,13 @@
 |---|---|---|---|---|---|
 | 2026-11-20 05:36 | 58597662 | jqnx25/casmi26-ruta3-infer v2 | Fase 1: búsqueda en librería + pool COCONUT∪train (sin PubChem), tau 0.8, commit 2cfb177 | **0.166** | 0.915 / 0.127 / 0 / 0.347 |
 | 2026-11-20 ~22:30 | — | jqnx25/casmi26-ruta3-infer (dataset v20261120-analog10) | Fase 1.5: análogos espectrales `pop=1,coconut=0,lib=2,analog=10`, mismo pool reducido, tau 0.8, commit d4e3e02 | **0.227** | 0.918 / 0.396 / 0 / c2b 0.465; `mrr_lb_est` 0.356 (job 2246790) |
+| 2026-11-21 | — | jqnx25/casmi26-ruta3-infer (dataset v20261121-full-analog100) | Fase 1.5 con pool completo (PubChem + COCONUT + train, 92 M): `pop=1,coconut=0,lib=2,analog=100`, tau 0.8, commit f42b3a7 | **0.250** | 0.914 / 0.458 / 0 / c2b 0.485; `mrr_lb_est` 0.365 (job 2247012) |
+
+## Lectura pool completo (0.227 → 0.250)
+
+- +0.023 sobre el pool reducido, en la parte baja de la proyección (~0.26, rango 0.22–0.31). Frente a la Fase 1 (0.166): +0.084.
+- Local: `mrr_lb_est` +0.009 (0.356 → 0.365) y c2 +0.062 (0.396 → 0.458); el público subió más que el estimado, consistente con que PubChem además vuelve alcanzables moléculas que con el pool reducido eran Clase 3 (el arnés no lo mide).
+- Siguiente: Fase 2 (ranker aprendido + encoder) para ordenar isómeros de igual fórmula; prompt en `docs/prompts/fase2_prompt.md`.
 
 ## Lectura Fase 1.5 (0.166 → 0.227)
 
