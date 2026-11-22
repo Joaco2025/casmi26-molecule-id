@@ -133,3 +133,16 @@ def test_load_denovo_and_edits_only(tmp_path):
     assert (both_dn['gen_source'] == 1).sum() == 1 and not (both['gen_source'] == 1).any()
     cols = [c for c in ref.columns if c != '_grp']
     pd.testing.assert_frame_equal(both[cols].reset_index(drop=True), ref[cols].reset_index(drop=True))
+
+
+def test_append_denovo_matches_one_pass_pool_gen_frame():
+    neigh = pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]})
+    dn = pd.DataFrame({'smiles': ['CC1=CC(=O)CC=C1', 'C=C1C=CC(O)C=C1'], 'lp': [-1.0, -2.0], 'formula': ['C7H8O'] * 2})
+    head = head_frame()
+    ref = gen_rank.pool_gen_frame(head, neigh, group(), 500, None, time_budget=None, denovo=dn)
+    both = gen_rank.pool_gen_frame(head, neigh, group(), 500, None, time_budget=None)
+    payload = gen_rank.gd_payload(head, both, neigh, group(), [], 500, None)
+    got = gen_rank.append_denovo(payload, dn, None)
+    cols = [c for c in ref.columns if c != '_grp']
+    pd.testing.assert_frame_equal(got[cols].reset_index(drop=True), ref[cols].reset_index(drop=True))
+    assert gen_rank.stage_c(payload, dn, FakeLTR(), None)          # scores and orders without error

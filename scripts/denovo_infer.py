@@ -114,6 +114,8 @@ def load_probs(paths) -> dict:
         else:
             for m, v in zip(df['molecule_id'], df['probs']):
                 out[(-1, m)] = np.asarray(v, np.float32)
+    for (s, m), v in list(out.items()):   # requests without a seed column (infer.py) match by molecule_id
+        out.setdefault((-1, m), v)
     return out
 
 

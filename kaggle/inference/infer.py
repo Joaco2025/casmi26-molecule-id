@@ -226,6 +226,121 @@ def read_gen_config(directory):
         return {}
 
 
+DENOVO_DEFAULTS = {'gate_lib_cos': 0.5, 'beam': 32, 'n_return': 25, 'budget_s': 5400, 'top_n': 200}
+
+
+def read_denovo_config(directory):
+    """denovo.json of the GD model dir merged over DENOVO_DEFAULTS (gate on the best library cosine, beam, n_return,
+    total de novo seconds)."""
+    cfg = dict(DENOVO_DEFAULTS)
+    try:
+        cfg.update(json.loads((Path(directory) / 'denovo.json').read_text()))
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+
+def run_denovo(script, generator_dir, requests, enc_path, out, cfg, workers=4):
+    """Run denovo_infer.py in a SUBPROCESS (torch never enters the parent). (out path or None, reason or None)."""
+    budget = float(cfg.get('budget_s', DENOVO_DEFAULTS['budget_s']))
+    cmd = [sys.executable, str(script), '--model', str(generator_dir), '--requests', str(requests), '--enc-pred',
+           str(enc_path), '--beam', str(int(cfg.get('beam', 32))), '--n-return', str(int(cfg.get('n_return', 25))),
+           '--workers', str(int(workers)), '--budget', str(budget), '--out', str(out)]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=budget + 600)
+    except subprocess.TimeoutExpired:
+        return None, f'de novo subprocess timed out after {budget + 600:.0f}s'
+    except OSError as exc:
+        return None, f'de novo subprocess could not start ({exc})'
+    if res.returncode != 0:
+        tail = (res.stderr or '').strip().splitlines()[-1:] or ['']
+        return None, f'de novo subprocess exited with code {res.returncode}: {tail[0][:300]}'
+    if not Path(out).is_file():
+        return None, 'de novo subprocess wrote no output'
+    return Path(out), None
+
+
+def final_orders(orders: dict, stage_c: dict) -> dict:
+    """Stage-C order where it exists (not None), else the stage-A order."""
+    return {m: (stage_c.get(m) or o) for m, o in orders.items()}
+
+
+_GD = {}
+
+
+def _stage_a_work(mid):
+    from casmi.gen_rank import stage_a
+    g = _GD['groups'][mid]
+    try:
+        order, payload = stage_a(g, _GD['lib'], _GD['idx'], _GD['ltr'], _GD['probs_of'](g),
+                                 gate_lib_cos=float(_GD['cfg']['gate_lib_cos']), **_GD['kw'])
+        return mid, order, payload
+    except Exception as exc:   # noqa: BLE001 - the molecule gets the fallback order later
+        print(f'WARNING stage A failed for {mid}: {type(exc).__name__}: {exc}', file=sys.stderr, flush=True)
+        return mid, None, None
+
+
+def _stage_c_work(mid):
+    from casmi.gen_rank import stage_c
+    try:
+        return mid, stage_c(_GD['payloads'][mid], _GD['cands'][mid], _GD['ltr'].gd, _GD['probs_of'](_GD['groups'][mid]),
+                            int(_GD['cfg'].get('top_n', 200)))
+    except Exception as exc:   # noqa: BLE001 - keeps the stage-A order
+        print(f'WARNING stage C failed for {mid}: {type(exc).__name__}: {exc}', file=sys.stderr, flush=True)
+        return mid, None
+
+
+def run_gd_stages(test, ltr, cfg, probs_of, paths, workers, kw, lib, idx) -> dict:
+    """Three stages for the GD model. A (workers): pool + edits ranked by the G model (the per-molecule fallback) and,
+    for molecules passing the gate, a payload. B (subprocess, torch): de novo decoding of their target formulas within
+    cfg['budget_s']. C (workers): pool + edits + de novo rows ranked by the GD model. Returns molecule_id -> order."""
+    import multiprocessing as mp
+    import pandas as pd
+    import casmi
+    t0 = time.time()
+    groups = {m: g for m, g in test.groupby('molecule_id', sort=False)}
+    _GD.update(groups=groups, lib=lib, idx=idx, ltr=ltr, probs_of=probs_of, cfg=cfg, kw=kw)
+    orders, payloads = {}, {}
+    with mp.get_context('fork').Pool(max(1, workers)) as pool:
+        for mid, order, payload in pool.imap_unordered(_stage_a_work, list(groups), chunksize=1):
+            if order is not None:
+                orders[mid] = order
+            if payload is not None:
+                payloads[mid] = payload
+    print(f'de novo stage A: {len(orders)} ranked, {len(payloads)} gated (lib_cos < {cfg["gate_lib_cos"]}) '
+          f'in {time.time() - t0:.0f}s', flush=True)
+    if not payloads:
+        return orders
+    work = Path(paths['out']).parent
+    enc_path = work / 'enc_probs.parquet'
+    req = work / 'denovo_requests.parquet'
+    pd.DataFrame({'molecule_id': list(payloads), 'targets': [';'.join(p['targets']) for p in payloads.values()]}) \
+        .to_parquet(req, index=False)
+    script = Path(casmi.__file__).resolve().parents[1] / 'scripts' / 'denovo_infer.py'
+    t1 = time.time()
+    out, reason = run_denovo(script, paths['generator'], req, enc_path, work / 'denovo_cands.parquet', cfg, workers)
+    if out is None:
+        print(f'WARNING fallback: {reason}: de novo stage skipped (G orders kept)', file=sys.stderr, flush=True)
+        return orders
+    cands = pd.read_parquet(out)
+    try:
+        status = json.loads(Path(str(out) + '.status.json').read_text())
+    except (OSError, ValueError):
+        status = {}
+    by_mol = {m: d[['smiles', 'lp', 'formula']].reset_index(drop=True) for m, d in cands.groupby('molecule_id')}
+    print(f'de novo stage B: {status.get("n_done", "?")} decoded of {len(payloads)}, timed_out={status.get("timed_out")}, '
+          f'{len(cands)} structures in {time.time() - t1:.0f}s', flush=True)
+    _GD.update(payloads=payloads, cands=by_mol)
+    t2, staged = time.time(), {}
+    todo = [m for m in payloads if m in by_mol]
+    with mp.get_context('fork').Pool(max(1, workers)) as pool:
+        for mid, order in pool.imap_unordered(_stage_c_work, todo, chunksize=1):
+            staged[mid] = order
+    print(f'de novo stage C: {sum(o is not None for o in staged.values())} reranked in {time.time() - t2:.0f}s',
+          flush=True)
+    return final_orders(orders, staged)
+
+
 def setup_ranker(requested, paths, queries, workdir, timeout=1800, weights=None, tau=None):
     """(ranker name, model or None, enc_probs dict or None, lightgbm version, warnings).
     Cascade ltr_gen -> ltr_enc -> ltr -> rule; each jump adds 'WARNING fallback: <reason>'. An ltr_gen model carries
@@ -262,6 +377,15 @@ def setup_ranker(requested, paths, queries, workdir, timeout=1800, weights=None,
                 w = w + [x.replace('WARNING fallback:', 'WARNING: ltr_gen backup') for x in wb]
             model.backup = backup
             model.gen = read_gen_config(paths['ltr_gen'])
+            model.gd, model.denovo_cfg = None, None
+            if paths.get('ltr_gen_dn') is not None and paths.get('generator') is not None:
+                _, gd, _, wg = setup_ltr('ltr', paths['ltr_gen_dn'], paths.get('pylib'), weights, tau)
+                if gd is not None:
+                    model.gd, model.denovo_cfg = gd, read_denovo_config(paths['ltr_gen_dn'])
+                else:
+                    w = w + [x.replace('WARNING fallback:', 'WARNING fallback: de novo stage off,') for x in wg]
+            elif paths.get('ltr_gen_dn') is not None or paths.get('generator') is not None:
+                w = w + ['WARNING: de novo stage off: needs both ltr_gen_dn/ and generator/ assets']
             return 'ltr_gen', model, enc_probs, version, warns + w
         warns += [w_.replace('WARNING fallback:', 'WARNING fallback: ltr_gen') for w_ in w]
         choice = select_ranker({'ltr_enc': paths.get('ltr_enc'), 'ltr': paths.get('ltr')}, True, True)
@@ -298,6 +422,8 @@ def kaggle_setup():
     return dict(ltr=materialize(assets, 'ltr') if has_ltr else None,
                 ltr_enc=materialize(assets, 'ltr_enc') if has('ltr_enc') else None,
                 ltr_gen=materialize(assets, 'ltr_gen') if has('ltr_gen') else None,
+                ltr_gen_dn=materialize(assets, 'ltr_gen_dn') if has('ltr_gen_dn') else None,
+                generator=materialize(assets, 'generator') if has('generator') else None,
                 encoder=materialize(assets, 'encoder') if has('encoder') else None,
                 pylib=assets / 'pylib' if (assets / 'pylib').is_dir() else None,
                 library=materialize(assets, 'library'), candidates=assets / 'candidates.parquet',
@@ -322,6 +448,9 @@ def main():
     ap.add_argument('--ltr-enc', help='local: LTRModel dir trained with encoder features (default: <assets>/ltr_enc when present)')
     ap.add_argument('--ltr-gen', help='local: LTRModel dir trained with generated candidates (default: <assets>/ltr_gen when present)')
     ap.add_argument('--gen-budget', type=float, default=None, help='seconds of candidate generation per molecule (default: gen.json, else 5)')
+    ap.add_argument('--ltr-gen-dn', help='local: GD LTRModel dir (pool + edits + de novo rows; default: <assets>/ltr_gen_dn when present)')
+    ap.add_argument('--generator', help='local: de novo decoder dir (default: <assets>/generator when present)')
+    ap.add_argument('--denovo-budget', type=float, default=None, help='total seconds for the de novo stage (default: denovo.json)')
     ap.add_argument('--encoder', help='local: encoder dir with encoder.pt + encoder.json (default: <assets>/encoder when present)')
     ap.add_argument('--pylib', help='local: dir with a lightgbm copy used if the import fails (default: <assets>/pylib)')
     ap.add_argument('--analogs', help='local: AnalogIndex dir (default: <assets>/analogs when present)')
@@ -336,6 +465,8 @@ def main():
                      ltr=Path(args.ltr) if args.ltr else (assets / 'ltr' if (assets / 'ltr').is_dir() else None),
                      ltr_enc=Path(args.ltr_enc) if args.ltr_enc else (assets / 'ltr_enc' if (assets / 'ltr_enc').is_dir() else None),
                      ltr_gen=Path(args.ltr_gen) if args.ltr_gen else (assets / 'ltr_gen' if (assets / 'ltr_gen').is_dir() else None),
+                     ltr_gen_dn=Path(args.ltr_gen_dn) if args.ltr_gen_dn else (assets / 'ltr_gen_dn' if (assets / 'ltr_gen_dn').is_dir() else None),
+                     generator=Path(args.generator) if args.generator else (assets / 'generator' if (assets / 'generator').is_dir() else None),
                      encoder=Path(args.encoder) if args.encoder else (assets / 'encoder' if (assets / 'encoder').is_dir() else None),
                      pylib=Path(args.pylib) if args.pylib else (assets / 'pylib' if (assets / 'pylib').is_dir() else None),
                      test=Path(args.queries), sample=Path(args.sample) if args.sample else None,
@@ -390,6 +521,18 @@ def main():
         def rank(g):
             return rank_molecule_gen(g, lib, idx, ltr, probs_of(g), tau=args.tau, weights=weights, analogs=analogs,
                                      time_budget=budget, top_n=top_n, backup=ltr.backup)
+
+        if getattr(ltr, 'gd', None) is not None:
+            cfg = dict(ltr.denovo_cfg)
+            if args.denovo_budget is not None:
+                cfg['budget_s'] = args.denovo_budget
+            final = run_gd_stages(test, ltr, cfg, probs_of, paths, args.workers,
+                                  dict(tau=args.tau, weights=weights, analogs=analogs, time_budget=budget, top_n=top_n,
+                                       backup=ltr.backup), lib, idx)
+
+            def rank(g):   # noqa: F811 - the stages already ranked every molecule
+                return final.get(g['molecule_id'].iloc[0]) or fallback(g)
+            args.workers = 1
     else:
         def rank(g):
             return rank_molecule(g, lib, idx, tau=args.tau, weights=weights, analogs=analogs, ltr=ltr,

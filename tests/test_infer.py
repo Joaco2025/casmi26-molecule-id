@@ -341,3 +341,36 @@ def test_gen_rank_import_does_not_load_lightgbm_or_torch():
     res = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
                          cwd=Path(__file__).resolve().parents[1])
     assert res.returncode == 0 and 'ok' in res.stdout, res.stderr[-1000:]
+
+
+def test_setup_ranker_attaches_gd_model_and_denovo_config(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    _fake_encoder(monkeypatch)
+    (tmp_path / 'dn').mkdir()
+    (tmp_path / 'dn' / 'denovo.json').write_text(json.dumps({'budget_s': 100, 'gate_lib_cos': 0.4}))
+    (tmp_path / 'gen').mkdir()
+
+    def fake_setup_ltr(ranker, path, pylib, weights=None, tau=None):
+        return 'ltr', SimpleNamespace(path=path), '4.7.0', []
+    monkeypatch.setattr(infer, 'setup_ltr', fake_setup_ltr)
+    paths = {'ltr': Path('l'), 'ltr_enc': Path('e'), 'ltr_gen': Path('g'), 'ltr_gen_dn': tmp_path / 'dn',
+             'generator': tmp_path / 'gen', 'encoder': tmp_path, 'pylib': None}
+    ranker, model, probs, ver, warns = infer.setup_ranker('ltr', paths, tmp_path / 'q.parquet', tmp_path / 'w')
+    assert ranker == 'ltr_gen' and model.gd.path == tmp_path / 'dn'
+    cfg = model.denovo_cfg
+    assert cfg['budget_s'] == 100 and cfg['gate_lib_cos'] == 0.4 and cfg['n_return'] == 25 and cfg['beam'] == 32
+    paths.pop('generator')
+    _, model, _, _, warns = infer.setup_ranker('ltr', paths, tmp_path / 'q.parquet', tmp_path / 'w')
+    assert getattr(model, 'gd', None) is None and any('de novo' in w for w in warns)
+
+
+def test_run_denovo_failure_and_final_orders(tmp_path):
+    stub = tmp_path / 'dn.py'
+    stub.write_text('import sys\nsys.stderr.write("No module named torch\\n")\nsys.exit(1)\n')
+    out, reason = infer.run_denovo(stub, tmp_path, tmp_path / 'r.parquet', tmp_path / 'e.parquet',
+                                   tmp_path / 'o.parquet', {'beam': 32, 'n_return': 25, 'budget_s': 5}, workers=1)
+    assert out is None and 'code 1' in reason
+    orders = {'a': ['A1'], 'b': ['B1'], 'c': ['C1']}
+    stage_c = {'a': ['X'], 'b': None}           # b failed in stage C -> keeps its stage-A order
+    assert infer.final_orders(orders, stage_c) == {'a': ['X'], 'b': ['B1'], 'c': ['C1']}

@@ -68,9 +68,18 @@ def generated_rows(group, head: pd.DataFrame, neigh: pd.DataFrame, probs, k: int
     if denovo is not None and len(denovo):
         out = pd.concat([out, denovo_rows(denovo, targets, set(head['smiles']) | set(out['smiles']), probs, neigh,
                                           k + top_n)], ignore_index=True)
+    out = finish_rows(out, group, head, pool_formula)
+    out.attrs['targets'] = targets
+    return out
+
+
+def finish_rows(out: pd.DataFrame, group, head: pd.DataFrame, pool_formula: dict) -> pd.DataFrame:
+    """Row-wise completion of generated rows (any source): molecule-level columns from head's first row, NaN for the
+    pool-only features, mass error from the formula, n_same_formula from the head rows of that formula."""
     if len(head) == 0:
         return out.iloc[0:0]
     first = head.iloc[0]
+    out = out.copy()
     out['is_generated'] = 1
     out['in_first'] = 0
     out['lib_cos'], out['lib_matched'], out['in_pool'] = 0.0, 0.0, 0.0
@@ -88,8 +97,6 @@ def generated_rows(group, head: pd.DataFrame, neigh: pd.DataFrame, probs, k: int
             nsf[f] = max(nsf.get(f, 0.0), float(n))
     out['n_same_formula'] = [nsf.get(f, 0.0) for f in out['formula']]
     out['frac_same_formula'] = out['n_same_formula'] / max(float(first['n_pool']), 1.0)
-
-    out.attrs['targets'] = targets
     return out
 
 
@@ -208,3 +215,78 @@ def edits_only(both: pd.DataFrame) -> pd.DataFrame:
     out = add_relative(sub.reset_index(drop=True), ['_grp'])
     out.attrs = dict(both.attrs)
     return out
+
+
+# ---------------------------------------------------------------- two-stage inference with a de novo source (GD)
+
+def gd_payload(frame: pd.DataFrame, both: pd.DataFrame, neigh, group, first, k: int, enc_probs, skip=None) -> dict:
+    """What stage C needs to append de novo rows to a molecule's pool + edit rows `both` later, in another process:
+    the head columns used by finish_rows, the target formulas, neighbours, first list and the group's mass columns."""
+    from casmi.ltr import encoder_features
+    head = frame.iloc[:k].copy()
+    if enc_probs is not None and len(head):
+        fps = frame.attrs['fps']
+        head['enc_tani'] = encoder_features(fps[head['fp_row'].to_numpy()] if 'fp_row' in head else fps[:len(head)],
+                                            enc_probs)['enc_tani']
+    else:
+        head['enc_tani'] = np.zeros(len(head))
+    _, _, _, targets, pool_formula = parents_and_targets(head, neigh, skip)
+    cols = ['precursor_mz', 'adduct', 'ionization_mode']
+    return {'both': both, 'head': head[['smiles', 'in_pool', 'n_same_formula'] + MOL_COLS].reset_index(drop=True),
+            'pool_formula': pool_formula, 'targets': targets, 'neigh': neigh.reset_index(drop=True),
+            'first': list(first), 'group': group[[c for c in cols if c in group.columns]].reset_index(drop=True),
+            'k': int(k)}
+
+
+def append_denovo(payload: dict, denovo: pd.DataFrame, enc_probs, top_n: int = 200) -> pd.DataFrame:
+    """payload['both'] + de novo rows, identical to pool_gen_frame(..., denovo=denovo) given the same edit rows."""
+    from casmi.ltr import _REL_SOURCES, add_relative
+    both, head = payload['both'], payload['head']
+    edits = both.loc[both['is_generated'] == 1, 'smiles']
+    dn = denovo_rows(denovo, payload['targets'], set(head['smiles']) | set(edits), enc_probs, payload['neigh'],
+                     payload['k'] + top_n)
+    dn = finish_rows(dn, payload['group'], head, payload['pool_formula'])
+    base = both.drop(columns=[c for c in _REL_SOURCES.values() if c in both.columns])
+    base.attrs = {}
+    dn = dn[[c for c in dn.columns if c in base.columns]]
+    dn.attrs = {}
+    out = add_relative(pd.concat([base, dn], ignore_index=True).assign(_grp=0), ['_grp'])
+    out.attrs = {'n_gen': int((out['is_generated'] == 1).sum()), 'targets': payload['targets']}
+    return out
+
+
+def stage_a(group, lib, idx, ltr, enc_probs, tau: float = 0.80, weights=None, analogs=None, time_budget=5.0,
+            top_n=200, backup=None, gate_lib_cos: float = 0.5, exclude_rows=None, exclude_ik14=None,
+            exclude_ident=None, exclude_lib_ik=None):
+    """(order with `ltr` on pool + edit rows, payload for the de novo stage or None). The payload exists only when the
+    molecule passes the gate (best library cosine < gate_lib_cos: no confident spectral match) and has targets.
+    Failures fall back as rank_molecule_gen does (no payload)."""
+    import logging
+    from casmi.ranker import RankWeights, analog_neighbours, assemble, candidate_frame, ltr_order
+    weights = weights if weights is not None else RankWeights()
+    first, frame = candidate_frame(group, lib, idx, tau, exclude_rows, exclude_ik14, weights, analogs, exclude_lib_ik)
+    try:
+        neigh = analog_neighbours(group, analogs, lib, exclude_lib_ik) if analogs is not None else \
+            pd.DataFrame({'smiles': pd.Series(dtype=object), 'mcos': pd.Series(dtype=float)})
+        both = pool_gen_frame(frame, neigh, group, ltr.k, enc_probs, exclude_ident, time_budget, top_n)
+        order = order_from_scores(first, both, ltr.predict(both)) if len(both) else list(first)[:25]
+        lib_max = float(frame['lib_cos'].max()) if len(frame) else 0.0
+        payload = None
+        if lib_max < gate_lib_cos and len(both):
+            skip = np.array([identity(s) in exclude_ident for s in frame['smiles'].iloc[:ltr.k]], bool) \
+                if exclude_ident else None
+            payload = gd_payload(frame, both, neigh, group, first, ltr.k, enc_probs, skip)
+            if not payload['targets']:
+                payload = None
+        return order, payload
+    except Exception as exc:   # noqa: BLE001
+        logging.getLogger(__name__).warning('ltr_gen failed (%s: %s): backup order', type(exc).__name__, exc)
+        if backup is not None:
+            return ltr_order(first, frame, backup, None, enc_probs), None
+        return assemble(first, frame['smiles'].tolist(), None), None
+
+
+def stage_c(payload: dict, denovo: pd.DataFrame, gd, enc_probs, top_n: int = 200) -> list:
+    """Order of pool + edit + de novo rows scored by the GD model `gd`."""
+    both = append_denovo(payload, denovo, enc_probs, top_n)
+    return order_from_scores(payload['first'], both, gd.predict(both))

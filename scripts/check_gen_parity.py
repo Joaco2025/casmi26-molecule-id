@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from casmi.analogs import AnalogIndex  # noqa: E402
 from casmi.candidates import CandidateIndex  # noqa: E402
-from casmi.gen_rank import DN_FEATURES, GEN_FEATURES, generated_rows, order_from_scores, rank_molecule_gen  # noqa: E402
+from casmi.gen_rank import (DN_FEATURES, GEN_FEATURES, generated_rows, load_denovo, order_from_scores,  # noqa: E402
+                             rank_molecule_gen, stage_a, stage_c)
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import RankWeights, analog_neighbours  # noqa: E402
@@ -42,17 +43,24 @@ def process(mid):
     # dataset path
     neigh = analog_neighbours(g, G['analogs'], G['lib'], h.exclude_lib_ik.get(mid))
     skip = (r['label'].to_numpy() == 1) & r['truth_ident'].isin(ex).to_numpy() if ex else None
-    gen = generated_rows(g, r, neigh, probs, G['k'], skip, time_budget=None, top_n=G['top_n'])
+    dn = G['denovo'].get((G['seed'], mid)) if G['gd'] is not None else None
+    gen = generated_rows(g, r, neigh, probs, G['k'], skip, time_budget=None, top_n=G['top_n'], denovo=dn)
     pool = r[~skip] if skip is not None else r
     pool = pool.assign(is_generated=0, **{c: np.nan for c in GEN_FEATURES[1:] + DN_FEATURES})
     both = pd.concat([pool, gen[[c for c in gen.columns if c in pool.columns]]],
                      ignore_index=True)
     both = add_relative(both.assign(_grp=0), ['_grp'])
-    a = order_from_scores(G['first'][mid], both, G['model'].predict(both))
+    scorer = G['gd'] if dn is not None else G['model']
+    a = order_from_scores(G['first'][mid], both, scorer.predict(both))
     # inference path
-    b = rank_molecule_gen(g, G['lib'], G['idx'], G['model'], probs, tau=G['tau'], weights=G['w'], analogs=G['analogs'],
-                          exclude_rows=h.exclude_rows.get(mid), exclude_ik14=h.exclude_ik14.get(mid), exclude_ident=ex,
-                          exclude_lib_ik=h.exclude_lib_ik.get(mid), time_budget=None, top_n=G['top_n'])
+    kw = dict(tau=G['tau'], weights=G['w'], analogs=G['analogs'], exclude_rows=h.exclude_rows.get(mid),
+              exclude_ik14=h.exclude_ik14.get(mid), exclude_ident=ex, exclude_lib_ik=h.exclude_lib_ik.get(mid),
+              time_budget=None, top_n=G['top_n'])
+    if dn is not None:   # infer.py GD stages A (gate always open here) + C
+        _, payload = stage_a(g, G['lib'], G['idx'], G['model'], probs, gate_lib_cos=float('inf'), **kw)
+        b = stage_c(payload, dn, G['gd'], probs, G['top_n']) if payload is not None else []
+    else:
+        b = rank_molecule_gen(g, G['lib'], G['idx'], G['model'], probs, **kw)
     ia, ib = ids(a), ids(b)
     return {'molecule_id': mid, 'cls': int(g['cls'].iat[0]), 'same': ia == ib, 'n_gen': len(gen),
             'first_diff': next((i for i, (x, y) in enumerate(zip(ia, ib)) if x != y), None if len(ia) == len(ib)
@@ -83,6 +91,8 @@ def main():
     ap.add_argument('--limit', type=int, default=0, help='first N molecules per class')
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--tag', required=True)
+    ap.add_argument('--gd', default=None, help='GD model dir: compare the de novo stages (needs --denovo)')
+    ap.add_argument('--denovo', nargs='*', default=None, help='de novo cands parquet(s) of this holdout')
     args = ap.parse_args()
 
     from casmi.ltr import LTRModel
@@ -99,7 +109,8 @@ def main():
     mids = list(groups)
     if args.limit:
         mids = [m for c in (1, 2, 3, 4) for m in [m for m in mids if int(groups[m]['cls'].iat[0]) == c][:args.limit]]
-    G.update(h=h, groups=groups, rows={m: d.reset_index(drop=True) for m, d in rows.groupby('molecule_id', sort=False)},
+    G.update(gd=LTRModel.load(args.gd) if args.gd else None, denovo=load_denovo(args.denovo),
+             h=h, groups=groups, rows={m: d.reset_index(drop=True) for m, d in rows.groupby('molecule_id', sort=False)},
              first=first, model=model, k=model.k, seed=seed, enc=load_enc_pred(args.enc_pred), top_n=args.top_n,
              lib=SpectralLibrary.load(args.library, mmap=True), idx=CandidateIndex(args.candidates),
              analogs=AnalogIndex.load(args.analogs, mmap=True), w=RankWeights.parse(args.weights), tau=args.tau)
