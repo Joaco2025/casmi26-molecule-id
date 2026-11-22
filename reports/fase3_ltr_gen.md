@@ -243,3 +243,75 @@ Con G-nopop (job 2247855):
 - Ninguna molécula cayó al backup.
 - Con G (2247498) la proyección es casi igual: 2,643 s.
 - Holgura frente al límite de 7 h: ~6 h para el de novo u otras señales.
+
+## Fase 3c — segunda fuente generada: decoder de novo (gen-S, checkpoint intermedio)
+
+### 1. Solapamiento con las ediciones (v2h c3, n = 1,000)
+
+`scripts/c3_denovo_overlap.py`, job 2247526, `reports/c3_denovo_overlap_gS.json`. De novo = job 2247479, fórmula estimada, beam 32, 100 estructuras.
+
+| métrica | valor |
+|---|---|
+| verdad entre las ediciones (top-200) | 29.1 % |
+| verdad entre los de novo | 12.4 % |
+| ambas | 8.0 % |
+| solo ediciones | 21.1 % |
+| **solo de novo** | **4.4 %** |
+| unión | 33.5 % |
+
+En v3.1, con las fórmulas objetivo del camino generado (`scripts/c3_targets.py`, job 2247884), el de novo encuentra la verdad c3 en el 20.3 % y la unión llega a **38.8 %** (las ediciones solas, 31.4 %).
+
+### 2. GD = G + filas de novo
+
+- **Filas:** `gen_source=1`, `dn_lp`, mismas features enc/analog que las ediciones; NaN en las de padre y profundidad.
+- **Datasets:** jobs 2247867/8. La verdad c3 está entre las filas generadas en el 33.3 % en v2.
+- **OOF v2** (job 2247935, `reports/ltr_gen_v2_denovo.json`), honest:
+
+| modelo | c3 | lb_v3 frente a M2 |
+|---|---|---|
+| G-nopop | 0.065 | +0.014 |
+| GD-nopop | 0.087 | +0.025 [+0.015, +0.035] |
+
+- **v3.1** (job 2247963, `reports/ltr_gen_v3_v31_denovo.json`). G-nopop2 es G-nopop reentrenado con el dataset corregido (h2_0038); GD-nopop puntúa pool + ediciones + de novo:
+
+| config | c1 | c2′ | c2″ | c3 | lb_v3 | lb_v31 | lb_v31 vs M2 [IC95] |
+|---|---|---|---|---|---|---|---|
+| M2 | 0.9497 | 0.3636 | 0.3610 | 0 | 0.2311 | 0.3193 | — |
+| G-nopop (integrado, `ltr_gen_v1_g_nopop`) | 0.9365 | 0.3699 | 0.3372 | 0.0799 | 0.2781 | 0.3416 | +0.0223 [+0.0141, +0.0299] |
+| G-nopop2 (`ltr_gen_v2_g_nopop`) | 0.9356 | 0.3763 | 0.3372 | 0.0837 | 0.2820 | 0.3450 | +0.0257 [+0.0176, +0.0336] |
+| **GD-nopop** (`ltr_gen_v2_gd_nopop`) | 0.9364 | 0.3752 | 0.3261 | **0.1107** | **0.2977** | **0.3516** | **+0.0322 [+0.0238, +0.0407]** |
+
+**Comparaciones por pares** (`reports/ltr_gen_v3_v31_denovo_pairwise.json`):
+
+| comparación | lb_v31 | IC95 | lb_v3 | IC95 |
+|---|---|---|---|---|
+| GD-nopop − G-nopop2 | +0.0065 | [+0.0017, +0.0114] | +0.016 | [+0.010, +0.022] |
+| G-nopop2 − G-nopop | +0.0034 | [−0.001, +0.008] | — | — |
+
+En GD-nopop − G-nopop2, por clase: c3 +0.027 [+0.018, +0.037] y c2″ −0.011 [−0.019, −0.004].
+
+### 3. Tiempo y tope
+
+`scripts/c3_denovo_gate.py`, job 2247971, `reports/c3_denovo_gate_v31.json`.
+
+El de novo cuesta 29.6 s por molécula en un hilo. Para las 1,200 moléculas son **2.5 h en 4 CPU**, que se suman a los ~45 min de G.
+
+**Compuerta:** usar GD solo donde se activa y G-nopop2 en el resto.
+
+| compuerta | % de moléculas | % de c3 | lb_v31 vs G-nopop2 [IC95] | c3 | horas de novo |
+|---|---|---|---|---|---|
+| todas | 100 % | 100 % | +0.0065 [+0.0020, +0.0115] | 0.111 | 2.46 |
+| **lib_cos_max < 0.5** | **45 %** | **69 %** | **+0.0057 [+0.0017, +0.0099]** | 0.103 | **1.11** |
+| lib_cos_max < 0.7 | 59 % | 81 % | +0.0052 | 0.104 | 1.46 |
+| nb_mcos_max < 0.8 | 33 % | 47 % | +0.0014 (n.s.) | 0.087 | 0.82 |
+
+**Por posición lp:** de la verdad c3 que encuentra el de novo, el 89 % está entre sus primeras 25 estructuras (18.1 % de 20.3 %).
+
+**Propuesta:**
+- Activar el de novo solo cuando `lib_cos_max < 0.5`, es decir, sin coincidencia espectral de librería. Conserva el 88 % de la ganancia y cuesta ~1.1 h.
+- Con eso, el total de Kaggle queda en ~2 h, frente al límite de 7 h.
+- Bajar `n_return` a 25 casi no pierde aciertos. El tiempo lo manda el beam: medir beam 16 cuando salga el checkpoint final de gen-L, que debería rendir más.
+- Hacen falta dos modelos en el dataset de Kaggle: `ltr_gen` (G-nopop2) para las moléculas sin compuerta y `ltr_gen_dn` (GD-nopop) para las que la pasan.
+- La integración del de novo en `infer.py` (torch en un subproceso, como el encoder) **no está hecha**; sería el siguiente paso.
+
+**Recomendación inmediata para la submission:** `ltr_gen_v2_g_nopop` (G-nopop2) sustituye a `ltr_gen_v1_g_nopop`. Es la misma configuración, entrenada con el dataset corregido, y da +0.003 en lb_v31 (n.s.). Antes de enviarlo hay que repetir la paridad con ese modelo; `infer.py` no cambia. El de novo queda para cuando esté gen-L.
