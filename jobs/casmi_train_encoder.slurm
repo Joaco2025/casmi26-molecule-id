@@ -16,15 +16,21 @@
 # EXTRA_ARGS (optional extra train_encoder.py flags). Output: runs/$ID/encoder/{best,history.json}.
 # Step 0 (idempotent): data/artifacts/encoder_excl.json is generated only if absent; if present with a different
 # threshold the job aborts (never overwrites).
+# EXCL (optional): another exclusions file (e.g. data/artifacts/encoder_excl_v31.json). It must already exist; it is
+# reused as is (threshold checked), never generated or overwritten.
 set -euo pipefail
 ROOT=${CASMI_ROOT:-$HOME/casmi26}
 cd "$ROOT/code"
 ID=${SLURM_JOB_ID:?}
 EPOCHS=${EPOCHS:-20}
 THRESHOLD=${THRESHOLD:-0.85}
-EXCL=data/artifacts/encoder_excl.json
-echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) epochs=$EPOCHS seed=${SEED:-0} max_steps=${MAX_STEPS:-none} extra=${EXTRA_ARGS:-none}"
+DEFAULT_EXCL=data/artifacts/encoder_excl.json
+EXCL=${EXCL:-$DEFAULT_EXCL}
+echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) epochs=$EPOCHS seed=${SEED:-0} max_steps=${MAX_STEPS:-none} excl=$EXCL extra=${EXTRA_ARGS:-none}"
 
+if [ "$EXCL" != "$DEFAULT_EXCL" ] && [ ! -s "$EXCL" ]; then
+  echo "EXCL=$EXCL does not exist; only the default file is ever generated" >&2; exit 1
+fi
 if [ -s "$EXCL" ]; then
   .venv/bin/python -c "import json,sys; t=json.load(open(sys.argv[1]))['threshold']; sys.exit(0 if abs(t-float(sys.argv[2]))<1e-9 else 1)" \
     "$EXCL" "$THRESHOLD" || { echo "$EXCL exists with a different threshold; refusing to overwrite" >&2; exit 1; }
