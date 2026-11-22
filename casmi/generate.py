@@ -300,12 +300,16 @@ def _clean_parent(smiles):
     return mol
 
 
-def generate(parents, target_formulas, max_depth: int = 2, max_products: int = 50000) -> pd.DataFrame:
+def generate(parents, target_formulas, max_depth: int = 2, max_products: int = 50000,
+             time_budget: float = None) -> pd.DataFrame:
     """Edited structures of `parents` whose formula is in `target_formulas`.
 
     Returns columns smiles (canonical, stereo-free, unique), formula, parent (index into `parents`), path
     ('edit1+edit2'). Parents themselves (canonical SMILES) are never returned. Invalid inputs are skipped;
-    at most `max_products` rows are returned (parents in the given order: earlier parents first)."""
+    at most `max_products` rows are returned (parents in the given order: earlier parents first). With `time_budget`
+    (seconds) no new parent or edit level is started once the budget is spent (results so far are returned)."""
+    import time
+    t_end = None if time_budget is None else time.monotonic() + time_budget
     targets = {}
     for f in target_formulas:
         c = formula_counts(f)
@@ -317,6 +321,8 @@ def generate(parents, target_formulas, max_depth: int = 2, max_products: int = 5
     if not targets:
         return pd.DataFrame(columns=['smiles', 'formula', 'parent', 'path'])
     for pi, mol in enumerate(clean):
+        if t_end is not None and time.monotonic() >= t_end:
+            break
         if mol is None:
             continue
         pf = _mol_formula(mol)
@@ -325,7 +331,9 @@ def generate(parents, target_formulas, max_depth: int = 2, max_products: int = 5
             left = max_depth - depth          # edits still available after this level
             nxt = []
             for m, mf, path in frontier:
-                rem = {f: _sub(targets[f], mf) for f in targets}
+                if t_end is not None and time.monotonic() >= t_end:
+                    break
+                rem ={f: _sub(targets[f], mf) for f in targets}
                 if left == 0:   # last level: only edits that close a target delta exactly
                     names = sorted({n for r in rem.values() for n in _edits_for(r)})
                 else:
@@ -397,3 +405,58 @@ def merge_tail(base, generated, n_slots: int, max_out: int = 25) -> list:
     take(base, max_out)
     take(generated, max_out)
     return out
+
+
+ROW_COLUMNS = ['smiles', 'formula', 'gen_depth', 'gen_parent_tani', 'gen_parent_rank', 'gen_parent_kind', 'enc_cos',
+               'enc_tani', 'analog_score', 'nb_tani_max', 'nb_tani_top1', 'gen_score', 'gen_rank']
+PARENT_KINDS = {'rule': 0, 'enc': 1, 'analog': 2}
+
+
+def candidate_rows(parents, parent_rank, parent_kind, targets, probs, neigh_smiles, neigh_mcos, exclude_smiles=(),
+                   max_depth: int = 2, max_products: int = 20000, time_budget: float = None,
+                   top_n: int = 200) -> pd.DataFrame:
+    """Generated candidates of one molecule as ranker rows (ROW_COLUMNS), best `top_n` by gen_score.
+
+    `parent_rank` / `parent_kind` (PARENT_KINDS values) describe each parent; `exclude_smiles` (e.g. the pool rows)
+    are dropped after stereo-free canonicalisation. Features: enc_cos / enc_tani (casmi.ltr.encoder_features; 0
+    without `probs`), analog_score / nb_tani_max / nb_tani_top1 against the spectral neighbours exactly as
+    casmi.ranker.candidate_frame computes them for pool rows, the edit depth and the Tanimoto to the parent.
+    gen_score = enc_tani + analog_score (the 'mix' score of the reachability study); gen_rank is 0-based."""
+    from casmi.analogs import analog_score_from_matrix
+    from casmi.fingerprints import morgan_packed, tanimoto_matrix
+    empty = pd.DataFrame({c: pd.Series(dtype=object if c in ('smiles', 'formula') else float) for c in ROW_COLUMNS})
+    gen = generate(parents, targets, max_depth=max_depth, max_products=max_products, time_budget=time_budget)
+    if len(gen):
+        banned = set()
+        for s in exclude_smiles:
+            m = _clean_parent(s)
+            if m is not None:
+                banned.add(Chem.MolToSmiles(m))
+        gen = gen[~gen['smiles'].isin(banned)].reset_index(drop=True)
+    if len(gen) == 0:
+        return empty
+    fps = morgan_packed(gen['smiles'].tolist())
+    pfps = morgan_packed([parents[i] for i in gen['parent']])
+    inter = np.bitwise_count(fps & pfps).sum(-1, dtype=np.int64)
+    union = np.bitwise_count(fps | pfps).sum(-1, dtype=np.int64)
+    out = gen[['smiles', 'formula']].copy()
+    out['gen_depth'] = gen['path'].str.count(r'\+').to_numpy() + 1
+    out['gen_parent_tani'] = np.divide(inter, union, out=np.zeros(len(gen)), where=union > 0)
+    out['gen_parent_rank'] = np.asarray(parent_rank, float)[gen['parent'].to_numpy()]
+    out['gen_parent_kind'] = np.asarray(parent_kind, float)[gen['parent'].to_numpy()]
+    out['enc_cos'], out['enc_tani'] = 0.0, 0.0
+    if probs is not None:
+        from casmi.ltr import encoder_features   # lazy: pulls lightgbm
+        e = encoder_features(fps, np.asarray(probs, np.float32))
+        out['enc_cos'], out['enc_tani'] = e['enc_cos'], e['enc_tani']
+    out['analog_score'], out['nb_tani_max'], out['nb_tani_top1'] = 0.0, 0.0, 0.0
+    if neigh_smiles is not None and len(neigh_smiles):
+        mcos = np.asarray(neigh_mcos, float)
+        t = tanimoto_matrix(morgan_packed(list(neigh_smiles)), fps)
+        out['analog_score'] = analog_score_from_matrix(t, mcos).astype(float)
+        out['nb_tani_max'] = t.max(0).astype(float)
+        out['nb_tani_top1'] = t[int(np.argmax(mcos))].astype(float)
+    out['gen_score'] = out['enc_tani'] + out['analog_score']
+    out = out.sort_values('gen_score', ascending=False, kind='stable').head(top_n).reset_index(drop=True)
+    out['gen_rank'] = np.arange(len(out), dtype=float)
+    return out[ROW_COLUMNS]

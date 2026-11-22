@@ -88,3 +88,31 @@ def test_merge_tail_keeps_head_and_fills_slots():
     assert short == base[:3] + novel                 # free slots are filled by generated candidates
     dup = gen.merge_tail(base, ['CCC', 'CCO'], n_slots=2)   # CCC (propane) is already in base
     assert dup[23:] == ['CCO', base[23]]
+
+
+def test_time_budget_stops_early():
+    big = ['OCC1OC(Oc2cc(O)c3c(c2)oc(-c2ccc(O)c(O)c2)c(O)c3=O)C(O)C(O)C1O'] * 1
+    full = gen.generate(big, ['C21H20O12', 'C22H22O12'])
+    capped = gen.generate(big, ['C21H20O12', 'C22H22O12'], time_budget=0.0)
+    assert len(capped) < len(full)
+
+
+def test_candidate_rows_features_and_ranking():
+    parents = [P_CRESOL, PHENOL]
+    bits = np.unpackbits(morgan_packed(['Cc1ccccc1O']).view(np.uint8), bitorder='little').astype(np.float32)
+    rows = gen.candidate_rows(parents, parent_rank=[0, 3], parent_kind=[0, 2], targets=['C7H8O'], probs=bits,
+                              neigh_smiles=['Cc1ccccc1O'], neigh_mcos=[0.8], exclude_smiles=['COc1ccccc1'],
+                              top_n=50)
+    cols = {'smiles', 'formula', 'gen_depth', 'gen_parent_tani', 'gen_parent_rank', 'gen_parent_kind', 'enc_cos',
+            'enc_tani', 'analog_score', 'nb_tani_max', 'nb_tani_top1', 'gen_score', 'gen_rank'}
+    assert cols <= set(rows.columns)
+    assert identity('COc1ccccc1') not in ids(rows['smiles'])          # excluded (already in the pool)
+    assert identity(rows['smiles'].iat[0]) == identity('Cc1ccccc1O')   # best encoder + analog match first
+    assert (rows['gen_rank'].to_numpy() == np.arange(len(rows))).all()
+    assert rows['gen_score'].is_monotonic_decreasing
+    assert set(rows['gen_depth']) <= {1, 2}
+    assert ((rows['gen_parent_tani'] >= 0) & (rows['gen_parent_tani'] <= 1)).all()
+    assert set(rows['gen_parent_rank']) <= {0, 3} and set(rows['gen_parent_kind']) <= {0, 2}
+    assert len(gen.candidate_rows(parents, [0, 3], [0, 2], ['C7H8O'], None, [], [], top_n=2)) <= 2
+    empty = gen.candidate_rows([], [], [], ['C7H8O'], None, [], [])
+    assert len(empty) == 0 and cols <= set(empty.columns)
