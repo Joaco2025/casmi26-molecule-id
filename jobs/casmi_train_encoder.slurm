@@ -12,7 +12,8 @@
 #SBATCH -e logs/%x_%j.err
 
 # Phase 2, Task 9: train the peak-transformer encoder (spectrum -> 2048 Morgan bits) on 1 MI210.
-# Env: EPOCHS (default 20), MAX_STEPS (optional, pilot), THRESHOLD (default 0.85). Output: runs/$ID/encoder/{best,history.json}.
+# Env: EPOCHS (default 20), SEED (default 0), MAX_STEPS (optional, pilot), THRESHOLD (default 0.85),
+# EXTRA_ARGS (optional extra train_encoder.py flags). Output: runs/$ID/encoder/{best,history.json}.
 # Step 0 (idempotent): data/artifacts/encoder_excl.json is generated only if absent; if present with a different
 # threshold the job aborts (never overwrites).
 set -euo pipefail
@@ -22,7 +23,7 @@ ID=${SLURM_JOB_ID:?}
 EPOCHS=${EPOCHS:-20}
 THRESHOLD=${THRESHOLD:-0.85}
 EXCL=data/artifacts/encoder_excl.json
-echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) epochs=$EPOCHS max_steps=${MAX_STEPS:-none}"
+echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) epochs=$EPOCHS seed=${SEED:-0} max_steps=${MAX_STEPS:-none} extra=${EXTRA_ARGS:-none}"
 
 if [ -s "$EXCL" ]; then
   .venv/bin/python -c "import json,sys; t=json.load(open(sys.argv[1]))['threshold']; sys.exit(0 if abs(t-float(sys.argv[2]))<1e-9 else 1)" \
@@ -38,6 +39,6 @@ mkdir -p "$OUT"
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-8}
 .venv/bin/python -c "import torch, socket; print('node', socket.gethostname(), 'gpu', torch.cuda.get_device_name(0))"
 .venv/bin/python scripts/train_encoder.py --library data/artifacts/library --excl "$EXCL" --fps data/artifacts/analogs_val \
-  --out "$OUT" --epochs "$EPOCHS" --batch 512 --lr 3e-4 --cap-per-key 16 --seed 0 --device cuda \
-  ${MAX_STEPS:+--max-steps "$MAX_STEPS"}
+  --out "$OUT" --epochs "$EPOCHS" --batch 512 --lr 3e-4 --cap-per-key 16 --seed "${SEED:-0}" --device cuda \
+  ${MAX_STEPS:+--max-steps "$MAX_STEPS"} ${EXTRA_ARGS:-}
 echo "fin=$(date -Is)"
