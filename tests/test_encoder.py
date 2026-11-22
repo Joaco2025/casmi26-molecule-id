@@ -177,3 +177,154 @@ def test_predict_encoder_parquet_roundtrip(tmp_path):
     assert list(back.columns) == ['source', 'molecule_id', 'probs']
     assert back['source'].iat[0].endswith('holdout_v2_s0/queries.parquet')
     assert np.asarray(back['probs'].iat[1], np.float32) == pytest.approx(0.75, abs=1e-3)
+
+
+# ---------- phase 3: model-size flags and training augmentation ----------
+
+def _train_mod():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import train_encoder
+    return train_encoder
+
+
+def test_parser_defaults_build_current_config_and_no_aug():
+    te = _train_mod()
+    args = te.build_parser().parse_args(['--out', 'x'])
+    assert te.config_from_args(args) == EncoderConfig()
+    aug = te.augment_from_args(args)
+    assert aug == te.Augment() and not aug.enabled()
+    assert args.batch == 512 and args.lr == 3e-4 and args.weight_decay == 0.01
+
+
+def test_parser_model_size_flags():
+    te = _train_mod()
+    args = te.build_parser().parse_args(['--out', 'x', '--d-model', '512', '--n-layers', '6', '--n-heads', '16',
+                                         '--d-ff', '2048', '--dropout', '0.2'])
+    cfg = te.config_from_args(args)
+    assert (cfg.d_model, cfg.n_layers, cfg.n_heads, cfg.d_ff, cfg.dropout) == (512, 6, 16, 2048, 0.2)
+    assert cfg.n_bits == 2048 and cfg.n_freq == EncoderConfig().n_freq
+
+
+def test_parser_aug_flags():
+    te = _train_mod()
+    args = te.build_parser().parse_args(['--out', 'x', '--prec-jitter-mda', '5', '--prec-jitter-ppm', '3',
+                                         '--mz-jitter-ppm', '10', '--mz-jitter-mda', '2', '--peak-dropout', '0.1',
+                                         '--intensity-noise', '0.2'])
+    aug = te.augment_from_args(args)
+    assert aug == te.Augment(prec_jitter_mda=5, prec_jitter_ppm=3, mz_jitter_ppm=10, mz_jitter_mda=2,
+                             peak_dropout=0.1, intensity_noise=0.2)
+    assert aug.enabled()
+
+
+def _aug_batch(b=64, seed=0):
+    return _t(_tokens(b, seed=seed))
+
+
+def test_augment_disabled_is_identity():
+    te = _train_mod()
+    t = _aug_batch()
+    out = te.augment_batch(t, te.Augment())
+    for k in t:
+        assert torch.equal(out[k], t[k])
+
+
+def test_augment_prec_jitter_only_moves_precursor():
+    te = _train_mod()
+    torch.manual_seed(0)
+    t = _aug_batch(4000)
+    out = te.augment_batch(t, te.Augment(prec_jitter_mda=5.0))
+    d = (out['prec'].double() - t['prec'].double())
+    assert 0.004 < d.std().item() < 0.006 and abs(d.mean().item()) < 0.001
+    for k in ('mz', 'it', 'mask', 'adduct', 'mode'):
+        assert torch.equal(out[k], t[k])
+    assert torch.equal(t['prec'], _aug_batch(4000)['prec'])   # input not modified in place
+
+
+def test_augment_prec_jitter_ppm_scales_with_mass():
+    te = _train_mod()
+    torch.manual_seed(0)
+    t = _aug_batch(4000)
+    out = te.augment_batch(t, te.Augment(prec_jitter_ppm=10.0))
+    rel = (out['prec'].double() - t['prec'].double()) / t['prec'].double() * 1e6
+    assert 8 < rel.std().item() < 12
+
+
+def test_augment_mz_jitter_only_on_valid_peaks():
+    te = _train_mod()
+    torch.manual_seed(0)
+    t = _aug_batch(500)
+    out = te.augment_batch(t, te.Augment(mz_jitter_mda=3.0))
+    d = (out['mz'].double() - t['mz'].double())
+    m = t['mask']
+    assert torch.all(d[~m] == 0)
+    assert 0.002 < d[m].std().item() < 0.004
+    assert torch.equal(out['mask'], m) and torch.equal(out['it'], t['it'])
+
+
+def test_augment_peak_dropout_keeps_at_least_one_and_zeroes_dropped():
+    te = _train_mod()
+    torch.manual_seed(0)
+    t = _aug_batch(500)
+    out = te.augment_batch(t, te.Augment(peak_dropout=0.9))
+    m, m2 = t['mask'], out['mask']
+    assert torch.all(m2 <= m)                    # never adds peaks
+    assert torch.all(m2.sum(1) >= 1)
+    assert m2.sum() < 0.3 * m.sum()
+    assert torch.all(out['mz'][~m2] == 0) and torch.all(out['it'][~m2] == 0)
+    assert torch.equal(out['mz'][m2], t['mz'][m2])
+
+
+def test_augment_intensity_noise_renormalises_to_max_one():
+    te = _train_mod()
+    torch.manual_seed(0)
+    t = _aug_batch(200)
+    out = te.augment_batch(t, te.Augment(intensity_noise=0.3))
+    m = t['mask']
+    assert torch.all(out['it'][~m] == 0) and torch.all(out['it'][m] > 0)
+    assert torch.allclose(out['it'].max(1).values, torch.ones(200))
+    assert not torch.allclose(out['it'], t['it'])
+
+
+def test_augmented_model_output_finite_and_padding_invariant():
+    te = _train_mod()
+    torch.manual_seed(0)
+    model = SpectrumEncoder(EncoderConfig(**TINY)).eval()
+    t = _aug_batch(16)
+    a = te.augment_batch(t, te.Augment(prec_jitter_mda=5, mz_jitter_ppm=10, peak_dropout=0.3, intensity_noise=0.2))
+    with torch.no_grad():
+        o = model(a['mz'], a['it'], a['mask'], a['prec'], a['adduct'], a['mode'])
+    assert torch.isfinite(o).all()
+
+
+def test_fit_with_augmentation_records_aug_and_bigger_cfg(tiny_library, tmp_path):
+    import json
+    te = _train_mod()
+    from casmi.encoder_data import encoder_rows
+    from casmi.fingerprints import morgan_packed
+    rows = encoder_rows(tiny_library, set())
+    rows['split'] = ['val' if i % 3 == 0 else 'train' for i in range(len(rows))]
+    smi = tiny_library.meta.drop_duplicates('ik').set_index('ik')['smiles']
+    packed = morgan_packed(smi.tolist())
+    fp_by_ik = {ik: packed[i] for i, ik in enumerate(smi.index)}
+    cfg = EncoderConfig(n_bits=2048, d_model=48, n_layers=2, n_heads=4, d_ff=96, dropout=0.1)
+    aug = te.Augment(prec_jitter_mda=5, peak_dropout=0.2, intensity_noise=0.1, mz_jitter_ppm=10)
+    res = te.fit(tiny_library, rows, fp_by_ik, cfg, epochs=1, batch=4, lr=1e-3, cap_per_key=16, seed=0,
+                 device='cpu', out=tmp_path / 'enc', log_every=1, max_steps=5, aug=aug)
+    assert np.isfinite(res['history'][-1]['val_bce'])
+    meta = json.loads((tmp_path / 'enc' / 'best' / 'encoder.json').read_text())['meta']
+    assert meta['aug'] == {'prec_jitter_mda': 5, 'prec_jitter_ppm': 0.0, 'mz_jitter_ppm': 10, 'mz_jitter_mda': 0.0,
+                           'peak_dropout': 0.2, 'intensity_noise': 0.1}
+    model, cfg2 = load_encoder(tmp_path / 'enc' / 'best')
+    assert cfg2 == cfg
+
+
+def test_existing_encoder_json_still_loads():
+    import json
+    from pathlib import Path
+    p = Path(__file__).resolve().parents[1] / 'data' / 'artifacts' / 'encoder' / 'encoder.json'
+    if not p.exists():
+        pytest.skip('no production encoder artifact')
+    cfg = EncoderConfig.from_json(json.loads(p.read_text())['cfg'])
+    assert cfg == EncoderConfig()

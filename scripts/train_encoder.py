@@ -13,6 +13,7 @@ import math
 import subprocess
 import sys
 import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,55 @@ from casmi.encoder_data import encoder_rows, library_tokens  # noqa: E402
 
 WARMUP = 2000
 CHUNK = 100_000
+
+
+@dataclass
+class Augment:
+    """Training-only perturbations that mimic the hidden test (measured precursor, other instruments). All off = no-op
+    (and no RNG draws, so default runs are bit-identical to the pre-augmentation trainer)."""
+    prec_jitter_mda: float = 0.0
+    prec_jitter_ppm: float = 0.0
+    mz_jitter_ppm: float = 0.0
+    mz_jitter_mda: float = 0.0
+    peak_dropout: float = 0.0
+    intensity_noise: float = 0.0
+
+    def enabled(self) -> bool:
+        return any(v > 0 for v in asdict(self).values())
+
+
+def _sigma(x: torch.Tensor, mda: float, ppm: float) -> torch.Tensor:
+    return torch.sqrt((mda * 1e-3) ** 2 + (ppm * 1e-6 * x) ** 2)
+
+
+def augment_batch(t: dict, aug: Augment) -> dict:
+    """Perturbed copy of a token batch (tensors from `library_tokens`); the input is never modified in place."""
+    if aug is None or not aug.enabled():
+        return t
+    out = dict(t)
+    mask = t['mask']
+    if aug.prec_jitter_mda > 0 or aug.prec_jitter_ppm > 0:
+        p = t['prec']
+        out['prec'] = p + torch.randn_like(p) * _sigma(p, aug.prec_jitter_mda, aug.prec_jitter_ppm)
+    mz, it = out['mz'], out['it']
+    if aug.mz_jitter_mda > 0 or aug.mz_jitter_ppm > 0:
+        mz = torch.where(mask, mz + torch.randn_like(mz) * _sigma(mz, aug.mz_jitter_mda, aug.mz_jitter_ppm), mz)
+    renorm = False
+    if aug.peak_dropout > 0:
+        keep = mask & (torch.rand(mask.shape, device=mask.device) >= aug.peak_dropout)
+        empty = ~keep.any(1) & mask.any(1)
+        top = torch.where(mask, it, torch.full_like(it, -1.0)).argmax(1)   # rows left empty keep their base peak
+        keep[empty, top[empty]] = True
+        mask = keep
+        mz, it = torch.where(mask, mz, torch.zeros_like(mz)), torch.where(mask, it, torch.zeros_like(it))
+        renorm = True
+    if aug.intensity_noise > 0:
+        it = torch.where(mask, it * torch.exp(torch.randn_like(it) * aug.intensity_noise), it)
+        renorm = True
+    if renorm:
+        it = it / it.max(1, keepdim=True).values.clamp_min(1e-12)
+    out['mz'], out['it'], out['mask'] = mz, it, mask
+    return out
 
 
 def sample_epoch(key: np.ndarray, cap: int, rng) -> np.ndarray:
@@ -75,7 +125,7 @@ def _git_commit() -> str:
 
 
 def fit(lib, rows, fp_by_ik, cfg, epochs=20, batch=512, lr=3e-4, cap_per_key=16, seed=0, device='cuda', out=None,
-        log_every=200, max_steps=None, weight_decay=0.01) -> dict:
+        log_every=200, max_steps=None, weight_decay=0.01, aug: Augment = None) -> dict:
     """Train; `rows` is the `encoder_rows` frame (row, ik, mode, split); `fp_by_ik` maps ik -> packed (32,) uint64.
     Returns {'history': [per-epoch metrics], 'baseline': {...}, 'best': {...}}; best model (min val_bce) in out/best."""
     np.random.seed(seed)
@@ -142,6 +192,7 @@ def fit(lib, rows, fp_by_ik, cfg, epochs=20, batch=512, lr=3e-4, cap_per_key=16,
             for g in opt.param_groups:
                 g['lr'] = lr_at(step, total, lr)
             t, y = batch_of(order[s:s + batch])
+            t = augment_batch(t, aug)
             loss = loss_fn(forward(t), y)
             if not torch.isfinite(loss):
                 raise FloatingPointError(f'non-finite loss at step {step} (epoch {ep})')
@@ -164,7 +215,10 @@ def fit(lib, rows, fp_by_ik, cfg, epochs=20, batch=512, lr=3e-4, cap_per_key=16,
         if best is None or m['val_bce'] < best['val_bce']:
             best = m
             save_encoder(model, cfg, out / 'best', {'commit': _git_commit(), 'epoch': ep, 'epochs': epochs,
-                                                    'metrics': m, 'baseline': baseline, 'seed': seed})
+                                                    'metrics': m, 'baseline': baseline, 'seed': seed,
+                                                    'aug': asdict(aug or Augment()),
+                                                    'train': {'batch': batch, 'lr': lr, 'cap_per_key': cap_per_key,
+                                                              'weight_decay': weight_decay}})
         if max_steps and step >= max_steps:
             break
     res = {'history': history, 'baseline': baseline, 'best': best}
@@ -173,7 +227,7 @@ def fit(lib, rows, fp_by_ik, cfg, epochs=20, batch=512, lr=3e-4, cap_per_key=16,
     return res
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument('--library', default='data/artifacts/library')
     ap.add_argument('--excl', default='data/artifacts/encoder_excl.json')
@@ -187,7 +241,37 @@ def main():
     ap.add_argument('--device', default='cuda')
     ap.add_argument('--max-steps', type=int, default=None)
     ap.add_argument('--log-every', type=int, default=200)
-    args = ap.parse_args()
+    ap.add_argument('--weight-decay', type=float, default=0.01)
+    d = EncoderConfig()
+    g = ap.add_argument_group('model size (defaults = current EncoderConfig)')
+    g.add_argument('--d-model', type=int, default=d.d_model)
+    g.add_argument('--n-layers', type=int, default=d.n_layers)
+    g.add_argument('--n-heads', type=int, default=d.n_heads)
+    g.add_argument('--d-ff', type=int, default=d.d_ff)
+    g.add_argument('--dropout', type=float, default=d.dropout)
+    a = ap.add_argument_group('training augmentation (all off by default; validation is never augmented)')
+    a.add_argument('--prec-jitter-mda', type=float, default=0.0, help='Gaussian sigma (mDa) added to the precursor')
+    a.add_argument('--prec-jitter-ppm', type=float, default=0.0, help='Gaussian sigma (ppm) added to the precursor')
+    a.add_argument('--mz-jitter-ppm', type=float, default=0.0, help='per-peak Gaussian m/z sigma (ppm)')
+    a.add_argument('--mz-jitter-mda', type=float, default=0.0, help='per-peak Gaussian m/z sigma (mDa)')
+    a.add_argument('--peak-dropout', type=float, default=0.0, help='drop each peak with this probability (>=1 kept)')
+    a.add_argument('--intensity-noise', type=float, default=0.0, help='log-normal sigma on intensities, renormalised')
+    return ap
+
+
+def config_from_args(args) -> EncoderConfig:
+    return EncoderConfig(d_model=args.d_model, n_layers=args.n_layers, n_heads=args.n_heads, d_ff=args.d_ff,
+                         dropout=args.dropout)
+
+
+def augment_from_args(args) -> 'Augment':
+    return Augment(prec_jitter_mda=args.prec_jitter_mda, prec_jitter_ppm=args.prec_jitter_ppm,
+                   mz_jitter_ppm=args.mz_jitter_ppm, mz_jitter_mda=args.mz_jitter_mda,
+                   peak_dropout=args.peak_dropout, intensity_noise=args.intensity_noise)
+
+
+def main():
+    args = build_parser().parse_args()
 
     from casmi.library import SpectralLibrary
     if args.device == 'cuda':
@@ -206,8 +290,10 @@ def main():
     fp_by_ik = dict(zip(need[order], np.asarray(fps[sel[order]])))
     print(f'library rows={len(lib.meta)} eligible={len(rows)} identities with fp={len(fp_by_ik)} excluded={len(excl)}',
           flush=True)
-    res = fit(lib, rows, fp_by_ik, EncoderConfig(), args.epochs, args.batch, args.lr, args.cap_per_key, args.seed,
-              args.device, args.out, args.log_every, args.max_steps)
+    cfg, aug = config_from_args(args), augment_from_args(args)
+    print('cfg ' + cfg.to_json() + ' aug ' + json.dumps(asdict(aug)), flush=True)
+    res = fit(lib, rows, fp_by_ik, cfg, args.epochs, args.batch, args.lr, args.cap_per_key, args.seed,
+              args.device, args.out, args.log_every, args.max_steps, args.weight_decay, aug=aug)
     print('baseline ' + json.dumps(res['baseline']))
     print('best ' + json.dumps(res['best']))
 
