@@ -26,16 +26,15 @@ from rdkit import Chem  # noqa: E402
 from rdkit.Chem.rdMolDescriptors import CalcMolFormula  # noqa: E402
 
 from casmi.analogs import AnalogIndex  # noqa: E402
-from casmi.chem import formula_mass  # noqa: E402
-from casmi.generate import PARENT_KINDS, candidate_rows, formula_counts  # noqa: E402
+from casmi.gen_rank import generated_rows  # noqa: E402
+from casmi.generate import formula_counts  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
-from casmi.ranker import analog_neighbours, molecule_mass  # noqa: E402
+from casmi.ranker import analog_neighbours  # noqa: E402
 from casmi.validation import Holdout, load_enc_pred  # noqa: E402
 
 HOLDOUT_DIRS = {'std': 'holdout_v2_s{seed}', 'honest': 'holdout_v2h_s{seed}'}
 MOL_COLS = ['nb_n', 'nb_mcos_max', 'nb_mcos_mean', 'n_pool', 'is_pos', 'n_spectra', 'adduct_code']
-NAN_COLS = ['pop', 'log_nsid', 'log_npmid', 'in_coconut', 'rule_score']
 READ_COLS = ['variant', 'seed', 'molecule_id', 'truth_ident', 'cls', 'smiles', 'label', 'in_pool', 'enc_tani',
              'n_same_formula'] + MOL_COLS
 G = {}
@@ -46,73 +45,34 @@ def _formula(smi):
     return CalcMolFormula(m) if m is not None else None
 
 
-def select_parents(r: pd.DataFrame, excluded, n_rule=10, n_enc=5):
-    """(smiles, rank, kind) of the pool/library parents from a molecule's rule-ordered rows; rows with label 1 whose
-    identity is excluded by the harness are skipped."""
-    ok = ~((r['label'].to_numpy() == 1) & r['truth_ident'].isin(excluded).to_numpy()) if excluded else \
-        np.ones(len(r), bool)
-    pos = np.flatnonzero(ok)
-    rule = list(pos[:n_rule])
-    by_enc = [i for i in pos[np.argsort(-r['enc_tani'].to_numpy()[pos], kind='stable')] if i not in rule][:n_enc]
-    smiles = r['smiles'].to_numpy()
-    return ([smiles[i] for i in rule + by_enc], [float(i) for i in rule + by_enc],
-            [PARENT_KINDS['rule']] * len(rule) + [PARENT_KINDS['enc']] * len(by_enc))
-
-
 def process(key):
+    """Generated rows of one molecule via casmi.gen_rank.generated_rows (the function inference uses) + labels."""
     seed, mid = key
     h, r = G['holdouts'][seed], G['rows'][key]
     g = h.queries[h.queries['molecule_id'] == mid]
     t0 = time.time()
     excluded = h.exclude_ident.get(mid, set())
     neigh = analog_neighbours(g, G['analogs'], G['lib'], h.exclude_lib_ik.get(mid))
-    ps, pr, pk = select_parents(r, excluded)
-    na = neigh['smiles'].tolist()[:10]
-    ps, pr, pk = ps + na, pr + [-1.0] * len(na), pk + [PARENT_KINDS['analog']] * len(na)
-    pool_formula = {s: _formula(s) for s, ip in zip(r['smiles'], r['in_pool']) if ip == 1}
-    targets = list(dict.fromkeys([pool_formula[s] for s in ps if s in pool_formula] +
-                                 [f for f in pool_formula.values()]))
-    targets = [f for f in targets if f][:3]
-    probs = G['enc'].get((seed, mid))
-    cand = candidate_rows(ps, pr, pk, targets, probs, neigh['smiles'].tolist(), neigh['mcos'].to_numpy(float),
-                          exclude_smiles=r['smiles'].tolist(), time_budget=G['budget'], top_n=G['top_n'])
+    skip = (r['label'].to_numpy() == 1) & r['truth_ident'].isin(excluded).to_numpy() if excluded else None
+    out = generated_rows(g, r, neigh, G['enc'].get((seed, mid)), G['k'], skip, time_budget=G['budget'],
+                         top_n=G['top_n'])
     t_gen = time.time() - t0
     first = r.iloc[0]
     truth_ident = first['truth_ident'] if isinstance(first['truth_ident'], str) else None
-    truth = g['truth_smiles'].iat[0]
-    tf = formula_counts(_formula(truth)) if truth_ident else None
-    label = np.zeros(len(cand), np.int8)
-    for i, (s, f) in enumerate(zip(cand['smiles'], cand['formula'])):
+    tf = formula_counts(_formula(g['truth_smiles'].iat[0])) if truth_ident else None
+    label = np.zeros(len(out), np.int8)
+    for i, (s, f) in enumerate(zip(out['smiles'], out['formula'])):
         if tf is not None and formula_counts(f) == tf and identity(s) == truth_ident:
             label[i] = 1
-    mass = molecule_mass(g)
-    nsf = {}
-    for s, n in zip(r['smiles'], r['n_same_formula']):
-        f = pool_formula.get(s)
-        if f:
-            nsf[f] = max(nsf.get(f, 0.0), float(n))
-    out = cand.copy()
     out.insert(0, 'cls', int(first['cls']))
     out.insert(0, 'truth_ident', truth_ident)
     out.insert(0, 'molecule_id', mid)
     out.insert(0, 'seed', seed)
     out.insert(0, 'variant', G['variant'])
     out['label'] = label
-    out['is_generated'] = 1
-    out['in_first'] = 0
-    out['lib_cos'], out['lib_matched'], out['in_pool'] = 0.0, 0.0, 0.0
-    for c in MOL_COLS:
-        out[c] = float(first[c])
-    for c in NAN_COLS:
-        out[c] = np.nan
-    fm = np.array([formula_mass(f) or np.nan for f in out['formula']], float)
-    out['mass_err_ppm'] = (fm - mass) / mass * 1e6
-    out['n_same_formula'] = [nsf.get(f, 0.0) for f in out['formula']]
-    out['frac_same_formula'] = out['n_same_formula'] / max(float(first['n_pool']), 1.0)
-    out['rule_rank'] = float(G['k']) + out['gen_rank']
     summ = {'variant': G['variant'], 'seed': seed, 'molecule_id': mid, 'cls': int(first['cls']), 'n_gen': len(out),
             'gen_hit': bool(label.any()), 'gen_hit_rank': int(np.flatnonzero(label)[0]) if label.any() else -1,
-            'n_parents': len(ps), 'targets': ';'.join(targets), 't_gen': t_gen}
+            't_gen': t_gen}
     return out, summ
 
 
