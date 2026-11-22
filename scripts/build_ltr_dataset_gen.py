@@ -120,7 +120,8 @@ def _safe(key):
     try:
         return process(key)
     except Exception as exc:   # noqa: BLE001 - reported, fails the build below
-        return key, f'{type(exc).__name__}: {exc}'
+        import traceback
+        return key, f'{type(exc).__name__}: {exc}\n{traceback.format_exc()}'
 
 
 def main():
@@ -136,6 +137,7 @@ def main():
     ap.add_argument('--top-n', type=int, default=200)
     ap.add_argument('--time-budget', type=float, default=5.0)
     ap.add_argument('--limit', type=int, default=0, help='first N molecules per seed (smoke runs)')
+    ap.add_argument('--keys', nargs='*', default=None, help='only these seed:molecule_id (debugging)')
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
@@ -149,6 +151,9 @@ def main():
     if args.limit:
         cls_of = {k: int(d['cls'].iat[0]) for k, d in by_key.items()}
         keys = [k for s in seeds for c in (1, 2, 3, 4) for k in [k for k in keys if k[0] == s and cls_of[k] == c][:args.limit]]
+    if args.keys:
+        want = {(int(x.split(':')[0]), x.split(':', 1)[1]) for x in args.keys}
+        keys = [k for k in keys if k in want]
     G.update(rows=by_key, variant=args.variant, k=args.k, budget=args.time_budget, top_n=args.top_n,
              holdouts={s: Holdout.load(Path(args.holdouts_root) / HOLDOUT_DIRS[args.variant].format(seed=s))
                        for s in seeds},

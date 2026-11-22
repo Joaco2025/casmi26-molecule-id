@@ -326,6 +326,8 @@ def generate(parents, target_formulas, max_depth: int = 2, max_products: int = 5
         if mol is None:
             continue
         pf = _mol_formula(mol)
+        if pf is None:   # charged or isotopic parent: formula not comparable
+            continue
         frontier = [(mol, pf, '')]
         for depth in range(1, max_depth + 1):
             left = max_depth - depth          # edits still available after this level
@@ -343,6 +345,8 @@ def generate(parents, target_formulas, max_depth: int = 2, max_products: int = 5
                         if smi in seen:
                             continue
                         f2 = _mol_formula(m2)
+                        if f2 is None:
+                            continue
                         r2 = {f: _sub(targets[f], f2) for f in targets}
                         hit = [f for f, r in r2.items() if r == ()]
                         if not hit and (left == 0 or not any(r in _REACH[left] for r in r2.values())):

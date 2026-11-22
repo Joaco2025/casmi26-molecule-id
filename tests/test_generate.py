@@ -116,3 +116,9 @@ def test_candidate_rows_features_and_ranking():
     assert len(gen.candidate_rows(parents, [0, 3], [0, 2], ['C7H8O'], None, [], [], top_n=2)) <= 2
     empty = gen.candidate_rows([], [], [], ['C7H8O'], None, [], [])
     assert len(empty) == 0 and cols <= set(empty.columns)
+
+
+def test_charged_or_isotopic_structures_are_skipped_not_fatal():
+    # CalcMolFormula gives 'C5H14NO+' / isotopic formulas that formula_counts cannot parse (h2_0038 crash)
+    out = gen.generate(['C[N+](C)(C)CCO', '[2H]c1ccccc1O', PHENOL], ['C7H8O', 'C6H15NO'])
+    assert identity('COc1ccccc1') in ids(out['smiles'])
