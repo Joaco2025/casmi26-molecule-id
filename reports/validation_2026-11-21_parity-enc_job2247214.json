@@ -1,0 +1,147 @@
+{
+  "tag": "parity-enc_job2247214",
+  "tau": 0.8,
+  "holdouts": [
+    "data/artifacts/holdout_v2h_s0",
+    "data/artifacts/holdout_v2h_s1",
+    "data/artifacts/holdout_v2h_s2",
+    "data/artifacts/holdout_v2h_s3",
+    "data/artifacts/holdout_v2h_s4"
+  ],
+  "results": {
+    "pop=1,coconut=0,lib=2,analog=100": {
+      "weights": "pop=1,coconut=0,lib=2,analog=100",
+      "per_holdout": {
+        "data/artifacts/holdout_v2h_s0": {
+          "mrr_c1": 0.9406705539358603,
+          "mrr_c2": 0.7058275613275613,
+          "mrr_c3": 0.0,
+          "mrr_mean": 0.5488327050878072,
+          "n": 845,
+          "recall25_c1": 1.0,
+          "recall25_c2": 0.905,
+          "recall25_c3": 0.0,
+          "mrr_c2b": 0.6596617509683298,
+          "recall25_c2b": 0.925,
+          "mrr_mean_b": 0.5334441016347301,
+          "mrr_lb_est": 0.447355076565486,
+          "sec_per_molecule": 0.34112201442379925
+        },
+        "data/artifacts/holdout_v2h_s1": {
+          "mrr_c1": 0.9379494655004861,
+          "mrr_c2": 0.6701010656010656,
+          "mrr_c3": 0.0,
+          "mrr_mean": 0.5360168437005172,
+          "n": 845,
+          "recall25_c1": 0.9959183673469387,
+          "recall25_c2": 0.865,
+          "recall25_c3": 0.0,
+          "mrr_c2b": 0.6523306159420289,
+          "recall25_c2b": 0.905,
+          "mrr_mean_b": 0.5300933604808383,
+          "mrr_lb_est": 0.4436206916539908,
+          "sec_per_molecule": 0.37155446582997337
+        },
+        "data/artifacts/holdout_v2h_s2": {
+          "mrr_c1": 0.9365889212827991,
+          "mrr_c2": 0.7105254884004886,
+          "mrr_c3": 0.0,
+          "mrr_mean": 0.5490381365610959,
+          "n": 845,
+          "recall25_c1": 0.9959183673469387,
+          "recall25_c2": 0.895,
+          "recall25_c3": 0.0,
+          "mrr_c2b": 0.6558196248196247,
+          "recall25_c2b": 0.925,
+          "mrr_mean_b": 0.530802848700808,
+          "mrr_lb_est": 0.444973058574079,
+          "sec_per_molecule": 0.3661626417961346
+        },
+        "data/artifacts/holdout_v2h_s3": {
+          "mrr_c1": 0.9488338192419826,
+          "mrr_c2": 0.6811273448773448,
+          "mrr_c3": 0.0,
+          "mrr_mean": 0.5433203880397758,
+          "n": 845,
+          "recall25_c1": 1.0,
+          "recall25_c2": 0.87,
+          "recall25_c3": 0.0,
+          "mrr_c2b": 0.6332113140482706,
+          "recall25_c2b": 0.905,
+          "mrr_mean_b": 0.5273483777634177,
+          "mrr_lb_est": 0.436758502400439,
+          "sec_per_molecule": 0.36419099632804913
+        },
+        "data/artifacts/holdout_v2h_s4": {
+          "mrr_c1": 0.9447521865889215,
+          "mrr_c2": 0.6597314673630464,
+          "mrr_c3": 0.0,
+          "mrr_mean": 0.5348278846506559,
+          "n": 845,
+          "recall25_c1": 1.0,
+          "recall25_c2": 0.835,
+          "recall25_c3": 0.0,
+          "mrr_c2b": 0.6364367735303089,
+          "recall25_c2b": 0.905,
+          "mrr_mean_b": 0.5270629867064102,
+          "mrr_lb_est": 0.43755689794286645,
+          "sec_per_molecule": 0.3336555610747027
+        }
+      },
+      "aggregate": {
+        "mrr_c1": {
+          "mean": 0.94175898931001,
+          "sd": 0.005035851843080692
+        },
+        "mrr_c2": {
+          "mean": 0.6854625855139014,
+          "sd": 0.02213448885617201
+        },
+        "mrr_c3": {
+          "mean": 0.0,
+          "sd": 0.0
+        },
+        "mrr_mean": {
+          "mean": 0.5424071916079704,
+          "sd": 0.006789201398277554
+        },
+        "n": {
+          "mean": 845.0,
+          "sd": 0.0
+        },
+        "recall25_c1": {
+          "mean": 0.9983673469387755,
+          "sd": 0.002235602275531317
+        },
+        "recall25_c2": {
+          "mean": 0.874,
+          "sd": 0.027477263328068196
+        },
+        "recall25_c3": {
+          "mean": 0.0,
+          "sd": 0.0
+        },
+        "mrr_c2b": {
+          "mean": 0.6474920158617126,
+          "sd": 0.011906095093993587
+        },
+        "recall25_c2b": {
+          "mean": 0.913,
+          "sd": 0.010954451150103333
+        },
+        "mrr_mean_b": {
+          "mean": 0.5297503350572409,
+          "sd": 0.0026391572016539904
+        },
+        "mrr_lb_est": {
+          "mean": 0.4420528454273723,
+          "sd": 0.004672875279867169
+        },
+        "sec_per_molecule": {
+          "mean": 0.35533713589053184,
+          "sd": 0.016813272866491074
+        }
+      }
+    }
+  }
+}

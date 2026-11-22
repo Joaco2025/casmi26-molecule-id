@@ -229,3 +229,38 @@ The criterion is already met by M1; M2 adds only the c2b/lb gain. Model chosen: 
 - **(b) Atajo `in_coconut`:** ~40 % de la ganancia en c2 viene de este atajo del arnés (M2-coco pierde ~0.05 de c2); c2b no se ve afectado (+0.10 con y sin él), y es lo que pesa el LB.
 - **(c) Encoder:** la mejor época fue la 18/20 (val_bce 0.0577 plano al final); entrenar más épocas es un experimento barato para la Fase 3 (~2 min/época).
 - **(d) Sanidad in-sample del camino de Kaggle** sobre el holdout s0 no se hizo (no hay scorer de submissions en el repo); solo se verificó validez y tiempos (jobs 2247190/2247205).
+
+## Revisión final — correcciones
+
+### Paridad inferencia ↔ OOF con booster real (I1; job 2247214, commit 568a5ef)
+
+`run_validation.py` ahora acepta `--enc-pred P.parquet ...` (claves `(seed, molecule_id)`, float16 → float32, el mismo cargador que `build_ltr_dataset`, movido a `casmi.validation.load_enc_pred`) y pasa `enc_probs` a `rank_molecule`; si el modelo `--ltr` pide `enc_*` y no hay `--enc-pred`, se niega (antes un M2 recibía `enc_*=0` en silencio). `scripts/check_ltr_parity.py` puntúa las filas del dataset con el mismo booster final exactamente como `train_ltr.py` (primeras K, `exclude_ident`, `add_relative` en la ventana) y compara molécula a molécula con el `_rr.json` de `run_validation`.
+
+Honest `holdout_v2h_s0..4`, `analogs_val`, `pop=1,coconut=0,lib=2,analog=100`, tau 0.8. **IN-SAMPLE** (los modelos finales vieron todas las identidades): las cifras no sirven para decidir, solo la concordancia.
+
+| modelo | moléculas | difieren | c1 | c2 | c2b | mrr_lb_est (run_validation) |
+|---|---|---|---|---|---|---|
+| `ltr_noenc` (M1) | 4225 | **0** | 0.9418 | 0.6582 | 0.6187 | 0.4291 |
+| `ltr_enc` (M2, con `--enc-pred enc_pred_2247113`) | 4225 | **0** | 0.9418 | 0.6855 | 0.6475 | 0.4421 |
+
+Sin deriva: el camino de inferencia (`candidate_frame` → `ltr_order`) reproduce el del dataset/OOF también en c3 (rr 0 en ambos lados: la verdad c3 está excluida). Tiempo: ~0.34 s/molécula con 32 workers. Reportes: `reports/validation_2026-11-21_parity-{noenc,enc}_job2247214[_rr].json`, `reports/ltr_parity_{noenc,enc}_job2247214.json`.
+
+### Proxy "candidato viene de train" (diagnóstico, sin cambio de modelo; job 2247214)
+
+Proxy = `in_pool==1 ∧ log_nsid==0 ∧ log_npmid==0 ∧ in_coconut==0` sobre `ltr_data_2247098` (rr OOF de M2 de `ltr_oof_M2rr_job2247143_rr.json`; `reports/proxy_train_only_job2247214.json`):
+
+- Candidatos: 974 de 3 860 655 filas (0.03 %) por variante; ~0 % en las primeras 500.
+- Verdades con el proxy: c1 0/1225, c2 2/1000 (std y honest), c2b 0/1000. Las 2 de c2: M2 0.625 vs regla 0.321; resto de c2 (honest) M2 0.671 vs regla 0.493; c2b (sin proxy) M2 0.619 vs regla 0.511.
+
+Lectura: en este pool casi ninguna estructura carece de evidencia PubChem/COCONUT, así que `pop=0` no funciona como marcador de "viene de train": la regla y el LTR ven la misma información (pop, log_nsid, log_npmid, in_coconut), pero el proxy cubre solo 2 verdades de 3225 c1/c2/c2b y la ganancia del LTR está entera en verdades sin proxy. El LTR **no** se apoya en este atajo. (El atajo que sí pesa es `in_coconut`, pregunta abierta (b).)
+
+### Otros cambios
+
+- **I2:** borrados (`git rm`) los 8 `reports/ltr_oof_*_job2247111_rr.json` / `*_job2247113_rr.json` con claves sin semilla (las semillas se sobrescribían; verificado: 0 claves `<seed>:`); añadidos los correctos `reports/ltr_oof_{M1,M2}rr_job2247143[_rr].json`. Los `.json` de resumen de 2247111/2247113 siguen válidos.
+- **I3:** `DATA` por defecto en `jobs/casmi_train_ltr.slurm` y `jobs/casmi_fase2_enc_ltr.slurm` → `ltr_data_2247098` (2247069 era el build fallido).
+- **I4:** `compare_ltr_oof.py` aborta si las claves de a, b y `molecules_<variant>` no coinciden (antes devolvía diff 0 / IC (0,0) con el formato sin semilla) e imprime `n` en la línea `all`.
+- `LTRModel.save` registra `weights`, `tau`, `analogs` y `train_variant` (parámetro, ya no fijo); `train_ltr.py --weights/--tau/--analogs` (por defecto los del dataset 2247098) los pasa. `infer.py` compara con `--weights/--tau` activos: discrepancia → `WARNING fallback: ltr model trained with weights … but running with …` y cascada a la regla; modelo sin estas claves → se acepta con aviso. `data/artifacts/ltr_noenc` y `ltr_enc` **no** se modificaron (no tienen las claves: ruta de aviso); el próximo reentrenamiento las registrará.
+- `infer.py` crea el workdir antes de que el subproceso del encoder escriba `enc_probs.parquet`.
+- `ranker.ltr_order`: frame vacío → orden de la regla sin activar el latch por proceso (el latch solo se activa con excepciones).
+- `train_ltr.write_rr` (muerto) eliminado.
+- Tests: RED job 2247210 (10 fallos nuevos), GREEN 2247211 (106 passed), suite completa 2247213 (241 passed).
