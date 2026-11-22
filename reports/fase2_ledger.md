@@ -189,3 +189,11 @@ Reading:
 - std: c2 0.5790 vs needed 0.5579 (+0.021 margin; +0.121 over the rule, CI lo +0.104 > 0); c1 0.9174 vs needed 0.9087 (+0.0087).
 - honest: c2 0.5983 vs needed 0.5394 (+0.059 margin; +0.159 over the rule, CI lo +0.141 > 0); c1 0.9174 vs needed 0.9087 (+0.0087).
 The criterion is already met by M1; M2 adds only the c2b/lb gain. Model chosen: M2 final -> `data/artifacts/ltr_enc/` (git-ignored; from runs/2247113/ltr_enc, K = 500). Nothing was tuned to pass.
+
+## Task 11 — Kaggle inference (encoder subprocess + LTR cascade)
+
+- Code: `infer.py --ranker ltr` runs cascade `ltr_enc -> ltr -> rule` (`WARNING fallback: <reason>` per jump); encoder in a subprocess (`predict_encoder.py --device cpu`, timeout 30 min), probs read back from its float16 parquet (parity with training rows). `DEFAULT_RANKER = 'ltr'` (exit criterion met, Task 10).
+- Bug found by timing job 2247151 (hung 2h+, near-zero CPU): the parent loaded lightgbm before the fork (libgomp deadlock in workers). Fixed in 553cd01: parent never imports lightgbm (feature names read from model.txt text, version probed in a subprocess, `LazyLTR` loads the booster per worker), `OMP_NUM_THREADS=1`; real-booster fork regression test (RED job 2247182, GREEN job 2247183 and suite 2247189: 227 passed).
+- Timing job 2247190 (4 CPU, 30 GB, cascade step `ltr_enc`, encoder=on, full pool 92 M candidates, analogs_kaggle): visible test 400 molecules 342 s (`submission valid`); holdout_v2_s0 845 molecules 919 s (valid). Total job 21 min. Parent max_rss 2.8 GB, largest worker 4.9-5.3 GB (4 workers: worst case ~24 GB, shared pages counted multiple times). Encoder subprocess is only a few seconds (`loaded in 17 s`/`23 s` include it).
+- Sanity c2 of holdout s0 with ltr_enc (in-sample) was NOT scored (no scorer for a submission file in the repo); OOF numbers are in the Task 10 section.
+- Staged: `kaggle/assets/v2026-11-21-fase2` (ltr/ = M1, ltr_enc/ = M2, encoder/ 22 MB, pylib lightgbm+narwhals, analogs, library, candidates.parquet 2.1 GB). Pack job 2247205: `runs/2247205/casmi26_submission_v2026-11-21-fase2.zip` (2.68 GB). Not uploaded, nothing sent to Kaggle.
