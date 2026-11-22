@@ -197,3 +197,35 @@ The criterion is already met by M1; M2 adds only the c2b/lb gain. Model chosen: 
 - Timing job 2247190 (4 CPU, 30 GB, cascade step `ltr_enc`, encoder=on, full pool 92 M candidates, analogs_kaggle): visible test 400 molecules 342 s (`submission valid`); holdout_v2_s0 845 molecules 919 s (valid). Total job 21 min. Parent max_rss 2.8 GB, largest worker 4.9-5.3 GB (4 workers: worst case ~24 GB, shared pages counted multiple times). Encoder subprocess is only a few seconds (`loaded in 17 s`/`23 s` include it).
 - Sanity c2 of holdout s0 with ltr_enc (in-sample) was NOT scored (no scorer for a submission file in the repo); OOF numbers are in the Task 10 section.
 - Staged: `kaggle/assets/v2026-11-21-fase2` (ltr/ = M1, ltr_enc/ = M2, encoder/ 22 MB, pylib lightgbm+narwhals, analogs, library, candidates.parquet 2.1 GB). Pack job 2247205: `runs/2247205/casmi26_submission_v2026-11-21-fase2.zip` (2.68 GB). Not uploaded, nothing sent to Kaggle.
+
+## Task 12 — Cierre de la fase
+
+### Veredicto final del criterio de salida
+
+**CUMPLE en ambas variantes** (best of M1/M2 = M2; c2 OOF >= ref + 0.10 con IC de clúster lo > 0 y c1 >= ref - 0.005). Detalle y márgenes en "EXIT-CRITERION VERDICT" (Task 10): std c2 0.5790 (+0.121 sobre la regla), honest c2 0.5983 (+0.159), c1 0.9174 en ambas. Modelo final: M2 (`data/artifacts/ltr_enc/`), con cascada `ltr_enc -> ltr -> rule`; `DEFAULT_RANKER = 'ltr'`. Nada se ajustó para pasar.
+
+### Proyección al LB (aproximada, no una promesa)
+
+- Última referencia pública: **0.250** (pool completo, analog=100, commit 3028da2; `mrr_lb_est` local 0.3646).
+- M2: `mrr_lb_est` local 0.3646 -> 0.4095 (std), +0.045.
+- Traducción observada en la Fase 1.5 (`reports/lb_log.md`): ~30 % de la ganancia local en c2b/`mrr_lb_est` llegó al LB. Con ese factor: +0.045 x 0.30 = ~+0.013 => **LB proyectado ~0.263**.
+- Es una extrapolación de un solo dato (el factor salió de una única comparación); el rango razonable es amplio (el arnés acierta la dirección, no la magnitud). Ver preguntas abiertas.
+
+### Deudas menores (diferidas, agrupadas)
+
+- **Candidatos / features (Task 2):** sin test a nivel `candidate_frame` de `nb_*` cuando el análogo falla; `analog_score` construye la matriz antes del early exit `w.sum()<=0`; el test de `nb_tani` usa un solo vecino (no distingue max vs top1); el handler de `MemoryError` descarta el análogo en silencio; `n_same_formula` en bucle Python; `fp_row` redundante.
+- **Holdout honesto (Task 1):** lógica de vecinos duplicada con `build_holdout`; bootstrap global de iid sin etiquetar; import redundante.
+- **Dataset (Task 3):** assert `truth_in_first` laxo; columnas del parquet de `main()` sin test (`in_train`); `choose_k` lanza KeyError con resultados parciales; `truth_ident` de tipo nulo; ruta de fallo de `main`/`_work` sin test; estimación de tamaño de `fps`.
+- **LTR (Tasks 4-5):** `save()` no fija `_path` y fija `train_variant='honest'`; `_commit` traga errores; dtype de label; `_valid_mask` sin ES silencioso; sin IC para `mrr_lb_est`; huecos de cobertura (drop sin positivos, fallback, `exclude_ident`, multi-positivo, fork, truth más allá de K con filas, `restrict_k`); test casi tautológico de `rule_rr` + import sin usar; longitud de `es_key` sin verificar; inconsistencia de threads. Verificar que "dropped N truth rows" del log ≈ truths c3 en filas (c3 con tautómeros ambiguos: `ik` vs `identity()`).
+- **Inferencia (Tasks 6 y 11):** `__slots__` frágil; el latch por proceso es permanente tras un fallo transitorio; `model.txt` con cabecera intacta y cuerpo corrupto falla de forma perezosa por worker y salta el peldaño `ltr`; fallo de runtime en worker de `ltr_enc` cae a `rule` y no a `ltr`; `dist-info` de narwhals fijo en el código; sombreado de `sys.path` por pylib; ramas sin test (no finito, frame corto, líneas de log, éxito de la rama `ltr_enc`, cableado `enc_probs` en `main`); `test_parent_never_imports_torch` no importa `casmi.ranker/ltr/setup_ranker`; timeout de 300 s del probe de versión; el workdir puede no existir con `--local new --out`.
+- **Espectros / encoder (Tasks 7-9):** `_precursors` duplica `analogs.library_precursors`; `.map` por lote en el meta; precursor NaN de la consulta sin guardia; fixture mutada y aserción débil; longitudes de `fp_iks/fps` sin verificar; escaneo de `fps` por molécula; Fourier float64 sin test de precisión; `predict_probs` deja el modelo en el dispositivo; máscara sin coercer a bool; logspace reconstruido por llamada; test de sobreajuste solo con config mínima; sin tests de `sample_epoch`/`lr_at`/round-trip de bits; descarte silencioso de ik sin fp; baseline sobre filas sin tope; guardia de exclusiones solo revisa el umbral; sin prefetch.
+- **Dataset+encoder (Task 10):** el DATA por defecto del job quedó obsoleto (pasar `DATA=ltr_data_2247098`); `ENC_MODEL` sin verificar (pasar `data/artifacts/encoder`); `concat_rows` copia profunda; cobertura enc solo en el log; paridad float16 de probs (cubierta en Task 11 por el timing).
+- **Proceso:** el commit 370f6c9 incluye tests RED de Task 5 y 0db2e23 código de Task 10 (índice git compartido entre agentes en paralelo; sin reescritura de historial); el job 2247098 corrió sobre el árbol de trabajo mientras Task 10 editaba `ranker.py` (el chequeo de Task 3 Step 6 confirmó que no hubo deriva); un revisor corrió un `python3 -c` de lectura de JSON en el login (infracción trivial de la regla).
+- **Hechos de GPU para `.claude/skills/yuca-hpc-ops/references/entorno-yuca.md` (pendiente de aprobación del usuario; no modificado):** driver 6.12.12; ROCm 6.4.3 y 7.2.2 disponibles; `gpu:MI210:2` por nodo; torch 2.8.0+rocm6.4 funciona desde `pydeps` (bf16 OK en MI210); el encoder de 20 épocas tarda 39 min en una MI210.
+
+### Preguntas abiertas para el usuario
+
+- **(a) Umbral honesto 0.85:** apenas esconde nada (la exclusión mediana es solo la propia verdad); considerar 0.6-0.7 para que la variante honest pruebe de verdad la fuga por series químicas (R10).
+- **(b) Atajo `in_coconut`:** ~40 % de la ganancia en c2 viene de este atajo del arnés (M2-coco pierde ~0.05 de c2); c2b no se ve afectado (+0.10 con y sin él), y es lo que pesa el LB.
+- **(c) Encoder:** la mejor época fue la 18/20 (val_bce 0.0577 plano al final); entrenar más épocas es un experimento barato para la Fase 3 (~2 min/época).
+- **(d) Sanidad in-sample del camino de Kaggle** sobre el holdout s0 no se hizo (no hay scorer de submissions en el repo); solo se verificó validez y tiempos (jobs 2247190/2247205).

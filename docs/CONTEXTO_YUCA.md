@@ -1,6 +1,6 @@
 # Contexto para continuar en yuca
 
-Escrito el 2026-11-20 al cerrar la sesión del laptop. Es la memoria de trabajo del proyecto: léelo completo antes de actuar.
+Escrito el 2026-11-20 al cerrar la sesión del laptop; actualizado el 2026-11-21 al cerrar la Fase 2 (sección 9). Es la memoria de trabajo del proyecto: léelo completo antes de actuar.
 
 ## 1. Quién, dónde, qué
 
@@ -34,8 +34,8 @@ Spec: `docs/superpowers/specs/2026-11-19-ruta3-hibrida-design.md`. Un pipeline *
 | Fase | Estado |
 |---|---|
 | 1 Fundaciones (métrica, librería espectral, pool PubChem∪COCONUT con prior propio, holdout de 3 clases, ranker base, kernel de Kaggle) | **hecha** (plan `docs/superpowers/plans/2026-11-19-fase1-fundaciones.md`, ledger `reports/fase1_ledger.md`) |
-| 2 Encoder de espectros multi-cabeza (fingerprint + InfoNCE) + LightGBM LambdaRank | siguiente |
-| 3 Juez de isómeros con forward model + red test-test | pendiente |
+| 2 Encoder de espectros multi-cabeza (fingerprint + InfoNCE) + LightGBM LambdaRank | **hecha** (2026-11-21; criterio de salida CUMPLE en std y honest; plan `docs/superpowers/plans/2026-11-21-fase2-encoder-ranker.md`, ledger `reports/fase2_ledger.md`, sección 9 de este doc) |
+| 3 Juez de isómeros con forward model + red test-test | **siguiente** |
 | 4 Clase 3: FRIGID + análogos con más padres | pendiente |
 | 5 Ensamble, presupuesto ≤ 9 h, 2 finales reproducibles | 12-11 a 12-14 |
 
@@ -92,3 +92,37 @@ Carga la skill `yuca-hpc-ops` antes de tocar el clúster y respeta sus niveles d
 ## 8. Memoria del laptop
 
 Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesión, como usar solo la API oficial de Kaggle y la referencia de yuca.
+
+## 9. Estado de la Fase 2 (cerrada el 2026-11-21)
+
+**Resultado:** ranker LightGBM LambdaRank (M2, con features del encoder) sobre candidatos del pool completo. `mrr_lb_est` local 0.3646 (regla) -> 0.4095 (std) / 0.4105 (honest); c2 +0.12 (std) / +0.16 (honest) sobre la regla, c1 0.9174 (>= 0.9137). Veredicto: **CUMPLE** en ambas variantes. Proyección al LB: ~0.250 + ~0.013 (aproximada: en la Fase 1.5 solo ~30 % de la ganancia local llegó al LB). Detalle en `reports/fase2_ledger.md`.
+
+- **Inferencia:** `DEFAULT_RANKER = 'ltr'`; cascada `ltr_enc -> ltr -> rule` (cada salto deja `WARNING fallback`). El encoder corre en un subproceso (`predict_encoder.py`, CPU). El padre nunca importa lightgbm (deadlock libgomp tras fork). Timing en 4 CPU: 400 moléculas visibles en 342 s; holdout s0 (845) en 919 s.
+- **Dependencias (`pydeps`):** `$CASMI_ROOT/pydeps` + `casmi_pydeps.pth` (instalado por jobs, no desde el login): lightgbm 4.7.0, narwhals 2.27.1, scipy, torch 2.8.0+rocm6.4 (funciona en las MI210), setuptools. En Kaggle, lightgbm y narwhals van en `pylib/` del dataset.
+
+### Jobs nuevos
+
+| job | qué hace | resultado |
+|---|---|---|
+| 2247054 | holdouts honestos (`holdout_v2h_s*`) + validación std/honest analog=100 | reproduce la ref: c1 0.9137 / c2 0.4579 / c2b 0.4854 / lb 0.3646; honest c2 0.4394 / lb 0.3640 |
+| 2247069 | dataset LTR (primer intento) | **falló**: `pd.concat` con `attrs` de fps numpy (ValueError) |
+| 2247098 | dataset LTR `ltr_data_2247098` (K=500, recall@1000 c2 0.893) | 1 h 21 min |
+| 2247101 | encoder, 20 épocas en 1 MI210 | 39 min; mejor época 18: val_cos 0.631, val_tani 0.3725 |
+| 2247111 | LTR sin encoder (M1) | 1 h 31 min; honest lb 0.4015 |
+| 2247113 | LTR con encoder (M2) + dataset `ltr_data_enc_2247113` | 1 h 33 min; honest lb 0.4105; veredicto CUMPLE |
+| 2247143 | M2 vs M1, bootstrap pareado por clúster | c2b +0.020 [+0.010, +0.030]; all +0.006/+0.007 con IC > 0 |
+| 2247151 | timing de inferencia | **colgó** (libgomp en el fork); corregido en 553cd01 |
+| 2247190 | timing de inferencia (corregido) | 342 s / 919 s; `submission valid` |
+| 2247205 | empaquetado de la submission | zip 2.68 GB |
+
+### Artefactos nuevos (`data/artifacts/`, no versionados)
+
+- `holdout_v2h_s*` (holdouts honestos, 5 semillas); `ltr_data_2247098` (candidatos+features); `enc_pred_2247113` y `ltr_data_enc_2247113` (+ features del encoder); `encoder_excl.json` (identidades excluidas del entrenamiento del encoder); `encoder/` (mejor época); `ltr_noenc/` (M1) y `ltr_enc/` (M2).
+- Kaggle: `kaggle/assets/v2026-11-21-fase2` y `runs/2247205/casmi26_submission_v2026-11-21-fase2.zip` (2.68 GB). **No subido, nada enviado a Kaggle.**
+
+### Siguientes pasos
+
+1. **Fase 3** (juez de isómeros + red test-test): escribir el plan con `superpowers:writing-plans`.
+2. **Submission de la Fase 2:** el usuario sube el zip desde el laptop y la envía. Requiere su **confirmación explícita** (consume 1 de 5 diarias). Cuando haya LB, anotarlo en `reports/lb_log.md` y comparar con la proyección ~0.263.
+3. Preguntas abiertas al usuario (ledger, Task 12): (a) umbral honesto 0.85 apenas esconde nada, considerar 0.6-0.7; (b) ~40 % de la ganancia de c2 viene del atajo `in_coconut` del arnés (c2b no); (c) el encoder llegó a su mejor época en 18/20: entrenar más es un experimento barato; (d) falta la sanidad in-sample del camino de Kaggle (no hay scorer de submissions).
+4. Pendiente de aprobación: añadir los hechos de GPU (driver 6.12.12, ROCm 6.4.3/7.2.2, `gpu:MI210:2` por nodo, torch 2.8.0+rocm6.4 desde pydeps, encoder 20 épocas = 39 min) a `.claude/skills/yuca-hpc-ops/references/entorno-yuca.md`.
