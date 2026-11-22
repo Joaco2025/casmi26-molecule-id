@@ -21,8 +21,8 @@ from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import RankWeights, rank_molecule  # noqa: E402
 from casmi.submit import make_submission  # noqa: E402
-from casmi.validation import (CLASS_KEYS_V3, Holdout, evaluate, load_enc_pred, paired_bootstrap,  # noqa: E402
-                             paired_bootstrap_by_class, seed_of)
+from casmi.validation import (CLASS_KEYS_V31, Holdout, evaluate, load_enc_pred, paired_bootstrap,  # noqa: E402
+                             paired_bootstrap_by_class, reduced_pool_variant, seed_of)
 
 
 def aggregate(per_holdout: list) -> dict:
@@ -91,6 +91,7 @@ def main():
     ap.add_argument('--tau', type=float, default=0.8)
     ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--tag', default='full', help='label for the pool used, e.g. full or no-pubchem')
+    ap.add_argument('--reduced-pool', action='store_true', help='the pool has no PubChem: hide class-6 truths from it')
     args = ap.parse_args()
 
     configs = [(s, RankWeights.parse(s)) for s in args.weights]
@@ -111,10 +112,12 @@ def main():
     if enc is not None:
         print(f'enc-pred: {len(enc)} (seed, molecule) predictions', flush=True)
     holdouts = [(p, Holdout.load(p)) for p in args.holdouts]
+    if args.reduced_pool:   # v3.1: class-6 truths (PubChem-only) are unreachable on a pool without PubChem
+        holdouts = [(p, reduced_pool_variant(h)) for p, h in holdouts]
 
     report = {'tag': args.tag, 'tau': args.tau, 'holdouts': args.holdouts, 'results': {}}
     rr_all = {}   # weights spec -> {"<holdout i>:<molecule_id>": rr}; saved by write_rr
-    cls_of = {f"{i}:{m}": CLASS_KEYS_V3[int(c)] for i, (_, h) in enumerate(holdouts)
+    cls_of = {f"{i}:{m}": CLASS_KEYS_V31[int(c)] for i, (_, h) in enumerate(holdouts)
               for m, c in h.queries.groupby('molecule_id')['cls'].first().items()}
     clusters = cluster_of([h for _, h in holdouts])
     for spec, w in configs:

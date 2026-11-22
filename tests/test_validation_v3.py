@@ -120,3 +120,44 @@ def test_evaluate_v3_adds_c2p_and_lb_v3_only_when_present():
     q2 = q[q.cls != 5]
     r2 = evaluate({'m1': ['CCO']}, Holdout(queries=q2))
     assert 'mrr_lb_est_v3' not in r2 and 'mrr_c2p' not in r2
+
+
+# ------------------------------------------------------------------------------------------------ v3.1
+from casmi.validation import CLASS_KEYS_V31, reduced_pool_variant  # noqa: E402
+
+NP15 = {identity(s) for s in ALCOHOLS[5:20]}
+PUBCHEM_ONLY = {identity(s) for s in ALCOHOLS[20:]}
+
+
+def test_class_keys_v31_extends_v3():
+    assert CLASS_KEYS_V31 == {**CLASS_KEYS_V3, 6: 'c2q'}
+
+
+def test_build_holdout_v31_adds_class6_and_keeps_v3_classes(v3_meta, v3_train):
+    bins = {ik: (0, 0) for ik in NP15}
+    a = build_holdout_v3(v3_meta, v3_train, NP15, bins, {(0, 0): 1.0}, n_c2p=4, n_c3=4, seed=0)
+    b = build_holdout_v3(v3_meta, v3_train, NP15, bins, {(0, 0): 1.0}, n_c2p=4, n_c3=4, seed=0,
+                         c2q_bins={ik: (0, 0) for ik in PUBCHEM_ONLY}, target_probs_q={(0, 0): 1.0}, n_c2q=5)
+    cols = ['molecule_id', 'cls', 'truth_smiles', 'precursor_mz', 'adduct']
+    assert b.queries[b.queries.cls != 6][cols].reset_index(drop=True).equals(a.queries[cols].reset_index(drop=True))
+    q6 = b.queries[b.queries.cls == 6]
+    assert q6.molecule_id.nunique() == 5 and set(q6.molecule_id.str[:2]) == {'h6'}
+    assert {identity(s) for s in q6.truth_smiles} <= PUBCHEM_ONLY
+    m6 = q6.molecule_id.iloc[0]
+    ik = identity(q6.truth_smiles.iloc[0])
+    assert set(b.exclude_rows[m6]) == set(v3_meta.row[v3_meta.ik == ik]) and m6 not in b.exclude_ik14
+    assert b.queries.spectrum_id.is_unique
+
+
+def test_reduced_pool_variant_hides_class6_truth_only():
+    q = pd.DataFrame({'molecule_id': ['a', 'b'], 'cls': [5, 6], 'truth_smiles': ['CCCCCCO', 'CCCCCCCO']})
+    h = Holdout(queries=q, exclude_ik14={}, exclude_ident={})
+    r = reduced_pool_variant(h)
+    assert 'a' not in r.exclude_ik14 and r.exclude_ident['b'] == {identity('CCCCCCCO')}
+    assert len(r.exclude_ik14['b']) == 1 and h.exclude_ik14 == {}
+
+
+def test_evaluate_reports_c2q():
+    q = pd.DataFrame({'molecule_id': ['m1', 'm6'], 'cls': [1, 6], 'truth_smiles': ['CCO', 'CCCCCCCO']})
+    r = evaluate({'m1': ['CCO'], 'm6': ['CC', 'CCC', 'CCCCCCCO']}, Holdout(queries=q))
+    assert r['mrr_c2q'] == pytest.approx(1 / 3) and r['recall25_c2q'] == 1.0

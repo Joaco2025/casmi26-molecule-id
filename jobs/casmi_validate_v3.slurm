@@ -26,22 +26,31 @@ echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short
 export OMP_NUM_THREADS=1
 PY=.venv/bin/python
 W=${SLURM_CPUS_PER_TASK:-16}
+HFAM=${HFAM:-v3}   # v3 or v31 (v31: reduced-pool runs hide the class-6 truths with --reduced-pool)
+RED=""; [ "$HFAM" = v31 ] && RED="--reduced-pool"
 H=""
 for s in 0 1 2 3 4; do
-  [ -s "data/artifacts/holdout_v3_s${s}/exclusions.json" ] || { echo "missing holdout_v3_s${s}" >&2; exit 1; }
-  H="$H data/artifacts/holdout_v3_s${s}"
+  [ -s "data/artifacts/holdout_${HFAM}_s${s}/exclusions.json" ] || { echo "missing holdout_${HFAM}_s${s}" >&2; exit 1; }
+  H="$H data/artifacts/holdout_${HFAM}_s${s}"
 done
 val() {  # tag, extra args...
   local tag=$1; shift
   # shellcheck disable=SC2086
   $PY scripts/run_validation.py --workers "$W" --holdouts $H --analogs data/artifacts/analogs_val --tau 0.8 \
-    --tag "${tag}_job${ID}" "$@" | tee "$OUT/${tag}.txt"
+    --tag "${tag}_${HFAM}_job${ID}" "$@" | tee "$OUT/${tag}.txt"
 }
 case "$MODE" in
   rule)
     val v3-rule-full --candidates data/artifacts/candidates.parquet \
       --weights pop=1,coconut=0,lib=2,analog=100 pop=1,coconut=0,lib=2,analog=0
-    val v3-rule-reduced --candidates data/artifacts/candidates_reduced.parquet \
+    # shellcheck disable=SC2086
+    val v3-rule-reduced --candidates data/artifacts/candidates_reduced.parquet $RED \
+      --weights pop=1,coconut=1,lib=2,analog=0 pop=1,coconut=0,lib=2,analog=10 ;;
+  rulefull)   # LB config only (parallel split of MODE=rule)
+    val v3-rule-full --candidates data/artifacts/candidates.parquet --weights pop=1,coconut=0,lib=2,analog=100 ;;
+  rulered)
+    # shellcheck disable=SC2086
+    val v3-rule-reduced --candidates data/artifacts/candidates_reduced.parquet $RED \
       --weights pop=1,coconut=1,lib=2,analog=0 pop=1,coconut=0,lib=2,analog=10 ;;
   m1)
     val v3-m1 --candidates data/artifacts/candidates.parquet --weights pop=1,coconut=0,lib=2,analog=100 \
@@ -50,7 +59,7 @@ case "$MODE" in
     mkdir -p "$OUT/enc_pred"
     for s in 0 1 2 3 4; do
       OMP_NUM_THREADS=$W $PY scripts/predict_encoder.py --model data/artifacts/encoder --device cpu \
-        --queries "data/artifacts/holdout_v3_s${s}/queries.parquet" --out "$OUT/enc_pred/s${s}.parquet"
+        --queries "data/artifacts/holdout_${HFAM}_s${s}/queries.parquet" --out "$OUT/enc_pred/s${s}.parquet"
     done
     val v3-m2 --candidates data/artifacts/candidates.parquet --weights pop=1,coconut=0,lib=2,analog=100 \
       --ltr data/artifacts/ltr_enc --enc-pred "$OUT"/enc_pred/s*.parquet ;;

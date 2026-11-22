@@ -110,6 +110,60 @@ def stage_bins(args):
     print(f'bins: done {time.time() - t0:.0f}s', flush=True)
 
 
+def stage_bins_q(args):
+    """v3.1 class 2'': train identities in PubChem but not in COCONUT (pool rows in_train & ~in_coconut), with the
+    target taken from PubChem-only structures without public spectra (~in_coconut & ~in_train). Writes
+    c2q_bins.parquet and target_q_bins.parquet next to the v3 bins (v3 files untouched)."""
+    global _FPS
+    t0 = time.time()
+    meta_dir = Path(args.meta)
+    t = pq.read_table(args.candidates, columns=['ik14', 'mono_mass', 'pop', 'in_coconut', 'in_train'])
+    mass = t['mono_mass'].to_numpy()
+    pop = t['pop'].to_numpy().astype(np.float32)
+    coco = t['in_coconut'].to_numpy(zero_copy_only=False)
+    train = t['in_train'].to_numpy(zero_copy_only=False)
+    coco_ik = set(pc.filter(t['ik14'], t['in_coconut']).to_pylist())
+    # PubChem evidence: n_sid/n_pmid come only from PubChem, so pop > 0 marks a PubChem row (train-only rows have 0)
+    rows = np.flatnonzero(~coco & train & (pop > 0))
+    row_of = {}
+    for r, k in zip(rows, t['ik14'].take(pa.array(rows)).to_pylist()):
+        if k not in row_of or pop[r] > pop[row_of[k]]:
+            row_of[k] = int(r)
+    del t
+    meta = pd.read_parquet(Path(args.library) / 'meta.parquet', columns=['ik', 'smiles', 'adduct', 'struct_mass'])
+    el = meta[meta['adduct'].isin(ADDUCT_DELTA.keys()) & meta['struct_mass'].between(*MASS_RANGE)]
+    uniq = el.drop_duplicates('ik')[['ik', 'smiles']]
+    with mp.get_context('fork').Pool(args.workers) as pool:
+        std = pool.map(std_ik14, uniq['smiles'].tolist(), chunksize=2000)
+    uniq = uniq.assign(ik14=std)
+    cand = uniq[uniq['ik14'].isin(row_of) & ~uniq['ik14'].isin(coco_ik)].copy()
+    cand['pool_row'] = cand['ik14'].map(row_of)
+    cand['pop_pct'] = [window_pop_percentile(mass, pop, r) for r in cand['pool_row']]
+    cand['pop'] = pop[cand['pool_row'].to_numpy()]
+    fp_ik = pd.read_parquet(Path(args.fps) / 'fps_ik.parquet')['ik'].astype(str).to_numpy()
+    _FPS = np.load(Path(args.fps) / 'fps.npy')
+    fp_index = {k: i for i, k in enumerate(fp_ik)}
+    cand = cand[cand['ik'].isin(fp_index)]
+    cand['near_tani'] = nearest_parallel(_FPS[[fp_index[k] for k in cand['ik']]], args.workers)
+    print(f'bins_q: c2q candidates {len(cand):,} {time.time() - t0:.0f}s', flush=True)
+    rng = np.random.default_rng(args.seed + 1)
+    inr = (mass >= MASS_RANGE[0]) & (mass <= MASS_RANGE[1])
+    ids = np.sort(rng.choice(np.flatnonzero(inr & ~coco & ~train & (pop > 0)), size=args.n_target, replace=False))
+    pf = pq.ParquetFile(args.candidates)
+    starts = np.concatenate([[0], np.cumsum([pf.metadata.row_group(i).num_rows for i in range(pf.num_row_groups)])])
+    groups = np.searchsorted(starts, ids, 'right') - 1
+    smiles = []
+    for g in np.unique(groups):
+        col = pf.read_row_group(int(g), columns=['smiles'])['smiles']
+        smiles += col.take(pa.array(ids[groups == g] - starts[g])).to_pylist()
+    tgt = pd.DataFrame({'pool_row': ids, 'pop_pct': [window_pop_percentile(mass, pop, r) for r in ids], 'pop': pop[ids]})
+    tgt['near_tani'] = nearest_parallel(morgan_packed(smiles), args.workers)
+    cand.drop(columns=['smiles']).to_parquet(meta_dir / 'c2q_bins.parquet', index=False)
+    tgt.to_parquet(meta_dir / 'target_q_bins.parquet', index=False)
+    print(availability(cand, tgt, args).to_string(), flush=True)
+    print(f'bins_q: done {time.time() - t0:.0f}s', flush=True)
+
+
 def _bins(df):
     return [pop_bin(p, t) for p, t in zip(df['pop_pct'], df['near_tani'])]
 
@@ -145,6 +199,12 @@ def stage_build(args):
     pool_cand = pool_cand[~pool_cand['ik'].isin(avoid)]
     c2p_bins = dict(zip(pool_cand['ik'], _bins(pool_cand)))
     probs = pd.Series(_bins(tgt)).value_counts(normalize=True).to_dict()
+    c2q_bins, probs_q, cand_q = None, None, None
+    if args.n_c2q > 0:
+        cand_q = pd.read_parquet(meta_dir / 'c2q_bins.parquet')
+        cand_q = cand_q[~cand_q['ik'].isin(avoid)]
+        c2q_bins = dict(zip(cand_q['ik'], _bins(cand_q)))
+        probs_q = pd.Series(_bins(pd.read_parquet(meta_dir / 'target_q_bins.parquet'))).value_counts(normalize=True).to_dict()
     from casmi.library import SpectralLibrary
     lib = SpectralLibrary.load(args.library, mmap=True)
     fp_ik = pd.read_parquet(Path(args.fps) / 'fps_ik.parquet')['ik'].to_numpy()
@@ -154,7 +214,8 @@ def stage_build(args):
                'target_probs': {str(k): float(v) for k, v in probs.items()}, 'holdouts': {}}
     for seed, out in zip(args.seeds, outs):
         h = build_holdout_v3(lib.meta, args.train, np_iks, c2p_bins, probs, n_c2p=args.n_c2p, n_c3=args.n_c3,
-                             seed=seed, avoid_iks=avoid, lib_fps=(fp_ik, fps), c3_neighbour_tanimoto=0.7)
+                             seed=seed, avoid_iks=avoid, lib_fps=(fp_ik, fps), c3_neighbour_tanimoto=0.7,
+                             c2q_bins=c2q_bins, target_probs_q=probs_q, n_c2q=args.n_c2q)
         h = honest_variant(h, fp_ik, fps, args.threshold, lib.meta[['row', 'ik']])
         h.save(out)
         q = h.queries
@@ -165,6 +226,11 @@ def stage_build(args):
             'per_class': mols.groupby('cls').size().to_dict(), 'spectra': int(len(q)),
             'spectra_per_molecule_mean': float(mols['n'].mean()), 'spectra_per_molecule_max': int(mols['n'].max()),
             'c2p_pop_pct_median': float(sel['pop_pct'].median()), 'c2p_near_tani_median': float(sel['near_tani'].median())}
+        if cand_q is not None:
+            c6 = mols[mols['cls'] == 6]['smi'].map(identity)
+            sq = cand_q.set_index('ik').reindex(c6.to_numpy())
+            summary['holdouts'][str(out)].update({'c2q_pop_pct_median': float(sq['pop_pct'].median()),
+                                                  'c2q_near_tani_median': float(sq['near_tani'].median())})
         print(out, json.dumps(summary['holdouts'][str(out)]), f'{time.time() - t0:.0f}s', flush=True)
     summary['target_pop_pct_median'] = float(tgt['pop_pct'].median())
     summary['target_near_tani_median'] = float(tgt['near_tani'].median())
@@ -175,7 +241,7 @@ def stage_build(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--stage', choices=['bins', 'build'], required=True)
+    ap.add_argument('--stage', choices=['bins', 'bins_q', 'build'], required=True)
     ap.add_argument('--library', default='data/artifacts/library')
     ap.add_argument('--candidates', default='data/artifacts/candidates.parquet')
     ap.add_argument('--train', default='data/train.parquet')
@@ -189,13 +255,14 @@ def main():
     ap.add_argument('--seeds', type=int, nargs='+', default=[0, 1, 2, 3, 4])
     ap.add_argument('--n-c2p', type=int, default=200)
     ap.add_argument('--n-c3', type=int, default=200)
+    ap.add_argument('--n-c2q', type=int, default=0, help="v3.1: class 2'' (PubChem-only truths) per holdout")
     ap.add_argument('--n-target', type=int, default=5000)
     ap.add_argument('--threshold', type=float, default=0.85)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--workers', type=int, default=16)
     ap.add_argument('--summary', default='reports/holdouts_v3_summary.json')
     args = ap.parse_args()
-    (stage_bins if args.stage == 'bins' else stage_build)(args)
+    {'bins': stage_bins, 'bins_q': stage_bins_q, 'build': stage_build}[args.stage](args)
 
 
 if __name__ == '__main__':

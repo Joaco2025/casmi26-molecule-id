@@ -176,6 +176,10 @@ def evaluate(ranked: dict, holdout: Holdout) -> dict:
         out['mrr_c2p'] = float(np.mean(c2p))
         out['recall25_c2p'] = float(np.mean([v > 0 for v in c2p]))
         out['mrr_lb_est_v3'] = float(sum(w * out[f'mrr_{k}'] for k, w in LB_WEIGHTS_V3.items()))
+    c2q = [rr[m] for m in truth.index[truth['cls'] == 6]]
+    if c2q:   # harness v3.1 (class 2'': truth only in PubChem)
+        out['mrr_c2q'] = float(np.mean(c2q))
+        out['recall25_c2q'] = float(np.mean([v > 0 for v in c2q]))
     out['rr'] = rr
     return out
 
@@ -340,7 +344,8 @@ def _pick_k(rows: pd.DataFrame, rng: np.random.Generator, k: int) -> pd.DataFram
 
 def build_holdout_v3(meta: pd.DataFrame, train_path: str, np_iks: set, c2p_bins: dict, target_probs: dict,
                      n_c2p: int = 200, n_c3: int = 200, seed: int = 0, avoid_iks=(), lib_fps=None,
-                     c3_neighbour_tanimoto=None, offset_libs=None) -> Holdout:
+                     c3_neighbour_tanimoto=None, offset_libs=None, c2q_bins=None, target_probs_q=None,
+                     n_c2q: int = 0) -> Holdout:
     """Harness v3: class 1 as build_holdout (all enveda-np-examples structures), class 3 drawn uniformly from the
     natural-product structures (as v2), class 2' (cls 5) drawn by stratified_sample from `c2p_bins` (identity -> bin
     of its popularity percentile / nearest-library Tanimoto) with bin shares `target_probs`. Class 3 and 2' never
@@ -390,6 +395,17 @@ def build_holdout_v3(meta: pd.DataFrame, train_path: str, np_iks: set, c2p_bins:
                 h.exclude_lib_ik[mid] = near
                 rows = [by_ik[n] for n in sorted(near) if n in by_ik.index]
                 h.exclude_rows[mid] = np.unique(np.concatenate(rows)).astype(np.int64)
+    if n_c2q > 0:   # v3.1 class 2'' (cls 6): own rng, so classes 1/3/5 are identical to the v3 holdout of this seed
+        rng6 = np.random.default_rng([seed, 6])
+        used = set(c1_iks) | set(c3_iks) | set(c2p_iks) | avoid
+        ok = set(eligible['ik'])
+        cands_q = {ik: b for ik, b in (c2q_bins or {}).items() if ik in ok and ik not in used}
+        for i, ik in enumerate(stratified_sample(cands_q, target_probs_q, min(n_c2q, len(cands_q)), rng6)):
+            mid = f'h6_{i:04d}'
+            chosen = _pick_k(eligible[eligible['ik'] == ik], rng6, sample_n_spectra(rng6))
+            picks.append(chosen.assign(molecule_id=mid, cls=6))
+            h.exclude_rows[mid] = by_ik[ik].astype(np.int64)
+            h.exclude_lib_ik[mid] = {str(ik)}
     picks = pd.concat(picks, ignore_index=True)
     wanted = set(picks['src'])
     raw = pd.concat([b[b.index.isin(wanted)] for b in
@@ -400,3 +416,26 @@ def build_holdout_v3(meta: pd.DataFrame, train_path: str, np_iks: set, c2p_bins:
     q.insert(1, 'spectrum_id', [f'{m}_s{i}' for i, m in enumerate(q['molecule_id'])])
     h.queries = q.reset_index(drop=True)
     return h
+
+
+# ----------------------------------------------------------------------------------------------- harness v3.1
+# Class 2'' (cls 6): a train structure that is in PubChem but NOT in COCONUT, all its spectra hidden, drawn to the
+# popularity / library-neighbour bins of PubChem-only structures without public spectra. Such a truth is outside
+# COCONUT U train for real, so on a pool without PubChem (the reduced pool) it must be unreachable:
+# reduced_pool_variant hides it from the pool there, as class 3.
+CLASS_KEYS_V31 = {**CLASS_KEYS_V3, 6: 'c2q'}
+
+
+def reduced_pool_variant(h: Holdout) -> Holdout:
+    """Copy of `h` whose class-6 truths are also removed from the candidate pool (exclude_ik14 / exclude_ident),
+    for evaluations on a pool without PubChem. Other classes and exclusions are untouched."""
+    out = Holdout(queries=h.queries, exclude_rows=dict(h.exclude_rows),
+                  exclude_ik14={k: set(v) for k, v in h.exclude_ik14.items()},
+                  exclude_ident={k: set(v) for k, v in h.exclude_ident.items()},
+                  exclude_lib_ik={k: set(v) for k, v in h.exclude_lib_ik.items()})
+    truth = h.queries.groupby('molecule_id').agg(cls=('cls', 'first'), smi=('truth_smiles', 'first'))
+    for mid, cls, smi in truth.itertuples():
+        if int(cls) == 6:
+            out.exclude_ik14[mid] = out.exclude_ik14.get(mid, set()) | {std_ik14(smi)}
+            out.exclude_ident[mid] = out.exclude_ident.get(mid, set()) | {identity(smi)}
+    return out
