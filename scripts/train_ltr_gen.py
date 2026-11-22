@@ -120,7 +120,9 @@ def main():
                'G-sw08': (both, m2 + GEN_FEATURES, sw08)}
     if both_dn is not None:   # + de novo rows (gen_source 1)
         configs.update({'GD': (both_dn, m2 + GEN_FEATURES + DN_FEATURES, LTR_PARAMS),
-                        'GD-sw08': (both_dn, m2 + GEN_FEATURES + DN_FEATURES, sw08)})
+                        'GD-sw08': (both_dn, m2 + GEN_FEATURES + DN_FEATURES, sw08),
+                        'GD-nopop': (both_dn, [f for f in m2 + GEN_FEATURES + DN_FEATURES if f not in POP_FEATURES],
+                                     LTR_PARAMS)})
     if args.only:
         want = {'M2'} | set(args.only.split(','))
         configs = {k: v for k, v in configs.items() if k in want}
@@ -202,7 +204,7 @@ def main():
                 cmp.append(f'{b["lb_v3"]["diff"]:+.4f} [{b["lb_v3"]["lo"]:+.4f}, {b["lb_v3"]["hi"]:+.4f}]' if b else '-')
             print(f'| {name} | {m["mrr_c1"]:.4f} | {m["mrr_c2"]:.4f} | {m["mrr_c2b"]:.4f} | {m["mrr_c3"]:.4f} | '
                   f'{m["lb_est"]:.4f} | {m["lb_v3"]:.4f} | {cmp[0]} | {cmp[1]} |', flush=True)
-        for name in [n for n in ('G', 'G-nopop', 'G-sw08', 'GD', 'GD-sw08', 'M2+tail10') if n in res]:
+        for name in [n for n in ('G', 'G-nopop', 'G-sw08', 'GD', 'GD-sw08', 'GD-nopop', 'M2+tail10') if n in res]:
             bc = res[name]['vs_M2']['by_class']
             print(f'{name} vs M2 by class: ' + ', '.join(
                 f'{c} {b["diff"]:+.4f} [{b["lo"]:+.4f}, {b["hi"]:+.4f}]' for c, b in sorted(bc.items())), flush=True)

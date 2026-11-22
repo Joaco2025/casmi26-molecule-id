@@ -133,3 +133,113 @@ El presupuesto de 5 s acota la generación; el resto es puntuación e identidad.
 - **Reserva:** las verdades c3 del arnés tienen hermanos en COCONUT (sección 3 de `fase3_c3_reachability.md`). El test real puede ser más novedoso. Con la variante estricta, el recall de generación baja de 3 a 7 puntos.
 
 **Faltas de proceso.** Ejecuté por error dos veces `python3 -c` trivial en el login node, sin carga, además de la edición de texto ya reportada. No se repetirá.
+
+## Fase 3b — decisión con v3 y v3.1, integración en `infer.py` (2026-11-22)
+
+### Arreglo previo
+
+`h2_0038` fallaba porque `CalcMolFormula` devolvía fórmulas con carga o isótopo que `formula_counts` no sabe leer. Ahora se omiten esos padres y productos (test `test_charged_or_isotopic_structures_are_skipped_not_fatal`, commit a9026f4). Los datasets reconstruidos (2247867/8) tienen las 4,225 moléculas.
+
+### Variantes comparadas
+
+Las tres se entrenaron con todas las moléculas honest de v2h; las rondas son la mediana del OOF:
+
+| variante | qué cambia | modelo |
+|---|---|---|
+| G | — | `ltr_gen_v1` |
+| G-nopop | sin pop, log_nsid, log_npmid, pop_rel, rule_score ni rule_rank | `ltr_gen_v1_g_nopop`, 257 rondas |
+| G-sw08 | `lambdarank_truncation_level=60`, la mejor configuración del barrido LTR en c2 reponderado | `ltr_gen_v1_g_sw08`, 210 rondas |
+
+En el OOF de v2 (job 2247481, `reports/ltr_gen_v2_nopop_sw08.json`), lb_v3 honest frente a M2:
+
+| variante | lb_v3 | IC95 |
+|---|---|---|
+| G-sw08 | +0.039 | [+0.031, +0.046] |
+| G | +0.036 | — |
+| G-nopop | +0.016 | [+0.007, +0.025] |
+
+En v2, G-nopop pierde 0.085 en c2, cuyas verdades son populares.
+
+### Arnés v3.1
+
+- **Evaluación:** `scripts/eval_gen_v3.py`, job 2247525, `reports/ltr_gen_v3_v31_three.json`.
+- **Holdouts:** holdout_v31_s0..4, 4,225 moléculas. Las clases c1, c2′ y c3 son las de v3, así que lb_v3 se calcula sobre las mismas moléculas.
+- **Fuera de muestra:** el solapamiento de las verdades c2′/c2″/c3 con las verdades de entrenamiento (v2h) es 0. c1 es in-sample (las mismas 245) y el encoder es in-sample en c2′; ambas cosas valen igual para todos los modelos.
+
+| config | c1 | c2′ | c2″ | c3 | lb_v3 (sd) | lb_v31 (sd) | lb_v31 vs M2 [IC95] |
+|---|---|---|---|---|---|---|---|
+| M2 | 0.9497 | 0.3636 | 0.3610 | 0 | 0.2311 (0.004) | 0.3193 (0.007) | — |
+| M2 + cola10 | 0.9497 | 0.3619 | 0.3597 | 0.0118 | 0.2376 | 0.3224 | +0.0030 [+0.0025, +0.0036] |
+| G | 0.9488 | 0.3434 | 0.3418 | 0.0829 | 0.2744 (0.010) | 0.3358 (0.006) | +0.0165 [+0.0106, +0.0226] |
+| **G-nopop** | 0.9365 | **0.3699** | 0.3372 | 0.0799 | **0.2781** (0.008) | **0.3416** (0.003) | **+0.0223 [+0.0141, +0.0299]** |
+| G-sw08 | 0.9487 | 0.3403 | 0.3382 | 0.0799 | 0.2718 (0.010) | 0.3331 (0.007) | +0.0138 [+0.0076, +0.0197] |
+
+**lb_v3 frente a M2:**
+
+| variante | lb_v3 | IC95 |
+|---|---|---|
+| G-nopop | +0.047 | [+0.038, +0.056] |
+| G | +0.043 | [+0.035, +0.052] |
+| G-sw08 | +0.041 | [+0.032, +0.049] |
+
+**Comparaciones por pares** (`reports/ltr_gen_v3_v31_three_pairwise.json`):
+
+| comparación | lb_v31 | IC95 | lb_v3 | IC95 |
+|---|---|---|---|---|
+| G-nopop − G | +0.006 | [−0.001, +0.013] | +0.004 | [−0.002, +0.009] |
+| G-nopop − G-sw08 | +0.0085 | [+0.002, +0.015] | +0.006 | [+0.001, +0.012] |
+
+**G-nopop frente a G, por clase:**
+
+| clase | diferencia | IC95 |
+|---|---|---|
+| c2′ | +0.026 | [+0.009, +0.044] |
+| c1 | −0.012 | [−0.020, −0.006] |
+| c2″ | −0.005 | n.s. |
+| c3 | −0.003 | n.s. |
+
+**Decisión: G-nopop** (`data/artifacts/ltr_gen_v1_g_nopop`).
+
+- Es el mejor en lb_v31 y en lb_v3. Supera a G-sw08 con IC > 0 y a G por +0.006, con el IC rozando 0.
+- Gana justo donde el diagnóstico dice que está el test real: el c2 impopular (c2′).
+- La ventaja de G-sw08 y de G en v2 venía del c2 popular, que v3 corrige.
+- c3 en v3.1: de 0 a 0.080. La verdad c3 aparece entre los generados en el 31 %.
+- Proyección al LB, con la regla del arnés v3 (LB ≈ 0.250 + Δ frente a la regla; M2 ya suma +0.033): M2 ≈ 0.283 → **G-nopop ≈ 0.33**.
+
+### Integración en `infer.py` (commit 7d68d05)
+
+- **Cascada:** `ltr_gen → ltr_enc → ltr → rule`.
+  - `select_ranker` y `setup_ranker` añaden `ltr_gen`, que necesita el encoder y el asset `ltr_gen/` (`--ltr-gen` en local).
+  - El modelo `ltr_gen` lleva `.backup` (el modelo `ltr_enc`) y `.gen` (su `gen.json`, con `time_budget` y `top_n`).
+  - Si `ltr_gen` no se puede cargar, se baja a `ltr_enc` con `WARNING fallback: ltr_gen ...`.
+- **Por molécula:** `casmi.gen_rank.rank_molecule_gen` (`candidate_frame` → análogos → filas pool + generadas → LTR). Ante cualquier excepción del camino generado usa el orden `ltr_enc` (o la regla), sin perder la molécula.
+- **Aislamiento de procesos:**
+  - el padre no importa lightgbm ni torch (test `test_gen_rank_import_does_not_load_lightgbm_or_torch`);
+  - `LazyLTR` carga el booster una vez por worker;
+  - `OMP_NUM_THREADS=1`;
+  - `--gen-budget` (por defecto el `gen.json`, 5 s) acota la generación.
+- **Para el paquete de Kaggle:** copiar `data/artifacts/ltr_gen_v1_g_nopop` como `ltr_gen/` del dataset (el empaquetado no es mío).
+- **Tests:** suite completa 336 en verde (2247524) + 43 de infer/gen (2247529).
+
+### Paridad (`scripts/check_gen_parity.py`)
+
+Compara molécula a molécula el camino dataset (filas de `ltr_data_enc_2247113` + `generated_rows` + exclusiones del arnés) con el camino de inferencia (`rank_molecule_gen`), sin presupuesto de tiempo, sobre holdout_v2h_s0 (845 moléculas):
+
+| modelo | job | moléculas que difieren |
+|---|---|---|
+| G | 2247497 | 0/845 |
+| G-nopop | 2247854 | 0/845 |
+
+### Tiempo en 4 CPU / 30 GB (`jobs/casmi_c3_gen_timing.slurm`, `infer.py --local --ranker ltr`, ranker=ltr_gen)
+
+Con G-nopop (job 2247855):
+
+| conjunto | moléculas | tiempo | proyección a 1,200 moléculas |
+|---|---|---|---|
+| test visible | 400 | 672 s | 2,016 s |
+| holdout_v3_s0 (1–10 espectros) | 645 | 1,445 s | **2,688 s ≈ 45 min** |
+
+- RSS: 2.7 GB en el padre y 5.4 GB en los hijos.
+- Ninguna molécula cayó al backup.
+- Con G (2247498) la proyección es casi igual: 2,643 s.
+- Holgura frente al límite de 7 h: ~6 h para el de novo u otras señales.
