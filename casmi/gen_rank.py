@@ -115,3 +115,27 @@ def ltr_gen_order(first, frame: pd.DataFrame, neigh, group, ltr, enc_probs, excl
     if len(both) == 0:
         return list(first)[:25]
     return order_from_scores(first, both, ltr.predict(both))
+
+
+def rank_molecule_gen(group, lib, idx, ltr, enc_probs, tau: float = 0.80, weights=None, analogs=None,
+                      exclude_rows=None, exclude_ik14=None, exclude_ident=None, exclude_lib_ik=None,
+                      time_budget=5.0, top_n=200, backup=None) -> list:
+    """Inference entry point of a G model: candidate_frame -> spectral analogs -> pool + generated rows -> `ltr`.
+
+    Any failure after candidate_frame falls back to `backup` (an LTRModel without GEN features, e.g. ltr_enc) through
+    ranker.ltr_order, or to the rule order; a molecule never raises because of the generated path."""
+    import logging
+    from casmi.ranker import RankWeights, analog_neighbours, assemble, candidate_frame, ltr_order
+    weights = weights if weights is not None else RankWeights()
+    first, frame = candidate_frame(group, lib, idx, tau, exclude_rows, exclude_ik14, weights, analogs, exclude_lib_ik)
+    try:
+        if analogs is not None:
+            neigh = analog_neighbours(group, analogs, lib, exclude_lib_ik)
+        else:
+            neigh = pd.DataFrame({'smiles': pd.Series(dtype=object), 'mcos': pd.Series(dtype=float)})
+        return ltr_gen_order(first, frame, neigh, group, ltr, enc_probs, exclude_ident, time_budget, top_n)
+    except Exception as exc:   # noqa: BLE001 - a broken generated path must never cost a molecule
+        logging.getLogger(__name__).warning('ltr_gen failed (%s: %s): backup order', type(exc).__name__, exc)
+        if backup is not None:
+            return ltr_order(first, frame, backup, exclude_ident, enc_probs)
+        return assemble(first, frame['smiles'].tolist(), exclude_ident)

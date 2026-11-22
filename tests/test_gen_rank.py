@@ -73,3 +73,30 @@ def test_ltr_gen_order_drops_excluded_pool_rows_but_keeps_generated_truth():
                                  time_budget=None)
     assert identity(target) not in {identity(s) for s in out}   # excluded pool row gone, and not regenerated:
     # the truth's pool smiles is in exclude_smiles, exactly as in build_ltr_dataset_gen (K rows incl. excluded)
+
+
+def test_rank_molecule_gen_end_to_end_and_fallback(tiny_library, tmp_path):
+    from casmi.candidates import CandidateIndex, write_candidates
+    from conftest import CAFF_FRAGS, CAFF_INTS, CAFFEINE, tiny_pool_frame
+    path = tmp_path / 'pool.parquet'
+    write_candidates(tiny_pool_frame(), path, row_group_size=2)
+    idx = CandidateIndex(path)
+    g = pd.DataFrame([dict(molecule_id='m', spectrum_id=f's{i}', ms2_mzs=np.array(CAFF_FRAGS, float),
+                           ms2_normalized_intensities=np.array(CAFF_INTS, float), adduct='[M+H]+',
+                           ionization_mode='positive', precursor_mz=195.087652) for i in range(2)])
+
+    class Model(FakeLTR):
+        features = ['enc_tani', 'is_generated', 'lib_cos']
+
+        def predict(self, frame):
+            return frame['lib_cos'].to_numpy() + frame['enc_tani'].to_numpy()
+
+    out = gen_rank.rank_molecule_gen(g, tiny_library, idx, ltr=Model(), enc_probs=None, time_budget=None)
+    assert out and identity(out[0]) == identity(CAFFEINE)
+
+    class Broken(FakeLTR):
+        def predict(self, frame):
+            raise RuntimeError('boom')
+
+    fb = gen_rank.rank_molecule_gen(g, tiny_library, idx, ltr=Broken(), enc_probs=None, time_budget=None)
+    assert fb and identity(fb[0]) == identity(CAFFEINE)      # backup order (rule) instead of an exception
