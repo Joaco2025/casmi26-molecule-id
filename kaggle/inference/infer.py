@@ -24,7 +24,11 @@ T0 = time.time()
 # honest analog=0 (0.906 / 0.259 / 0.001). Requires the full-pool candidates.parquet; with the reduced pool use
 # analog=10 (LB 0.227). The honest config is 'pop=1,coconut=0,lib=2,analog=0'.
 DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=100'
-DEFAULT_RANKER = 'rule'   # 'ltr' = LightGBM LambdaRank reranker over the rule order (needs ltr/ asset + lightgbm)
+# 'ltr' = LightGBM LambdaRank reranker over the rule order, cascade ltr_enc -> ltr -> rule (each jump logs WARNING fallback).
+# Exit criterion of phase 2 met (reports/fase2_ledger.md, Task 10; jobs 2247111, 2247113, 2247143): on the five honest v2
+# holdouts M2 (encoder + LTR) has c2 0.598 honest / 0.579 std vs 0.439 / 0.458 for the rule, c1 0.917, lb est 0.4105.
+# Timing on 4 CPUs / 30 GB, full pool, cascade step ltr_enc (job 2247190): visible test 342 s, holdout_v2_s0 919 s.
+DEFAULT_RANKER = 'ltr'
 
 
 def find(pattern: str) -> Path:

@@ -42,8 +42,8 @@ def test_n_rows_guard_disables_mismatched_analogs():
     assert infer.check_analogs_rows(None, L()) == (None, None)
 
 
-def test_default_ranker_is_rule():
-    assert infer.DEFAULT_RANKER == 'rule'
+def test_default_ranker_is_ltr():
+    assert infer.DEFAULT_RANKER == 'ltr'
 
 
 def test_ltr_requested_without_asset_warns_and_uses_rule():
