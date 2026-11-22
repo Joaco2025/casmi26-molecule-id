@@ -4,7 +4,9 @@ Fragments of a candidate are the connected pieces left after removing a set S of
 bond only splits a fragment off together with a second bond of the same ring system, so a ring cleavage costs two
 cuts (S is enumerated with that pruning: every ring system contributes 0 or >= 2 bonds). Heavy atoms carry their
 implicit hydrogens; the fragment penalty is the sum of the bond-dissociation energies (kJ/mol / 100) of the bonds on
-its boundary, the minimum over the ways of reaching the same mass. The whole molecule is a fragment with penalty 0.
+its boundary, the minimum over the ways of reaching the same mass. At most two cleavage events (a bridge, or a
+ring opening of 2-3 bonds of one ring system): three bridges are not enumerated (MetFrag tree depth 2). The
+whole molecule is a fragment with penalty 0.
 
 Ions: neutral fragment + charge carrier (H+ / -H+; also Na+ or K+ for those adducts) + k hydrogens, |k| <= h_shift
 (penalty h_pen per hydrogen). A peak is explained when an ion lies within max(ppm, abs_tol); its explanation is the
@@ -148,6 +150,8 @@ def _enumerate(n, eu, ev, eblock, ebde, amass, max_cuts, out_m, out_p, out_c):
                 continue
             for c in range(b + 1, E):
                 bc = eblock[c]
+                if ba < 0 and bb < 0 and bc < 0:   # three bridges = three cleavage events (limit: two)
+                    continue
                 ok = True
                 for x in (ba, bb, bc):
                     if x >= 0 and (int(ba == x) + int(bb == x) + int(bc == x)) < 2:
@@ -196,7 +200,7 @@ def fragment_table(smiles, max_cuts: int = 3, max_atoms: int = 128, big_bonds: i
     n, eu, ev, eblock, ebde, amass = _graph(mol)
     if eu.size > big_bonds:
         max_cuts = min(max_cuts, 2)
-    cap = 4096
+    cap = 32768
     while True:
         out_m, out_p, out_c = np.empty(cap), np.empty(cap), np.empty(cap, np.int64)
         k = _enumerate(n, eu, ev, eblock, ebde, amass, int(max_cuts), out_m, out_p, out_c)

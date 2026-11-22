@@ -128,3 +128,12 @@ def test_relative_features_within_group():
     assert np.isnan(out['fs_sqrt_rel'].iat[2])
     assert out['fs_sqrt_rel'].iat[3] == 0.0
     assert set(FRAG_FEATURES) <= set(out.columns)
+
+
+def test_three_bridges_are_not_enumerated_but_ring_opening_plus_bridge_is():
+    # isobutane's central CH needs three bridge cuts (3 events) -> not enumerated
+    ch = round(12.0 + H_MASS, 4)
+    assert ch not in _masses('CC(C)C', 3)[0]
+    # methylcyclohexane: the ring CH bearing the methyl, alone = 2 ring bonds + the methyl bridge (2 events)
+    assert ch in _masses('CC1CCCCC1', 3)[0]
+    assert ch not in _masses('CC1CCCCC1', 2)[0]
