@@ -170,3 +170,50 @@ def test_parent_never_imports_torch(tmp_path):
     res = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
     assert res.returncode == 0 and 'ok' in res.stdout, res.stderr
     assert 'import torch' not in Path(_SPEC.origin).read_text()
+
+
+_FORK_SCRIPT = '''
+import importlib.util, multiprocessing as mp, sys
+import numpy as np, pandas as pd
+sys.path.insert(0, sys.argv[3])
+spec = importlib.util.spec_from_file_location("casmi_infer", sys.argv[1])
+infer = importlib.util.module_from_spec(spec); spec.loader.exec_module(infer)
+ranker, model, version, warns = infer.setup_ltr("ltr", sys.argv[2], None)
+assert ranker == "ltr" and model is not None, (ranker, warns)
+assert "lightgbm" not in sys.modules, "parent loaded lightgbm before forking"
+frame = pd.DEFAULT
+STATE = {}
+def work(i):
+    return float(model.predict(STATE["frame"]).sum())
+if __name__ == "__main__":
+    STATE["frame"] = pd.DataFrame(np.random.default_rng(1).random((20, 3)), columns=["a", "b", "c"])
+    with mp.get_context("fork").Pool(2) as pool:
+        res = [pool.apply_async(work, (i,)).get(timeout=60) for i in range(4)]
+    assert len(set(res)) == 1
+    print("ok")
+'''.replace('frame = pd.DEFAULT\n', '')
+
+
+def test_parent_never_loads_lightgbm_and_forked_workers_predict(tmp_path):
+    """Regression (job 2247151 hang): loading lightgbm in the parent before fork deadlocked libgomp in the workers."""
+    import subprocess
+    import sys
+    import numpy as np
+    import lightgbm as lgb
+    from casmi.ltr import LTRModel
+    rng = np.random.default_rng(0)
+    X = rng.random((200, 3))
+    ds = lgb.Dataset(X, label=(X[:, 0] > 0.5).astype(int), group=[20] * 10, feature_name=['a', 'b', 'c'])
+    booster = lgb.train(dict(objective='lambdarank', num_leaves=4, verbose=-1, min_data_in_leaf=5), ds, 5)
+    LTRModel(booster, ['a', 'b', 'c'], 20).save(tmp_path / 'ltr')
+    script = tmp_path / 'fork_check.py'
+    script.write_text(_FORK_SCRIPT)
+    res = subprocess.run([sys.executable, str(script), str(_SPEC.origin), str(tmp_path / 'ltr'),
+                          str(Path(__file__).resolve().parents[1])],
+                         capture_output=True, text=True, timeout=180, cwd=Path(__file__).resolve().parents[1])
+    assert res.returncode == 0 and 'ok' in res.stdout, res.stderr[-2000:]
+
+
+def test_model_feature_names_reads_text_header(tmp_path):
+    (tmp_path / 'm.txt').write_text('tree\nmax_feature_idx=2\nfeature_names=a b c\nfeature_infos=x\n')
+    assert infer.model_feature_names(tmp_path / 'm.txt') == ['a', 'b', 'c']

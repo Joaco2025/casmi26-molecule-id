@@ -3,8 +3,14 @@
 On Kaggle (internet off) it installs RDKit from the official metric wheel, finds the assets dataset by marker
 file and writes /kaggle/working/submission.csv. With --local it runs on local paths for timing checks.
 """
+import os
+
+# Safety net: libgomp's OpenMP pool must not be spun up with many threads before make_submission forks its workers.
+os.environ['OMP_NUM_THREADS'] = '1'
+
 import argparse
 import glob
+import json
 import resource
 import subprocess
 import sys
@@ -57,10 +63,20 @@ def check_analogs_rows(analogs, lib):
     return analogs, None
 
 
+def _probe_lightgbm(name):
+    """importer for lightgbm_version: imports lightgbm in a CHILD interpreter, so the parent never loads lib_lightgbm
+    (which initialises libgomp; workers forked afterwards would deadlock in booster.predict)."""
+    code = ('import json, sys\nsys.path[:0] = json.loads(sys.argv[1])\nimport lightgbm\nprint(lightgbm.__version__)')
+    res = subprocess.run([sys.executable, '-c', code, json.dumps(sys.path)], capture_output=True, text=True, timeout=300)
+    if res.returncode != 0:
+        raise ImportError(f'{name}: {(res.stderr or "").strip().splitlines()[-1:]}')
+    return type('Probe', (), {'__version__': res.stdout.strip()})
+
+
 def lightgbm_version(pylib, importer=None):
-    """lightgbm's version, or None. If the import fails, try once with `pylib` (assets copy of pydeps) prepended."""
-    import importlib
-    importer = importer or importlib.import_module
+    """lightgbm's version, or None. If the import fails, try once with `pylib` (assets copy of pydeps) prepended.
+    The default importer runs in a subprocess: the parent process never imports lightgbm."""
+    importer = importer or _probe_lightgbm
     try:
         return importer('lightgbm').__version__
     except Exception:   # noqa: BLE001 - ImportError, or OSError/LightGBMError from a broken shared library
@@ -74,6 +90,31 @@ def lightgbm_version(pylib, importer=None):
     return None
 
 
+def model_feature_names(model_txt):
+    """Feature names from the `feature_names=` header line of a LightGBM text model (no lightgbm import)."""
+    with open(model_txt) as fh:
+        for line in fh:
+            if line.startswith('feature_names='):
+                return line.rstrip('\n').split('=', 1)[1].split(' ')
+    raise ValueError(f'no feature_names line in {model_txt}')
+
+
+class LazyLTR:
+    """Parent-side stand-in for casmi.ltr.LTRModel: reads only features.json, and imports casmi.ltr / loads the booster
+    lazily, once per process (workers), so the parent never initialises lib_lightgbm before forking."""
+
+    def __init__(self, directory):
+        meta = json.loads((Path(directory) / 'features.json').read_text())
+        self.directory, self.features, self.k = Path(directory), list(meta['features']), meta['k']
+        self._model, self._pid = None, None
+
+    def predict(self, frame):
+        if self._pid != os.getpid():
+            from casmi.ltr import LTRModel
+            self._model, self._pid = LTRModel.load(self.directory), os.getpid()
+        return self._model.predict(frame)
+
+
 def setup_ltr(ranker, ltr_path, pylib):
     """(ranker, model or None, lightgbm version or None, warnings). Any failure cascades to the rule ranker."""
     if ranker != 'ltr':
@@ -83,9 +124,8 @@ def setup_ltr(ranker, ltr_path, pylib):
     if warn:
         return 'rule', None, version, [warn]
     try:
-        from casmi.ltr import LTRModel
-        model = LTRModel.load(ltr_path)
-        names = list(model.booster.feature_name())   # parent-side check; workers reload lazily per process
+        model = LazyLTR(ltr_path)
+        names = model_feature_names(Path(ltr_path) / 'model.txt')   # text check: no lightgbm in the parent
         if names != list(model.features):
             raise ValueError(f'features.json {list(model.features)} does not match the model {names}')
     except Exception as exc:   # noqa: BLE001
