@@ -1,0 +1,117 @@
+"""Learned ranking over pool + generated candidates (the 'G' models of reports/fase3_ltr_gen.md).
+
+`generated_rows` turns a molecule's top-K pool rows (rule order, with enc_tani) into generated-candidate rows with
+the exact layout of the training rows (scripts/build_ltr_dataset_gen.py uses this function); `ltr_gen_order` scores
+pool + generated rows with an LTRModel and returns the submission order. Never imports lightgbm at module level.
+"""
+import numpy as np
+import pandas as pd
+from rdkit import Chem
+from rdkit.Chem.rdMolDescriptors import CalcMolFormula
+
+from casmi.chem import formula_mass
+from casmi.generate import PARENT_KINDS, candidate_rows
+from casmi.metric import identity
+from casmi.ranker import molecule_mass
+
+GEN_FEATURES = ['is_generated', 'gen_depth', 'gen_parent_tani', 'gen_parent_rank', 'gen_parent_kind', 'gen_score',
+                'gen_rank']
+MOL_COLS = ['nb_n', 'nb_mcos_max', 'nb_mcos_mean', 'n_pool', 'is_pos', 'n_spectra', 'adduct_code']
+POOL_ONLY_NAN = ['pop', 'log_nsid', 'log_npmid', 'in_coconut', 'rule_score']
+N_RULE, N_ENC, N_ANALOG, N_FORMULAS = 10, 5, 10, 3
+
+
+def _formula(smi):
+    m = Chem.MolFromSmiles(smi) if isinstance(smi, str) else None
+    return CalcMolFormula(m) if m is not None else None
+
+
+def select_parents(smiles, enc_tani, skip, n_rule=N_RULE, n_enc=N_ENC):
+    """(smiles, rank, kind): the first n_rule rows not skipped, then the n_enc best by enc_tani among the rest."""
+    smiles = list(smiles)
+    ok = ~np.asarray(skip, bool) if skip is not None else np.ones(len(smiles), bool)
+    pos = np.flatnonzero(ok)
+    rule = list(pos[:n_rule])
+    enc = np.asarray(enc_tani, float)
+    by_enc = [i for i in pos[np.argsort(-enc[pos], kind='stable')] if i not in rule][:n_enc]
+    return ([smiles[i] for i in rule + by_enc], [float(i) for i in rule + by_enc],
+            [PARENT_KINDS['rule']] * len(rule) + [PARENT_KINDS['enc']] * len(by_enc))
+
+
+def generated_rows(group, head: pd.DataFrame, neigh: pd.DataFrame, probs, k: int, skip=None,
+                   time_budget=5.0, top_n=200) -> pd.DataFrame:
+    """Generated rows for one molecule. `head` = its first k pool rows in rule order (columns smiles, in_pool,
+    enc_tani, n_same_formula and MOL_COLS); `skip` marks rows that may not be parents (harness exclude_ident);
+    `neigh` = spectral analogs (smiles, mcos)."""
+    ps, pr, pk = select_parents(head['smiles'], head['enc_tani'], skip)
+    na = neigh['smiles'].tolist()[:N_ANALOG]
+    ps, pr, pk = ps + na, pr + [-1.0] * len(na), pk + [PARENT_KINDS['analog']] * len(na)
+    pool_formula = {s: _formula(s) for s, ip in zip(head['smiles'], head['in_pool']) if ip == 1}
+    targets = list(dict.fromkeys([pool_formula[s] for s in ps if s in pool_formula] + list(pool_formula.values())))
+    targets = [f for f in targets if f][:N_FORMULAS]
+    out = candidate_rows(ps, pr, pk, targets, probs, neigh['smiles'].tolist(), neigh['mcos'].to_numpy(float),
+                         exclude_smiles=head['smiles'].tolist(), time_budget=time_budget, top_n=top_n)
+    if len(head) == 0:
+        return out.iloc[0:0]
+    first = head.iloc[0]
+    out['is_generated'] = 1
+    out['in_first'] = 0
+    out['lib_cos'], out['lib_matched'], out['in_pool'] = 0.0, 0.0, 0.0
+    for c in MOL_COLS:
+        out[c] = float(first[c])
+    for c in POOL_ONLY_NAN:
+        out[c] = np.nan
+    mass = molecule_mass(group)
+    fm = np.array([formula_mass(f) or np.nan for f in out['formula']], float)
+    out['mass_err_ppm'] = (fm - mass) / mass * 1e6
+    nsf = {}
+    for s, n in zip(head['smiles'], head['n_same_formula']):
+        f = pool_formula.get(s)
+        if f:
+            nsf[f] = max(nsf.get(f, 0.0), float(n))
+    out['n_same_formula'] = [nsf.get(f, 0.0) for f in out['formula']]
+    out['frac_same_formula'] = out['n_same_formula'] / max(float(first['n_pool']), 1.0)
+    out['rule_rank'] = float(k) + out['gen_rank']
+    return out
+
+
+def pool_gen_frame(frame: pd.DataFrame, neigh, group, k: int, enc_probs, exclude_ident=None, time_budget=5.0,
+                   top_n=200) -> pd.DataFrame:
+    """Rows a G model scores: the first k rule-ordered pool rows (enc_* added; rows whose identity is in
+    `exclude_ident` dropped, harness only) + the generated rows, with the *_rel columns over the whole set.
+    attrs['n_gen'] = generated rows. A generated candidate with an excluded identity stays (not from the pool)."""
+    from casmi.ltr import add_relative, encoder_features   # lazy: lightgbm only inside the worker
+    head = frame.iloc[:k].copy()
+    if enc_probs is not None and len(head):
+        fps = frame.attrs['fps']
+        enc = encoder_features(fps[head['fp_row'].to_numpy()] if 'fp_row' in head else fps[:len(head)], enc_probs)
+    else:
+        enc = {'enc_cos': np.zeros(len(head)), 'enc_tani': np.zeros(len(head))}
+    head['enc_cos'], head['enc_tani'] = enc['enc_cos'], enc['enc_tani']
+    skip = None
+    if exclude_ident:
+        skip = np.array([identity(s) in exclude_ident for s in head['smiles']], bool)
+    gen = generated_rows(group, head, neigh, enc_probs, k, skip, time_budget=time_budget, top_n=top_n)
+    pool = head[~skip] if skip is not None else head
+    pool = pool.assign(is_generated=0, **{c: np.nan for c in GEN_FEATURES[1:]})
+    both = pd.concat([pool, gen[[c for c in gen.columns if c in pool.columns or c in GEN_FEATURES]]],
+                     ignore_index=True)
+    both = add_relative(both.assign(_grp=0), ['_grp'])
+    both.attrs = {'n_gen': int(len(gen))}
+    return both
+
+
+def order_from_scores(first, both: pd.DataFrame, scores) -> list:
+    from casmi.ltr import rerank
+    if len(both) == 0:
+        return list(first)[:25]
+    return rerank(list(first), both, np.asarray(scores, float))
+
+
+def ltr_gen_order(first, frame: pd.DataFrame, neigh, group, ltr, enc_probs, exclude_ident=None, time_budget=5.0,
+                  top_n=200) -> list:
+    """Submission order of pool (first ltr.k rule-ordered rows) + generated candidates scored by `ltr`."""
+    both = pool_gen_frame(frame, neigh, group, ltr.k, enc_probs, exclude_ident, time_budget, top_n)
+    if len(both) == 0:
+        return list(first)[:25]
+    return order_from_scores(first, both, ltr.predict(both))

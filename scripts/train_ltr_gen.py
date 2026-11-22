@@ -64,6 +64,8 @@ def main():
     ap.add_argument('--final', default=None)
     ap.add_argument('--n-boot', type=int, default=2000)
     ap.add_argument('--seeds', default=None, help='comma list to restrict seeds (smoke runs)')
+    ap.add_argument('--only', default=None, help='comma list of configs (M2 always runs as the baseline)')
+    ap.add_argument('--save-prefix', default=None, help='save every G config to <prefix><config> (no gate)')
     args = ap.parse_args()
     t0 = time.time()
 
@@ -105,11 +107,17 @@ def main():
     fold_of = dict(zip(uniq, group_kfold(np.array([str(cluster[k]) for k in uniq], dtype=object), args.folds, 0)))
 
     m2 = BASE_FEATURES + REL_FEATURES + ENC_FEATURES
-    configs = {'M2': (pool_rel, m2), 'M2-nopop': (pool_rel, [f for f in m2 if f not in POP_FEATURES]),
-               'G': (both, m2 + GEN_FEATURES),
-               'G-nopop': (both, [f for f in m2 + GEN_FEATURES if f not in POP_FEATURES])}
+    sw08 = dict(LTR_PARAMS, lambdarank_truncation_level=60)   # best c2-reweighted config of the LTR sweep
+    configs = {'M2': (pool_rel, m2, LTR_PARAMS),
+               'M2-nopop': (pool_rel, [f for f in m2 if f not in POP_FEATURES], LTR_PARAMS),
+               'G': (both, m2 + GEN_FEATURES, LTR_PARAMS),
+               'G-nopop': (both, [f for f in m2 + GEN_FEATURES if f not in POP_FEATURES], LTR_PARAMS),
+               'G-sw08': (both, m2 + GEN_FEATURES, sw08)}
+    if args.only:
+        want = {'M2'} | set(args.only.split(','))
+        configs = {k: v for k, v in configs.items() if k in want}
 
-    def oof(df, feats):
+    def oof(df, feats, params):
         keys = keys_of(df)
         folds = np.array([fold_of[k] for k in keys])
         ident = np.array([str(cluster[k]) for k in keys], dtype=object)
@@ -117,7 +125,7 @@ def main():
         scores, best, gains = np.zeros(len(df)), [], []
         for f in range(args.folds):
             tr = is_tr & (folds != f)
-            b = train_lambdarank(df[tr], feats, params=LTR_PARAMS, num_threads=args.threads, es_key=ident[tr])
+            b = train_lambdarank(df[tr], feats, params=params, num_threads=args.threads, es_key=ident[tr])
             te = folds == f
             scores[te] = predict_scores(b, df[te], feats, num_threads=args.threads or 8)
             best.append(b.best_iteration)
@@ -143,9 +151,9 @@ def main():
 
     report = {'tag': args.tag, 'k': args.k, 'configs': {}, 'results': {}}
     rr, info = {}, {}
-    for name, (df, feats) in configs.items():
+    for name, (df, feats, params) in configs.items():
         t1 = time.time()
-        sc, best, gain = oof(df, feats)
+        sc, best, gain = oof(df, feats, params)
         lists = ranked_lists(df, sc)
         rr[name] = {k: rr_of(lists[k], truth_of[k]) for k in cls_of}
         info[name] = {'features': feats, 'best_iteration': best, 'importance_gain': gain}
@@ -165,7 +173,7 @@ def main():
             r['lb_v3'] = weighted_score(dv, cls_of, LB_V3)
             res[name] = {'metrics': r}
         for name in rr:
-            for base in ('M2', 'M2+tail10'):
+            for base in [b for b in ('M2', 'M2+tail10') if b in rr]:
                 if name == base:
                     continue
                 a = {k: x for k, x in rr[base].items() if k.startswith(v + ':')}
@@ -181,12 +189,12 @@ def main():
         for name, e in res.items():
             m = e['metrics']
             cmp = []
-            for base in ('M2', 'M2+tail10'):
+            for base in [b for b in ('M2', 'M2+tail10') if b in rr]:
                 b = e.get(f'vs_{base}')
                 cmp.append(f'{b["lb_v3"]["diff"]:+.4f} [{b["lb_v3"]["lo"]:+.4f}, {b["lb_v3"]["hi"]:+.4f}]' if b else '-')
             print(f'| {name} | {m["mrr_c1"]:.4f} | {m["mrr_c2"]:.4f} | {m["mrr_c2b"]:.4f} | {m["mrr_c3"]:.4f} | '
                   f'{m["lb_est"]:.4f} | {m["lb_v3"]:.4f} | {cmp[0]} | {cmp[1]} |', flush=True)
-        for name in ('G', 'G-nopop', 'M2+tail10'):
+        for name in [n for n in ('G', 'G-nopop', 'G-sw08', 'M2+tail10') if n in res]:
             bc = res[name]['vs_M2']['by_class']
             print(f'{name} vs M2 by class: ' + ', '.join(
                 f'{c} {b["diff"]:+.4f} [{b["lo"]:+.4f}, {b["hi"]:+.4f}]' for c, b in sorted(bc.items())), flush=True)
@@ -196,24 +204,31 @@ def main():
     (out / f'ltr_gen_{args.tag}_rr.json').write_text(json.dumps(rr))
     print('wrote', out / f'ltr_gen_{args.tag}.json', flush=True)
 
-    if args.final:
-        hon = report['results']['honest']
-        cand = [n for n in ('G', 'G-nopop') if hon[n]['vs_M2']['lb_v3']['lo'] > 0]
-        if not cand:
-            print('final: no G config improves honest lb_v3 over M2 with CI lo > 0; nothing saved', flush=True)
-            return
-        name = max(cand, key=lambda n: hon[n]['metrics']['lb_v3'])
-        df, feats = configs[name]
+    def save(name, path):
+        df, feats, params = configs[name]
         its = [i for i in info[name]['best_iteration'] if i]
         rounds = max(int(np.median(its)), 1) if its else None
         tr = df[df['variant'] == 'honest']
-        b = train_lambdarank(tr, feats, params=LTR_PARAMS, num_threads=args.threads, num_rounds=rounds)
-        LTRModel(b, feats, args.k).save(args.final, train_variant='honest', weights='pop=1,coconut=0,lib=2,analog=100',
-                                        tau=0.8, analogs='analogs_val')
-        Path(args.final, 'gen.json').write_text(json.dumps(
-            {'config': name, 'gen_dirs': args.gen, 'top_n': 200, 'time_budget': 5.0, 'parents': '10 rule + 5 enc + 10 analogs',
-             'n_formulas': 3, 'max_depth': 2, 'rounds': rounds}, indent=1))
-        print(f'final: {name} -> {args.final} rounds={rounds}', flush=True)
+        b = train_lambdarank(tr, feats, params=params, num_threads=args.threads, num_rounds=rounds)
+        overrides = {k: v for k, v in params.items() if LTR_PARAMS.get(k) != v} or None
+        LTRModel(b, feats, args.k).save(path, train_variant='honest', weights='pop=1,coconut=0,lib=2,analog=100',
+                                        tau=0.8, analogs='analogs_val', params=overrides)
+        Path(path, 'gen.json').write_text(json.dumps(
+            {'config': name, 'gen_dirs': args.gen, 'top_n': 200, 'time_budget': 5.0,
+             'parents': '10 rule + 5 enc + 10 analogs', 'n_formulas': 3, 'max_depth': 2, 'rounds': rounds}, indent=1))
+        print(f'final: {name} -> {path} rounds={rounds}', flush=True)
+
+    gnames = [n for n in configs if n.startswith('G')]
+    if args.save_prefix:   # every G config, no gate: candidates for an external decision (e.g. harness v3)
+        for name in gnames:
+            save(name, f'{args.save_prefix}{name.lower().replace("-", "_")}')
+    if args.final:
+        hon = report['results']['honest']
+        cand = [n for n in gnames if hon[n]['vs_M2']['lb_v3']['lo'] > 0]
+        if not cand:
+            print('final: no G config improves honest lb_v3 over M2 with CI lo > 0; nothing saved', flush=True)
+            return
+        save(max(cand, key=lambda n: hon[n]['metrics']['lb_v3']), args.final)
 
 
 if __name__ == '__main__':
