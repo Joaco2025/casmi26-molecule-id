@@ -63,6 +63,7 @@ def main():
     ap.add_argument('--tag', required=True)
     ap.add_argument('--final', default=None)
     ap.add_argument('--n-boot', type=int, default=2000)
+    ap.add_argument('--seeds', default=None, help='comma list to restrict seeds (smoke runs)')
     args = ap.parse_args()
     t0 = time.time()
 
@@ -73,6 +74,9 @@ def main():
                     ignore_index=True)
     mols = pd.concat([pd.read_parquet(Path(args.data) / f'molecules_{v}.parquet') for v in ('std', 'honest')],
                      ignore_index=True)
+    if args.seeds:
+        keep = [int(s) for s in args.seeds.split(',')]
+        pool, gen, mols = (d[d['seed'].isin(keep)].reset_index(drop=True) for d in (pool, gen, mols))
     print(f'pool rows {len(pool)}, generated rows {len(gen)}, molecules {len(mols)} ({time.time() - t0:.0f}s)',
           flush=True)
 
