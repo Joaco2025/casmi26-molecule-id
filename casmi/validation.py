@@ -180,6 +180,8 @@ def evaluate(ranked: dict, holdout: Holdout) -> dict:
     if c2q:   # harness v3.1 (class 2'': truth only in PubChem)
         out['mrr_c2q'] = float(np.mean(c2q))
         out['recall25_c2q'] = float(np.mean([v > 0 for v in c2q]))
+        if c2p:
+            out['mrr_lb_est_v31'] = float(sum(w * out[f'mrr_{k}'] for k, w in LB_WEIGHTS_V31.items()))
     out['rr'] = rr
     return out
 
@@ -424,6 +426,9 @@ def build_holdout_v3(meta: pd.DataFrame, train_path: str, np_iks: set, c2p_bins:
 # COCONUT U train for real, so on a pool without PubChem (the reduced pool) it must be unreachable:
 # reduced_pool_variant hides it from the pool there, as class 3.
 CLASS_KEYS_V31 = {**CLASS_KEYS_V3, 6: 'c2q'}
+# Solved exactly from the 3 public-LB submissions on holdout_v31 (reports/harness_v3.md, section v3.1): 3 points,
+# 3 free weights (c3 = 0 for every config), so the fit has no residual by construction; rounded to 2 decimals.
+LB_WEIGHTS_V31 = {'c1': 0.13, 'c2p': 0.35, 'c2q': 0.19, 'c3': 0.33}
 
 
 def reduced_pool_variant(h: Holdout) -> Holdout:

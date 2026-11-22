@@ -161,3 +161,14 @@ def test_evaluate_reports_c2q():
     q = pd.DataFrame({'molecule_id': ['m1', 'm6'], 'cls': [1, 6], 'truth_smiles': ['CCO', 'CCCCCCCO']})
     r = evaluate({'m1': ['CCO'], 'm6': ['CC', 'CCC', 'CCCCCCCO']}, Holdout(queries=q))
     assert r['mrr_c2q'] == pytest.approx(1 / 3) and r['recall25_c2q'] == 1.0
+
+
+def test_evaluate_reports_lb_est_v31():
+    from casmi.validation import LB_WEIGHTS_V31
+    assert LB_WEIGHTS_V31 == {'c1': 0.13, 'c2p': 0.35, 'c2q': 0.19, 'c3': 0.33}
+    q = pd.DataFrame({'molecule_id': ['m1', 'm3', 'm5', 'm6'], 'cls': [1, 3, 5, 6],
+                      'truth_smiles': ['CCO', 'CCCCO', 'CCCCCCO', 'CCCCCCCO']})
+    r = evaluate({'m1': ['CCO'], 'm5': ['C', 'CCCCCCO'], 'm6': ['CCCCCCCO']}, Holdout(queries=q))
+    assert r['mrr_lb_est_v31'] == pytest.approx(0.13 + 0.35 * 0.5 + 0.19 * 1.0)
+    r3 = evaluate({'m1': ['CCO']}, Holdout(queries=q[q.cls != 6]))
+    assert 'mrr_lb_est_v31' not in r3

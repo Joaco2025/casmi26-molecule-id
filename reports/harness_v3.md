@@ -70,3 +70,43 @@ Bootstrap por clúster: regla `analog=0` vs `analog=100` en c2′ da −0.168 [�
 2. **v3.1: añadir un estrato "solo PubChem"** (verdades de train fuera de COCONUT, reponderadas al estrato PubChem-only sin espectros, con percentil de pop q50 0.37), que cuente como inalcanzable en los pools sin PubChem. Así se podrán evaluar cambios de pool o de candidatos (p. ej. generación de la clase 3).
 3. **Encoder sin fuga en c2′:** reentrenar el encoder excluyendo también las identidades c2′/c3 de v3 (`scripts/encoder_exclusions.py --holdouts holdout_v3_s*`) antes de comparar M2 con M1 en v3.
 4. **c1 de los LTR:** reportarlo con el valor de la regla o con un c1 fuera de muestra (las mismas 245 moléculas se usan en todas las semillas).
+
+## v3.1: estrato "solo PubChem" (2026-11-22)
+
+**Qué cambia respecto a v3:**
+
+- Nuevos `data/artifacts/holdout_v31_s0..4` (job 2247485). v3 queda intacto: las clases c1, c3 y c2′ son idénticas a v3 porque el estrato nuevo usa su propio generador aleatorio.
+- Clase nueva **c2′′ (cls 6)**: 200 por holdout. Son estructuras de train que están en PubChem pero **no en COCONUT**, con todos sus espectros y sus vecinos ≥ 0.85 ocultos.
+  - Muestreo estratificado (percentil de pop × Tanimoto) hacia el estrato "PubChem-only sin espectros" (bins en el job 2247475).
+  - Medianas logradas: percentil de pop 0.47 (objetivo 0.37; el bin [0, 0.5) es grueso) y Tanimoto 0.48 (objetivo ~0.43).
+- **Pool reducido** (COCONUT ∪ train): `run_validation --reduced-pool` saca del pool las verdades c2′′ (`reduced_pool_variant`), porque en la realidad no están en COCONUT ∪ train. Así, con el pool reducido c2′′ = 0 por construcción.
+- **Limitación:** las verdades c2′′ salen de train, que en esa zona es sobre todo química drug-like (`enveda-180`). El oculto son productos naturales, así que c2′′ aproxima el efecto de cobertura del pool, no la química.
+
+**Resultados de la regla** (jobs 2247486 y 2247487; medias sobre 5 holdouts):
+
+| configuración | pool | c1 | c2′ | c2′′ (R@25) | LB |
+|---|---|---|---|---|---|
+| fase1 `coconut=1,analog=0` | reducido | 0.928 | 0.131 | 0 (0) | 0.166 |
+| fase1.5 `coconut=0,analog=10` | reducido | 0.922 | 0.307 | 0 (0) | 0.227 |
+| regla `analog=100` | completo | 0.922 | 0.240 | **0.243 ± 0.023** (0.44) | 0.250 |
+
+**Ajuste de `mrr_lb_est_v31`** (c3 = 0 en todas las configuraciones):
+
+- 3 puntos y 3 pesos libres, así que el sistema queda exactamente determinado. Solución, redondeada: **0.13·c1 + 0.35·c2′ + 0.19·c2′′ + 0.33·c3**.
+- Predicciones con los pesos redondeados: **0.167 / 0.227 / 0.250**. MAE 0.0004 y orden correcto (fase1 < fase1.5 < completo).
+- El MAE ≈ 0 es por construcción: no hay grados de libertad para validarlo.
+- **Control con un grado de libertad:** fijando c1 = 0.14 (la mezcla del diagnóstico) y ajustando c2′/c2′′ por mínimos cuadrados (0.30 / 0.20), las predicciones son 0.169 / 0.221 / 0.250. MAE **0.003**, también con el orden correcto.
+
+**Dirección del cambio de pool reducido → completo: sí.**
+
+- v3 predecía −0.018 (orden incorrecto). En v3.1, c2′′ pasa de 0 a 0.243 al añadir PubChem, y el pool completo queda por encima de fase1.5, como en el LB (+0.023).
+- **No depende del ajuste:** con los pesos a priori del diagnóstico (0.14 / 0.27 / c2′′ 0.15), las predicciones son 0.212 (fase1.5) < 0.230 (completo).
+
+**Uso:**
+
+- **Para decidir rankers sobre el pool completo:** `mrr_lb_est_v31` en `holdout_v31_s*`, con bootstrap por clúster de c2p y c2q. Sigue valiendo proyectar como 0.250 + Δ frente a la regla.
+- **Para decidir cambios de pool o de candidatos** (p. ej. generación para la clase 3), v3.1 sí sirve, pero con dos cautelas:
+  - el peso de c3 (0.33) **no está identificado**, porque c3 = 0 en las tres submissions;
+  - los pesos se recalibrarán cuando llegue un LB con c3 > 0.
+
+**Exclusiones para el encoder / generador:** `data/artifacts/encoder_excl_v31.json` (job 2247499) cubre las verdades de v2, v3 y v3.1 (todas las clases) más los vecinos ≥ 0.85 de las verdades que no son c1: 17,178 identidades (5,911 verdades y 11,267 vecinos). Con esa exclusión, los modelos quedan fuera de muestra en v3.1.
