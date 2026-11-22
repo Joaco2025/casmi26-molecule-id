@@ -67,6 +67,10 @@ def process(task):
     rec['gen_has_truth'] = bool(truth is not None and any(identity(s) == truth for s in gen_order))
     rec['gen_dn_has_truth'] = bool(truth is not None and any(identity(s) == truth for s in gen_all))
     rec['n_dn'] = int((both_dn['gen_source'] == 1).sum())
+    pool_rows = both[both['is_generated'] == 0]
+    rec.update(lib_cos_max=float(frame['lib_cos'].max()) if len(frame) else 0.0,
+               nb_mcos_max=float(neigh['mcos'].max()) if len(neigh) else 0.0,
+               pool_enc_max=float(pool_rows['enc_tani'].max()) if len(pool_rows) else 0.0)
     return rec
 
 
