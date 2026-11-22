@@ -27,5 +27,7 @@ fi
 echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) base=$BASE"
 # shellcheck disable=SC2086
 .venv/bin/python scripts/ltr_sweep_summary.py --data "$DATA" --base "$BASE" --runs $RUNS \
-  --holdout-fold "${HOLDOUT_FOLD:-4}" --out "$OUT"
+  --holdout-fold "${HOLDOUT_FOLD:-4}" --out "$OUT" \
+  --rw-molecules "${RW_MOLS:-$ROOT/runs/diagnose_test_vs_harness/report_molecules_job2247329.parquet}" \
+  --rw-prior "${RW_PRIOR:-$ROOT/runs/diagnose_test_vs_harness/prior_samples_job2247301.parquet}"
 echo "fin=$(date -Is)"

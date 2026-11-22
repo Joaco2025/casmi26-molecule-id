@@ -453,3 +453,39 @@ def test_select_respects_c1_tolerance():
             {'tag': 'z', 'sel_lb': 0.44, 'sel_c1': 0.92}]
     assert sw.select(rows, {'sel_c1': 0.915})['tag'] == 'y'
     assert sw.select(rows, {'sel_c1': 0.99}) is None
+
+
+def test_reweight_weights_reproduce_post_stratified_mean():
+    sw = _sw()
+    rng = np.random.default_rng(0)
+    h_pct, h_tani = rng.uniform(0, 1, 200), rng.uniform(0, 1, 200)
+    h_val = (h_pct > 0.9) * 1.0 + rng.uniform(0, 0.1, 200)
+    t_pct, t_tani = rng.uniform(0, 0.95, 300), rng.uniform(0, 0.8, 300)
+    w = sw.reweight_weights(h_pct, h_tani, t_pct, t_tani)
+    assert w.shape == (200,) and (w >= 0).all() and w.sum() == pytest.approx(1.0)
+    # reference: per target bin, mass x harness mean of that bin (fallback: harness pop bin, then all)
+    hp, tp = np.digitize(h_pct, sw.PCT_EDGES) - 1, np.digitize(t_pct, sw.PCT_EDGES) - 1
+    ht, tt = np.digitize(h_tani, sw.TANI_EDGES) - 1, np.digitize(t_tani, sw.TANI_EDGES) - 1
+    ref = 0.0
+    for bp in np.unique(tp):
+        for bt in np.unique(tt):
+            mass = np.mean((tp == bp) & (tt == bt))
+            if mass == 0:
+                continue
+            sel = (hp == bp) & (ht == bt)
+            if not sel.any():
+                sel = hp == bp
+            if not sel.any():
+                sel = np.ones(200, bool)
+            ref += mass * h_val[sel].mean()
+    assert float(w @ h_val) == pytest.approx(ref)
+
+
+def test_weighted_bootstrap_diff():
+    sw = _sw()
+    ra = {'a': 0.0, 'b': 1.0, 'c': 0.5}
+    rb = {'a': 1.0, 'b': 1.0, 'c': 0.5}
+    w = {'a': 0.5, 'b': 0.25, 'c': 0.25}
+    r = sw.weighted_bootstrap(ra, rb, w, clusters={})
+    assert r['diff'] == pytest.approx(0.5) and r['lo'] <= 0.5 <= r['hi']
+    assert sw.weighted_mean(rb, w) == pytest.approx(0.5 + 0.25 + 0.125)
