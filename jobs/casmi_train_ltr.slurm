@@ -11,13 +11,13 @@
 #SBATCH -e logs/%x_%j.err
 
 # Phase 2, Task 5: out-of-fold LambdaRank vs the rule ranker (cluster bootstrap), 4 configurations, final model for M1.
-# DATA (env, default data/artifacts/ltr_data_2247069) holds rows_*/molecules_*/recall.json; K comes from its recall.json.
+# DATA (env, default data/artifacts/ltr_data_2247098, the Task-3 dataset) holds rows_*/molecules_*/recall.json; K comes from its recall.json.
 # Outputs: reports/ltr_oof_<tag>[_rr].json, runs/$ID/ltr_noenc (M1 trained on all groups).
 set -euo pipefail
 ROOT=${CASMI_ROOT:-$HOME/casmi26}
 cd "$ROOT/code"
 ID=${SLURM_JOB_ID:?}
-DATA=${DATA:-data/artifacts/ltr_data_2247069}
+DATA=${DATA:-data/artifacts/ltr_data_2247098}
 [ -s "$DATA/recall.json" ] || { echo "missing $DATA/recall.json" >&2; exit 1; }
 K=$(.venv/bin/python -c "import json,sys; print(json.load(open(sys.argv[1]))['K'])" "$DATA/recall.json")
 THREADS=${SLURM_CPUS_PER_TASK:-32}

@@ -13,7 +13,7 @@
 # Phase 2, Task 10: encoder predictions on the 5 holdout seeds (CPU), enc_* features added to the Task-3 LTR dataset
 # without recomputing frames, then OOF LambdaRank: M1 (control, must match Task 5), M2, M2-coco, M2-std.
 # Env: ENC_MODEL (required: encoder dir with encoder.pt + encoder.json, e.g. runs/<train job>/encoder/best),
-#      DATA (default data/artifacts/ltr_data_2247069).
+#      DATA (default data/artifacts/ltr_data_2247098, the Task-3 dataset without enc_*).
 # Outputs: data/artifacts/enc_pred_$ID/, data/artifacts/ltr_data_enc_$ID/, reports/ltr_oof_<tag>_job$ID[_rr].json,
 # runs/$ID/ltr_enc (M2 trained on all groups). Never overwrites an artifact dir.
 set -euo pipefail
@@ -21,7 +21,7 @@ ROOT=${CASMI_ROOT:-$HOME/casmi26}
 cd "$ROOT/code"
 ID=${SLURM_JOB_ID:?}
 ENC_MODEL=${ENC_MODEL:?set ENC_MODEL to the trained encoder dir}
-DATA=${DATA:-data/artifacts/ltr_data_2247069}
+DATA=${DATA:-data/artifacts/ltr_data_2247098}
 PRED_DEST="data/artifacts/enc_pred_${ID}"
 DATA_DEST="data/artifacts/ltr_data_enc_${ID}"
 [ -s "$ENC_MODEL/encoder.pt" ] && [ -s "$ENC_MODEL/encoder.json" ] || { echo "no encoder in $ENC_MODEL" >&2; exit 1; }
