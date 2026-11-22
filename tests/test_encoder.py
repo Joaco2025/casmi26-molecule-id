@@ -367,3 +367,25 @@ def test_fit_select_by_cos_and_save_last(tiny_library, tmp_path):
     assert best['select_by'] == 'val_cos' and best['epoch'] == res['best']['epoch']
     assert last['epoch'] == h[-1]['epoch']
     load_encoder(tmp_path / 'enc' / 'last')
+
+
+class _StubEncoder2(_StubEncoder):
+    def forward(self, mz, it, mask, prec, adduct, mode):
+        return -2.0 * super().forward(mz, it, mask, prec, adduct, mode)
+
+
+def test_predict_encoder_ensemble_averages_spectrum_probs():
+    import pandas as pd
+    from conftest import CAFF_FRAGS, CAFF_INTS
+    mod = _load_predict_script()
+    q = pd.DataFrame([dict(molecule_id='a', ms2_mzs=np.array(CAFF_FRAGS, float),
+                           ms2_normalized_intensities=np.array(CAFF_INTS, float), adduct='[M+H]+',
+                           ionization_mode='positive', precursor_mz=p) for p in (196.0, 198.0)])
+    single = mod.predict_molecules(_StubEncoder(), q, device='cpu')
+    one = mod.predict_molecules([_StubEncoder()], q, device='cpu')
+    np.testing.assert_array_equal(np.stack(single['probs']), np.stack(one['probs']))
+    out = mod.predict_molecules([_StubEncoder(), _StubEncoder2()], q, device='cpu')
+    sig = lambda x: 1 / (1 + np.exp(-x))
+    s = np.array([1.0, -1.0, 2.0, 0.0])
+    want = np.mean([(sig((p - 195) * s) + sig(-2 * (p - 195) * s)) / 2 for p in (196.0, 198.0)], axis=0)
+    np.testing.assert_allclose(out['probs'].iat[0].astype(np.float32), want, atol=2e-3)

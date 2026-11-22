@@ -16,12 +16,14 @@ from casmi.encoder_data import query_tokens  # noqa: E402
 
 
 def predict_molecules(model, queries: pd.DataFrame, device='cpu', batch=1024) -> pd.DataFrame:
-    """molecule_id, probs (float16 array per molecule). Molecules without a non-empty spectrum are absent."""
+    """molecule_id, probs (float16 array per molecule). Molecules without a non-empty spectrum are absent.
+    `model` may be a list of encoders: their per-spectrum probabilities are averaged (ensemble)."""
     from casmi.encoder import predict_probs   # lazy: torch is heavy
+    models = model if isinstance(model, (list, tuple)) else [model]
     tokens, mids = query_tokens(queries)
     if len(mids) == 0:
         return pd.DataFrame({'molecule_id': pd.Series([], dtype=object), 'probs': pd.Series([], dtype=object)})
-    p = predict_probs(model, tokens, batch=batch, device=device).astype(np.float64)
+    p = sum(predict_probs(m, tokens, batch=batch, device=device).astype(np.float64) for m in models) / len(models)
     codes, uniq = pd.factorize(mids)
     total = np.zeros((len(uniq), p.shape[1]))
     np.add.at(total, codes, p)
@@ -46,14 +48,15 @@ def write_predictions(parts, path) -> None:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--model', required=True, help='encoder dir (encoder.pt + encoder.json)')
+    ap.add_argument('--model', required=True, nargs='+',
+                    help='encoder dir(s) (encoder.pt + encoder.json); several = ensemble (mean of probabilities)')
     ap.add_argument('--queries', nargs='+', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--device', default='cpu', choices=['cpu', 'cuda'])
     ap.add_argument('--batch', type=int, default=256)
     args = ap.parse_args()
     from casmi.encoder import load_encoder
-    model, _ = load_encoder(args.model, args.device)
+    model = [load_encoder(d, args.device)[0] for d in args.model]
     parts = []
     for q in args.queries:
         df = predict_molecules(model, pd.read_parquet(q), args.device, args.batch)
