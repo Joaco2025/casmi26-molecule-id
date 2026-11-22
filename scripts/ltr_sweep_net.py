@@ -19,8 +19,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from casmi.metric import identity  # noqa: E402
-from casmi.netfeat import NET_BASE, query_set_features, spectral_network  # noqa: E402
-from casmi.ranker import SHORTLIST, assemble  # noqa: E402
+from casmi.netfeat import NET_BASE, query_set_features, spectral_network, top_prefix  # noqa: E402
+from casmi.ranker import SHORTLIST  # noqa: E402
 
 VARIANTS = ('std', 'honest')
 QCOLS = ['molecule_id', 'ms2_mzs', 'ms2_normalized_intensities', 'precursor_mz', 'ionization_mode']
@@ -93,7 +93,7 @@ def main():
                 feats[v][p] = f[mid].to_numpy(np.float32)
             st[f't_features_{v}_s'] = time.time() - t1
             # label diagnostics (not features): neighbour top-1 == query truth
-            top1 = {m: (assemble(fi, fr['smiles'].head(SHORTLIST).tolist())[:1] or [None])[0]
+            top1 = {m: (top_prefix(fi, fr['smiles'].head(SHORTLIST).tolist(), 1) or [None])[0]
                     for m, (fi, fr) in frames.items()}
             id1 = {m: identity(s) if s else None for m, s in top1.items()}
             hit = [any(id1.get(j) is not None and id1.get(j) == truth.get(m) for j, _ in network[m])

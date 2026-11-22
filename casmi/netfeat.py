@@ -14,7 +14,8 @@ import numpy as np
 import pandas as pd
 
 from .fingerprints import morgan_packed, tanimoto_matrix
-from .ranker import SHORTLIST, assemble
+from .metric import identity
+from .ranker import SHORTLIST
 from .spectra import _modified_cosine, clean_peaks
 
 THRESHOLD = 0.6
@@ -115,9 +116,23 @@ def _cand_fps(frame: pd.DataFrame) -> np.ndarray:
     return np.ascontiguousarray(fps)
 
 
+def top_prefix(first: list, ordered: list, n_top: int = N_TOP) -> list:
+    """assemble(first, ordered)[:n_top] without canonicalising the whole shortlist: stops after n_top outputs."""
+    out, seen = [], set()
+    for smi in (list(first) + list(ordered))[:SHORTLIST]:
+        key = identity(smi)
+        if key is None or key in seen:
+            continue
+        seen.add(key)
+        out.append(smi)
+        if len(out) == n_top:
+            break
+    return out
+
+
 def top_fps(first: list, frame: pd.DataFrame, n_top: int = N_TOP) -> np.ndarray:
     """Packed Morgan of the molecule's first n_top rule outputs (`first` prefix, then the frame order)."""
-    top = assemble(list(first), frame['smiles'].head(SHORTLIST).tolist())[:n_top]
+    top = top_prefix(first, frame['smiles'].head(SHORTLIST).tolist(), n_top)
     return morgan_packed(top) if top else np.zeros((0, 32), np.uint64)
 
 

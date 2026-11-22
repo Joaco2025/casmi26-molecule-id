@@ -124,3 +124,16 @@ def test_drop_same_ident_removes_only_shared_truth_pairs():
     net = {'a': [('b', 0.9), ('c', 0.7)], 'b': [('a', 0.9)], 'c': [('a', 0.7)]}
     out = sn.drop_same_ident(net, {'a': 'X', 'b': 'X', 'c': 'Y'})
     assert out == {'a': [('c', 0.7)], 'b': [], 'c': [('a', 0.7)]}
+
+
+def test_top_prefix_matches_assemble_and_stops_early(monkeypatch):
+    from casmi import netfeat
+    from casmi.ranker import assemble
+    first = ['OCC', 'CCO']                    # same identity twice
+    ordered = ['CCN', 'CCO', 'CCC', 'CCCC', 'CCCl'] + ['C' * i for i in range(5, 60)]
+    assert netfeat.top_prefix(first, ordered, 3) == assemble(first, ordered)[:3]
+    calls = []
+    real = netfeat.identity
+    monkeypatch.setattr(netfeat, 'identity', lambda s: calls.append(s) or real(s))
+    netfeat.top_prefix(first, ordered, 3)
+    assert len(calls) <= 5                    # never canonicalises the whole shortlist
