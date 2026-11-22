@@ -22,6 +22,8 @@ ID=${SLURM_JOB_ID:?}
 MODEL=${MODEL:?set MODEL to a generator dir}
 OUT="$ROOT/runs/$ID/gen_eval"
 mkdir -p "$OUT"
+# Snapshot the model first: a still-training job may overwrite best/ while we read it.
+cp -a "$MODEL" "$ROOT/runs/$ID/model" && MODEL="$ROOT/runs/$ID/model"
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) model=$MODEL args=${ARGS:-}"
 # shellcheck disable=SC2086
