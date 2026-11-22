@@ -22,6 +22,7 @@ def main():
     ap.add_argument('--mols', required=True)
     ap.add_argument('--base', default='G-nopop2')
     ap.add_argument('--gd', default='GD-nopop')
+    ap.add_argument('--sec', type=float, default=None, help='de novo seconds per molecule (overrides mols.parquet)')
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     df = pd.read_parquet(a.rows)
@@ -30,7 +31,7 @@ def main():
     key = [f'{s}:{m}' for s, m in zip(df['seed'], df['molecule_id'])]
     cls_of = dict(zip(key, [CLASS_KEYS_V31[int(c)] for c in df['cls']]))
     cluster = dict(zip(key, [t if isinstance(t, str) else k for t, k in zip(df['truth'], key)]))
-    sec = float(df['sec'].mean())
+    sec = a.sec if a.sec is not None else float(df['sec'].mean())
     base = dict(zip(key, df[f'rr:{a.base}']))
     gates = {'all': np.ones(len(df), bool)}
     for t in (0.5, 0.6, 0.7, 0.8):
