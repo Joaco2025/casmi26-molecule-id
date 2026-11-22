@@ -196,6 +196,8 @@ def ltr_order(first, frame, ltr, exclude_ident=None, enc_probs=None):
     without a usable spectrum) they are 0, the same value the training rows of such molecules got."""
     if getattr(ltr, '_disabled_pid', None) == os.getpid():   # latched: one warning and one attempt per process
         return assemble(first, frame['smiles'].tolist(), exclude_ident)
+    if len(frame) == 0:   # nothing to rescore: rule order, not a model failure (no latch)
+        return assemble(first, frame['smiles'].tolist(), exclude_ident)
     try:
         from casmi.ltr import ENC_FEATURES, add_relative, encoder_features, rerank   # lazy: lightgbm only with a model
         head = frame.iloc[:ltr.k].assign(_grp=0)

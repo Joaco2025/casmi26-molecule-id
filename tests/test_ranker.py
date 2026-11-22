@@ -375,3 +375,23 @@ def test_rank_molecule_bad_enc_probs_falls_back_to_rule(tiny_library, isomer_poo
     rule = rank_molecule(caffeine_group, tiny_library, isomer_pool_index)
     enc = _EncStub(['enc_cos'])
     assert rank_molecule(caffeine_group, tiny_library, isomer_pool_index, ltr=enc, enc_probs=np.zeros(5)) == rule
+
+
+def test_ltr_empty_frame_uses_rule_without_latching():
+    from casmi.ranker import ltr_order
+    calls = []
+
+    class EmptyRaises(_StubLTR):
+        def predict(self, frame):
+            calls.append(len(frame))
+            if not len(frame):
+                raise ValueError('empty input')   # a real booster may reject 0 rows
+            return np.zeros(len(frame))
+
+    stub = EmptyRaises({})
+    empty = pd.DataFrame({'smiles': [], 'rule_rank': [], 'pop': [], 'fp_row': []})
+    assert ltr_order(['CCO'], empty, stub) == ['CCO']
+    assert getattr(stub, '_disabled_pid', None) is None and calls == []   # no latch for a molecule without rows
+    frame = pd.DataFrame({'smiles': ['CCC', 'CCCC'], 'rule_rank': [0., 1.], 'pop': [1., 0.], 'fp_row': [0, 1]})
+    ltr_order([], frame, stub)
+    assert calls == [2]   # the model is still used for the next molecule
