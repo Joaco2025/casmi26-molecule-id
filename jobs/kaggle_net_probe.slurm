@@ -53,13 +53,11 @@ EOF
 
 echo "--- kaggle CLI install"
 if curl -sSf -o /dev/null --max-time 20 https://pypi.org/simple/kaggle/; then
-  if [ ! -x "$KVENV/bin/kaggle" ]; then
-    .venv/bin/python -m venv "$KVENV" && \
-    PIP_CERT="$CA" "$KVENV/bin/pip" install --quiet --upgrade pip && \
-    PIP_CERT="$CA" "$KVENV/bin/pip" install --quiet kaggle || echo "pip install FAILED"
-  else
-    echo "already installed at $KVENV"
-  fi
+  [ -x "$KVENV/bin/pip" ] || .venv/bin/python -m venv "$KVENV"
+  # kaggle 2.2.5 imports `six` without declaring it (ModuleNotFoundError at startup, job 2247506): install it too.
+  PIP_CERT="$CA" "$KVENV/bin/pip" install --quiet --upgrade pip && \
+  PIP_CERT="$CA" "$KVENV/bin/pip" install --quiet kaggle six || echo "pip install FAILED"
+  "$KVENV/bin/python" -I -c "import kaggle.cli" && echo "import kaggle.cli OK" || echo "import kaggle.cli FAILED"
   "$KVENV/bin/pip" show kaggle 2>/dev/null | grep -E '^(Name|Version):' || true
   "$KVENV/bin/pip" freeze 2>/dev/null > "$KVENV/freeze.txt" && echo "freeze -> $KVENV/freeze.txt"
 else
