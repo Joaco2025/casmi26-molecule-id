@@ -232,3 +232,29 @@ def paired_bootstrap_by_class(rr_a: dict, rr_b: dict, classes: dict, n: int = 20
         b = {m: v for m, v in rr_b.items() if m in mols}
         out[key] = {**paired_bootstrap(a, b, n=n, seed=seed, clusters=clusters), 'n': len(set(a) & set(b))}
     return out
+
+
+def seed_of(path) -> int:
+    """Seed of a holdout dir named ..._s<seed> (0 when absent)."""
+    import re
+    m = re.search(r'_s(\d+)/?$', str(path))
+    return int(m.group(1)) if m else 0
+
+
+def load_enc_pred(paths) -> dict:
+    """{(seed, molecule_id): probs float32 (2048,)} from predict_encoder.py parquets; the seed is read from the
+    `source` path (.../holdout_v2_s<seed>/queries.parquet), so one prediction serves both variants of that seed.
+    The stored float16 values are cast to float32, exactly as the LTR training rows and infer.py see them."""
+    import pyarrow.parquet as pq
+    out = {}
+    for path in paths:
+        t = pq.read_table(path)
+        probs = t.column('probs').combine_chunks()
+        width = len(probs.values) // len(probs) if len(probs) else 0
+        mat = probs.values.to_numpy(zero_copy_only=False).astype(np.float32).reshape(len(probs), width)
+        for src, mid, p in zip(t.column('source').to_pylist(), t.column('molecule_id').to_pylist(), mat):
+            key = (seed_of(Path(src).parent), mid)
+            if key in out:
+                raise ValueError(f'duplicate prediction for seed {key[0]} molecule {mid}')
+            out[key] = p
+    return out

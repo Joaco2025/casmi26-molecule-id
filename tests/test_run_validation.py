@@ -24,3 +24,25 @@ def test_cluster_of_uses_identity_of_truth_across_holdouts():
     q2 = pd.DataFrame({'molecule_id': ['a'], 'cls': [2], 'truth_smiles': ['OCC']})
     cl = rv.cluster_of([Holdout(queries=q1), Holdout(queries=q2)])
     assert cl['0:a'] == cl['1:a'] != cl['0:b']
+
+
+def test_enc_args_refuse_enc_model_without_predictions():
+    feats = ['pop', 'enc_cos', 'enc_tani']
+    assert 'enc-pred' in rv.enc_args_error(feats, None)
+    assert rv.enc_args_error(feats, ['p.parquet']) is None
+    assert rv.enc_args_error(['pop'], None) is None
+    assert 'enc-pred' in rv.enc_args_error(['pop'], ['p.parquet'])   # predictions for a model that ignores them
+
+
+def test_enc_probs_for_holdout_uses_seed_of_path():
+    import numpy as np
+    enc = {(3, 'm1'): np.ones(4, np.float32)}
+    assert rv.enc_probs_for(enc, 'data/artifacts/holdout_v2h_s3', 'm1') is enc[(3, 'm1')]
+    assert rv.enc_probs_for(enc, 'data/artifacts/holdout_v2h_s3', 'm2') is None
+    assert rv.enc_probs_for(enc, 'data/artifacts/holdout_v2h_s0', 'm1') is None
+    assert rv.enc_probs_for(None, 'data/artifacts/holdout_v2h_s3', 'm1') is None
+
+
+def test_enc_feature_names_match_ltr():
+    from casmi.ltr import ENC_FEATURES
+    assert tuple(ENC_FEATURES) == rv.ENC_FEATURE_NAMES

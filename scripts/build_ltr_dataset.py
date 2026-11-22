@@ -13,7 +13,6 @@ import argparse
 import json
 import logging
 import multiprocessing as mp
-import re
 import sys
 import time
 from pathlib import Path
@@ -30,7 +29,7 @@ from casmi.candidates import CandidateIndex  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import BASE_FEATURES, RankWeights, candidate_frame  # noqa: E402
-from casmi.validation import CLASS_KEYS, Holdout  # noqa: E402
+from casmi.validation import CLASS_KEYS, Holdout, load_enc_pred, seed_of  # noqa: E402,F401 (re-exported)
 
 log = logging.getLogger(__name__)
 RECALL_KS = [25, 100, 200, 300, 500, 1000]
@@ -41,11 +40,6 @@ _STATE = {}
 def _formula(smiles):
     mol = Chem.MolFromSmiles(smiles) if isinstance(smiles, str) else None
     return CalcMolFormula(mol) if mol is not None else None
-
-
-def seed_of(path) -> int:
-    m = re.search(r'_s(\d+)/?$', str(path))
-    return int(m.group(1)) if m else 0
 
 
 def molecule_rows(group, holdout, mid, lib, idx, weights, analogs, tau, k_max):
@@ -179,24 +173,6 @@ def concat_rows(frames) -> pd.DataFrame:
     for f in frames:
         f.attrs = {}
     return pd.concat(frames, ignore_index=True)
-
-
-def load_enc_pred(paths) -> dict:
-    """{(seed, molecule_id): probs float32 (2048,)} from predict_encoder.py parquets; the seed is read from the
-    `source` path (.../holdout_v2_s<seed>/queries.parquet), so one prediction serves both variants of that seed."""
-    import pyarrow.parquet as pq
-    out = {}
-    for path in paths:
-        t = pq.read_table(path)
-        probs = t.column('probs').combine_chunks()
-        width = len(probs.values) // len(probs) if len(probs) else 0
-        mat = probs.values.to_numpy(zero_copy_only=False).astype(np.float32).reshape(len(probs), width)
-        for src, mid, p in zip(t.column('source').to_pylist(), t.column('molecule_id').to_pylist(), mat):
-            key = (seed_of(Path(src).parent), mid)
-            if key in out:
-                raise ValueError(f'duplicate prediction for seed {key[0]} molecule {mid}')
-            out[key] = p
-    return out
 
 
 def add_enc_features(rows: pd.DataFrame, fps: np.ndarray, probs: dict) -> pd.DataFrame:

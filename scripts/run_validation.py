@@ -21,7 +21,8 @@ from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import RankWeights, rank_molecule  # noqa: E402
 from casmi.submit import make_submission  # noqa: E402
-from casmi.validation import CLASS_KEYS, Holdout, evaluate, paired_bootstrap, paired_bootstrap_by_class  # noqa: E402
+from casmi.validation import (CLASS_KEYS, Holdout, evaluate, load_enc_pred, paired_bootstrap,  # noqa: E402
+                             paired_bootstrap_by_class, seed_of)
 
 
 def aggregate(per_holdout: list) -> dict:
@@ -53,6 +54,28 @@ def write_rr(rr_all: dict, path) -> None:
     Path(path).write_text(json.dumps(out))
 
 
+ENC_FEATURE_NAMES = ('enc_cos', 'enc_tani', 'enc_cos_rel', 'enc_tani_rel')   # = casmi.ltr.ENC_FEATURES (no lightgbm here)
+
+
+def enc_args_error(features, enc_pred):
+    """Error text when --enc-pred does not fit the --ltr model, else None: a model with encoder features needs the
+    predictions (without them every enc_* would silently be 0), and predictions for a model without them are a
+    mistaken invocation."""
+    wants = any(f in ENC_FEATURE_NAMES for f in features)
+    if wants and not enc_pred:
+        return 'the --ltr model uses encoder features: pass --enc-pred (predict_encoder.py parquets of these holdouts)'
+    if enc_pred and not wants:
+        return '--enc-pred given but the --ltr model has no encoder features'
+    return None
+
+
+def enc_probs_for(enc, holdout_path, molecule_id):
+    """Encoder probabilities of `molecule_id` in the holdout at `holdout_path` (seed from its _s<seed> suffix)."""
+    if enc is None:
+        return None
+    return enc.get((seed_of(holdout_path), molecule_id))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--library', default='data/artifacts/library')
@@ -63,6 +86,8 @@ def main():
     ap.add_argument('--analogs', default=None, help='AnalogIndex dir (required when any analog weight is nonzero)')
     ap.add_argument('--ltr', default=None, help='LTRModel dir: sanity check + timing of the learned reranker; the '
                     'model is trained on these molecules so the numbers are in-sample and NOT for decisions')
+    ap.add_argument('--enc-pred', nargs='+', default=None, help='predict_encoder.py parquets (source = '
+                    '.../holdout_*_s<seed>/queries.parquet): encoder probabilities passed to an --ltr model with enc_*')
     ap.add_argument('--tau', type=float, default=0.8)
     ap.add_argument('--workers', type=int, default=12)
     ap.add_argument('--tag', default='full', help='label for the pool used, e.g. full or no-pubchem')
@@ -79,6 +104,12 @@ def main():
         from casmi.ltr import LTRModel   # lazy: lightgbm only when asked; booster loads per worker process
         ltr = LTRModel.load(args.ltr)
         print('WARNING --ltr: in-sample sanity check, do not use these numbers to choose a ranker', flush=True)
+    err = enc_args_error(ltr.features if ltr is not None else [], args.enc_pred)
+    if err:
+        ap.error(err)
+    enc = load_enc_pred(args.enc_pred) if args.enc_pred else None
+    if enc is not None:
+        print(f'enc-pred: {len(enc)} (seed, molecule) predictions', flush=True)
     holdouts = [(p, Holdout.load(p)) for p in args.holdouts]
 
     report = {'tag': args.tag, 'tau': args.tau, 'holdouts': args.holdouts, 'results': {}}
@@ -89,11 +120,12 @@ def main():
     for spec, w in configs:
         per_holdout, rr_all[spec] = {}, {}
         for i, (path, h) in enumerate(holdouts):
-            def rank(g, h=h, w=w):
+            def rank(g, h=h, w=w, path=path):
                 m = g['molecule_id'].iat[0]
                 return rank_molecule(g, lib, idx, tau=args.tau, exclude_rows=h.exclude_rows.get(m),
                                      exclude_ik14=h.exclude_ik14.get(m), exclude_ident=h.exclude_ident.get(m),
-                                     weights=w, analogs=analogs, exclude_lib_ik=h.exclude_lib_ik.get(m), ltr=ltr)
+                                     weights=w, analogs=analogs, exclude_lib_ik=h.exclude_lib_ik.get(m), ltr=ltr,
+                                     enc_probs=enc_probs_for(enc, path, m))
             ids = pd.DataFrame({'molecule_id': h.queries['molecule_id'].unique()})
             t0 = time.time()
             sub = make_submission(h.queries, ids, rank, workers=args.workers)
