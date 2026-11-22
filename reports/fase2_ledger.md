@@ -264,3 +264,10 @@ Lectura: en este pool casi ninguna estructura carece de evidencia PubChem/COCONU
 - `ranker.ltr_order`: frame vacío → orden de la regla sin activar el latch por proceso (el latch solo se activa con excepciones).
 - `train_ltr.write_rr` (muerto) eliminado.
 - Tests: RED job 2247210 (10 fallos nuevos), GREEN 2247211 (106 passed), suite completa 2247213 (241 passed).
+
+## Submission final (tras la revisión de la rama)
+
+- Staging `kaggle/assets/v2026-11-21-fase2b` con el código final (commit 72e7318); pack job 2247225 → `runs/2247225/casmi26_submission_v2026-11-21-fase2b.zip` (2.68 GB, 278 archivos). **Este es el zip a subir**; el de 2247205 queda obsoleto.
+- Timing de verificación (job 2247226, 4 CPU, 30 GB): `ranker=ltr_enc lightgbm=4.7.0 encoder=on`; test visible 400 moléculas en 343 s, padre 2.70 GB, hijo máx. 4.84 GB, `submission valid`; holdout s0 845 en 912 s.
+- Aviso esperado en el log: `ltr model has no recorded weights/tau` (los modelos se entrenaron antes de guardar ese contexto; coinciden con los pesos en uso).
+- Nada enviado a Kaggle: requiere confirmación explícita del usuario y se sube desde el laptop.

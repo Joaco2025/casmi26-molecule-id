@@ -114,11 +114,12 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 | 2247151 | timing de inferencia | **colgó** (libgomp en el fork); corregido en 553cd01 |
 | 2247190 | timing de inferencia (corregido) | 342 s / 919 s; `submission valid` |
 | 2247205 | empaquetado de la submission | zip 2.68 GB |
+| 2247225 / 2247226 | re-empaquetado con el código final (v2026-11-21-fase2b) y timing de verificación | zip 2.68 GB; test 400 mol en 343 s, válido |
 
 ### Artefactos nuevos (`data/artifacts/`, no versionados)
 
 - `holdout_v2h_s*` (holdouts honestos, 5 semillas); `ltr_data_2247098` (candidatos+features); `enc_pred_2247113` y `ltr_data_enc_2247113` (+ features del encoder); `encoder_excl.json` (identidades excluidas del entrenamiento del encoder); `encoder/` (mejor época); `ltr_noenc/` (M1) y `ltr_enc/` (M2).
-- Kaggle: `kaggle/assets/v2026-11-21-fase2` y `runs/2247205/casmi26_submission_v2026-11-21-fase2.zip` (2.68 GB). **No subido, nada enviado a Kaggle.**
+- Kaggle (**usar este**): `kaggle/assets/v2026-11-21-fase2b` y `runs/2247225/casmi26_submission_v2026-11-21-fase2b.zip` (2.68 GB, código final tras la revisión: paridad 0/4225, job 2247214). El zip anterior `runs/2247205/...fase2.zip` queda obsoleto. **No subido, nada enviado a Kaggle.**
 
 ### Siguientes pasos
 
