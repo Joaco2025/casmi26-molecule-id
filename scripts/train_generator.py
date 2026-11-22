@@ -126,9 +126,17 @@ def main():
     hist, best, run_loss, t0 = [], float('inf'), 0.0, time.time()
     n_np_b = int(round(a.batch * frac_np))
     meta = {k: v for k, v in vars(a).items()}
+    total = a.max_steps          # re-estimated from the measured speed so the cosine ends inside --hours
     for step in range(a.max_steps):
+        if step == 1000 and a.max_steps > 2000:
+            rate = 1000 / max(1e-6, time.time() - t0)
+            left = a.hours * 3600 - (time.time() - t_start) - 0.04 * a.hours * 3600   # margin for evaluations
+            total = int(min(a.max_steps, 1000 + rate * max(0.0, left)))
+            print(f'speed {rate:.2f} steps/s -> schedule over {total} steps', flush=True)
+        if step >= total:
+            break
         for pg in opt.param_groups:
-            pg['lr'] = lr_at(step, a.lr, a.warmup, a.max_steps)
+            pg['lr'] = lr_at(step, a.lr, a.warmup, total)
         i_np = tr_np[torch.randint(len(tr_np), (n_np_b,), generator=g, device=dev)]
         i_pub = tr_pub[torch.randint(len(tr_pub), (a.batch - n_np_b,), generator=g, device=dev)]
         probs, form, tok = batch_tensors(D, torch.cat([i_np, i_pub]), noise, g)
@@ -141,7 +149,7 @@ def main():
         opt.step()
         run_loss += float(loss) if step % 50 == 0 else 0.0
         over = (time.time() - t_start) / 3600 > a.hours
-        if (step + 1) % a.eval_every == 0 or step + 1 == a.max_steps or over:
+        if (step + 1) % a.eval_every == 0 or step + 1 == total or over:
             ev = evaluate(model, D, val_idx, noise, vocab, a.n_beam_mols, g, amp)
             rec = {'step': step + 1, 'train_loss': run_loss / max(1, a.eval_every // 50), 'lr': opt.param_groups[0]['lr'],
                    'min': round((time.time() - t0) / 60, 1), **ev}

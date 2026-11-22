@@ -215,8 +215,7 @@ def main():
         smi += df['smiles'].tolist(); isnp.append(df['is_np'].to_numpy(bool))
         fps.append(np.load(d / 'fps.npy')); form.append(np.load(d / 'formula.npy'))
     isnp, fps, form = np.concatenate(isnp), np.concatenate(fps), np.concatenate(form)
-    _, first = np.unique(np.asarray(smi, dtype=object).astype(str), return_index=True)
-    first = np.sort(first)
+    first = np.flatnonzero(~pd.Series(smi).duplicated(keep='first').to_numpy())
     smi = [smi[i] for i in first]
     isnp, fps, form = isnp[first], fps[first], form[first]
     vocab = G.Vocab.build(smi, min_count=args.min_count)
