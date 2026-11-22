@@ -61,8 +61,78 @@ def by_seed(df, posfn):
                 else 0.0) for k in keys}
 
 
+GATE_FEATURES = ['lib_cos_max', 'nb_mcos_max', 'n_neigh', 'n_base', 'base_top1_enc', 'base_max_enc', 'gen_top1_enc',
+                 'gen_top1_mix', 'gen_top1_ana', 'n_gen', 'gate_margin']
+
+
+def loso_gate(df, p, metric, variant='mix'):
+    """Leave-one-seed-out gate: a LightGBM classifier predicts 'the generated top-1 is the truth' (class 3 only can be
+    positive); its threshold is chosen on the training seeds to maximise `metric` of inserting the top-1 at p, then
+    applied to the held-out seed. No truth-derived column is a feature. Returns a bool array aligned with df."""
+    import lightgbm as lgb
+    X = df.assign(gate_margin=df['gen_top1_enc'] - df['base_top1_enc'])[GATE_FEATURES].to_numpy(float)
+    y = ((df['cls'] == 3) & (df[f'gen_rank25_{variant}'] == 1)).to_numpy(int)
+    fire = np.zeros(len(df), bool)
+    params = dict(objective='binary', num_leaves=15, min_data_in_leaf=40, learning_rate=0.05, feature_fraction=0.8,
+                  bagging_fraction=0.8, bagging_freq=1, verbose=-1, seed=0, num_threads=2, deterministic=True)
+    for s in sorted(df['seed'].unique()):
+        tr, te = (df['seed'] != s).to_numpy(), (df['seed'] == s).to_numpy()
+        model = lgb.train(params, lgb.Dataset(X[tr], y[tr]), 200)
+        ptr, pte = model.predict(X[tr]), model.predict(X[te])
+        dtr = df[tr]
+        best_t, best_v = 2.0, -1.0
+        for t in np.unique(np.quantile(ptr, np.linspace(0.5, 0.999, 80))):
+            pos = np.array([pos_insert(L, rb, rg, p, f) for L, rb, rg, f in
+                            zip(dtr['n_base'], dtr['rank_ltr'], dtr[f'gen_rank25_{variant}'], ptr > t)])
+            v = np.mean([class_mrr(g, pos[(dtr['seed'] == ss).to_numpy()])[metric] for ss, g in dtr.groupby('seed')])
+            if v > best_v:
+                best_t, best_v = t, v
+        fire[te] = pte > best_t
+    return fire
+
+
 def fmt(d):
     return ' | '.join(f'{d[k][0]:.4f}' for k in ('c1', 'c2', 'c2b', 'c3', 'lb', 'lb3'))
+
+
+def merge_section(df, summary):
+    """Merge strategies over the baseline list (needs every class)."""
+    print('\n## Merge strategies (mean over holdouts; baseline = LTR M2 in-sample)')
+    print('| strategy | c1 | c2 | c2b | c3 | lb_est | lb_v3 |')
+    print('|---|---|---|---|---|---|---|')
+    strat = {}
+    strat['baseline'] = by_seed(df, lambda g: g['rank_ltr'].to_numpy())
+    for v in ('enc', 'mix', 'ana'):
+        for n in (1, 2, 3, 5, 10, 25):
+            strat[f'tail{n}-{v}'] = by_seed(df, lambda g, n=n, v=v: np.array([
+                pos_tail(L, ng, rb, rg, n) for L, ng, rb, rg in
+                zip(g['n_base'], g[f'n_novel_{v}'], g['rank_ltr'], g[f'gen_rank25_{v}'])]))
+    for d in (-0.1, -0.05, 0.0, 0.05, 0.1):
+        for p in (1, 3, 5, 10):
+            strat[f'insert-enc-d{d:+.2f}-p{p}'] = by_seed(df, lambda g, d=d, p=p: np.array([
+                pos_insert(L, rb, rg, p, (t - b) > d) for L, rb, rg, t, b in
+                zip(g['n_base'], g['rank_ltr'], g['gen_rank25_enc'], g['gen_top1_enc'].fillna(-9), g['base_top1_enc'])]))
+    for p in (1, 2, 3, 5):   # upper bound: a perfect class-3 detector inserting the mix top-1 at p
+        strat[f'oracle-c3-mix-p{p}'] = by_seed(df, lambda g, p=p: np.array([
+            pos_insert(L, rb, rg, p, c == 3) for L, rb, rg, c in
+            zip(g['n_base'], g['rank_ltr'], g['gen_rank25_mix'], g['cls'])]))
+    for metric in ('lb3', 'lb'):
+        for p in (1, 2, 3, 5):
+            df[f'_fire_{metric}_{p}'] = loso_gate(df, p, metric)
+            strat[f'gate-{metric}-mix-p{p}'] = by_seed(df, lambda g, p=p, metric=metric: np.array([
+                pos_insert(L, rb, rg, p, f) for L, rb, rg, f in
+                zip(g['n_base'], g['rank_ltr'], g['gen_rank25_mix'], g[f'_fire_{metric}_{p}'])]))
+            fire = df[f'_fire_{metric}_{p}']
+            print(f'gate-{metric}-mix-p{p}: fires on ' + ', '.join(
+                f'{KEYS[c]} {fire[df["cls"] == c].mean():.3f}' for c in (1, 2, 4, 3)))
+    for k, v in strat.items():
+        if k.startswith(('oracle', 'gate')) or k == 'baseline' or k.startswith('tail') or v['lb'][0] >= strat['baseline']['lb'][0] - 0.002:
+            print(f'| {k} | {fmt(v)} |')
+    summary['strategies'] = strat
+    best = max(strat, key=lambda k: strat[k]['lb'][0] if not k.startswith('oracle') else -1)
+    print(f'best by lb_est: {best} {fmt(strat[best])}')
+    best3 = max(strat, key=lambda k: strat[k]['lb3'][0] if not k.startswith('oracle') else -1)
+    print(f'best by lb_v3 (no oracle): {best3} {fmt(strat[best3])}')
 
 
 def main():
@@ -123,27 +193,10 @@ def main():
         summary['hit_parent_src'] = hits['hit_parent_src'].value_counts().to_dict()
 
     # ---------------- merge strategies
-    print('\n## Merge strategies (mean over holdouts; baseline = LTR M2 in-sample)')
-    print('| strategy | c1 | c2 | c2b | c3 | lb_est | lb_v3 |')
-    print('|---|---|---|---|---|---|---|')
-    strat = {}
-    strat['baseline'] = by_seed(df, lambda g: g['rank_ltr'].to_numpy())
-    for v in ('enc', 'mix', 'ana'):
-        for n in (1, 2, 3, 5, 10, 25):
-            strat[f'tail{n}-{v}'] = by_seed(df, lambda g, n=n, v=v: np.array([
-                pos_tail(L, ng, rb, rg, n) for L, ng, rb, rg in
-                zip(g['n_base'], g[f'n_novel_{v}'], g['rank_ltr'], g[f'gen_rank25_{v}'])]))
-    for d in (-0.1, -0.05, 0.0, 0.05, 0.1):
-        for p in (1, 3, 5, 10):
-            strat[f'insert-enc-d{d:+.2f}-p{p}'] = by_seed(df, lambda g, d=d, p=p: np.array([
-                pos_insert(L, rb, rg, p, (t - b) > d) for L, rb, rg, t, b in
-                zip(g['n_base'], g['rank_ltr'], g['gen_rank25_enc'], g['gen_top1_enc'].fillna(-9), g['base_top1_enc'])]))
-    for k, v in strat.items():
-        if k == 'baseline' or k.startswith('tail') or v['lb'][0] >= strat['baseline']['lb'][0] - 0.002:
-            print(f'| {k} | {fmt(v)} |')
-    summary['strategies'] = strat
-    best = max(strat, key=lambda k: strat[k]['lb'][0])
-    print(f'best by lb_est: {best} {fmt(strat[best])}')
+    if df["cls"].nunique() == 1:
+        print("single-class input: merge strategies skipped")
+    else:
+        merge_section(df, summary)
 
     # ---------------- runtime
     print('\n## Runtime per molecule (s, one core)')

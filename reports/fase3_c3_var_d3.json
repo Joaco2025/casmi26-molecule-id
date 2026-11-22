@@ -1,0 +1,262 @@
+{
+ "n": {
+  "c3": 1000
+ },
+ "reach": {
+  "c3:tani_analog_top1": {
+   "mean": 0.2936988904271275,
+   "ge05": 0.272,
+   "ge07": 0.007,
+   "ge085": 0.003,
+   "eq1": 0.003
+  },
+  "c3:tani_analog_max": {
+   "mean": 0.378201373655349,
+   "ge05": 0.415,
+   "ge07": 0.011,
+   "ge085": 0.003,
+   "eq1": 0.003
+  },
+  "c3:tani_samef_top10": {
+   "mean": 0.5152593328915537,
+   "ge05": 0.548,
+   "ge07": 0.32,
+   "ge085": 0.142,
+   "eq1": 0.072
+  },
+  "c3:tani_samef_top50": {
+   "mean": 0.5679629177004099,
+   "ge05": 0.633,
+   "ge07": 0.398,
+   "ge085": 0.169,
+   "eq1": 0.089
+  },
+  "c3:tani_samef_all": {
+   "mean": 0.630497605971992,
+   "ge05": 0.767,
+   "ge07": 0.478,
+   "ge085": 0.185,
+   "eq1": 0.098
+  },
+  "c3:tani_lib_top5": {
+   "mean": 0.19358813309296966,
+   "ge05": 0.156,
+   "ge07": 0.003,
+   "ge085": 0.0,
+   "eq1": 0.0
+  },
+  "c3:tani_base_top25": {
+   "mean": 0.563979268424213,
+   "ge05": 0.605,
+   "ge07": 0.367,
+   "ge085": 0.16,
+   "eq1": 0.089
+  },
+  "c3:tani_parent_max": {
+   "mean": 0.538217210829258,
+   "ge05": 0.578,
+   "ge07": 0.294,
+   "ge085": 0.143,
+   "eq1": 0.077
+  },
+  "c2b:tani_analog_top1": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2b:tani_analog_max": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2b:tani_samef_top10": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2b:tani_samef_top50": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2b:tani_samef_all": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2b:tani_lib_top5": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2b:tani_base_top25": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2b:tani_parent_max": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2:tani_analog_top1": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2:tani_analog_max": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2:tani_samef_top10": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2:tani_samef_top50": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2:tani_samef_all": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2:tani_lib_top5": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2:tani_base_top25": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  },
+  "c2:tani_parent_max": {
+   "mean": NaN,
+   "ge05": NaN,
+   "ge07": NaN,
+   "ge085": NaN,
+   "eq1": NaN
+  }
+ },
+ "recall_c3": {
+  "enc": {
+   "any": 0.325,
+   "@1": 0.072,
+   "@5": 0.121,
+   "@10": 0.138,
+   "@25": 0.173,
+   "@100": 0.234,
+   "@1000": 0.305
+  },
+  "mix": {
+   "any": 0.325,
+   "@1": 0.1,
+   "@5": 0.149,
+   "@10": 0.169,
+   "@25": 0.205,
+   "@100": 0.255,
+   "@1000": 0.314
+  },
+  "ana": {
+   "any": 0.325,
+   "@1": 0.083,
+   "@5": 0.139,
+   "@10": 0.157,
+   "@25": 0.188,
+   "@100": 0.242,
+   "@1000": 0.311
+  },
+  "strict-enc": {
+   "any": 0.263,
+   "@1": 0.068,
+   "@5": 0.115,
+   "@10": 0.131,
+   "@25": 0.161,
+   "@100": 0.208,
+   "@1000": 0.251
+  },
+  "strict-mix": {
+   "any": 0.263,
+   "@1": 0.097,
+   "@5": 0.139,
+   "@10": 0.157,
+   "@25": 0.185,
+   "@100": 0.219,
+   "@1000": 0.258
+  }
+ },
+ "hit_paths": {
+  "methylate+demethylate": 121,
+  "reduce+dehydrogenate": 64,
+  "hydroxylate+dehydroxylate": 48,
+  "glc+deglycosylate": 11,
+  "rha+deglycosylate": 7,
+  "demethylate": 5,
+  "oxo+deoxo": 5,
+  "methylate": 5,
+  "glc+glc": 4,
+  "dehydrogenate": 4,
+  "dehydroxylate+oxo+reduce": 3,
+  "dehydroxylate+oxo+dehydrogenate": 2,
+  "hydroxylate+methylate": 2,
+  "deoxo+hydroxylate+dehydrogenate": 2,
+  "pen+deglycosylate": 2,
+  "demethylate+dehydroxylate": 2,
+  "demethylate+methylate": 2,
+  "methylate+methylate+oxo": 1,
+  "demethylate+demethylate+reduce": 1,
+  "hydroxylate+acetyl": 1
+ },
+ "hit_parent_src": {
+  "base": 271,
+  "analog": 54
+ },
+ "runtime": {
+  "t_base": {
+   "mean": 5.367708348989487,
+   "median": 4.688592314720154,
+   "p95": 11.861649131774897,
+   "max": 18.27439832687378
+  },
+  "t_gen": {
+   "mean": 14.057045157670975,
+   "median": 4.8739941120147705,
+   "p95": 61.887800133228296,
+   "max": 231.62050366401672
+  }
+ }
+}
