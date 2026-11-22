@@ -26,7 +26,7 @@ from casmi.lbstats import class_weighted_bootstrap, weighted_score  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import RankWeights, analog_neighbours, candidate_frame, ltr_order  # noqa: E402
-from casmi.validation import CLASS_KEYS_V3, LB_WEIGHTS_V3, Holdout, load_enc_pred, paired_bootstrap_by_class, seed_of  # noqa: E402
+from casmi.validation import CLASS_KEYS_V31, LB_WEIGHTS_V3, LB_WEIGHTS_V31, Holdout, load_enc_pred, paired_bootstrap_by_class, seed_of  # noqa: E402
 
 G = {}
 
@@ -97,7 +97,7 @@ def main():
     groups = {(s, m): d for s, h in holdouts.items() for m, d in h.queries.groupby('molecule_id', sort=False)}
     tasks = list(groups)
     if args.limit:
-        tasks = [t for s in holdouts for c in (1, 3, 5) for t in
+        tasks = [t for s in holdouts for c in (1, 3, 5, 6) for t in
                  [t for t in tasks if t[0] == s and int(groups[t]['cls'].iat[0]) == c][:args.limit]]
     models = {}
     for spec in args.models:
@@ -131,35 +131,42 @@ def main():
         train_truth |= {identity(s) for s in Holdout.load(p).queries['truth_smiles'].unique()}
     df['in_train_truths'] = df['truth'].isin(train_truth)
     key = [f'{s}:{m}' for s, m in zip(df['seed'], df['molecule_id'])]
-    cls_of = dict(zip(key, [CLASS_KEYS_V3[int(c)] for c in df['cls']]))
+    cls_of = dict(zip(key, [CLASS_KEYS_V31[int(c)] for c in df['cls']]))
     cluster = dict(zip(key, [t if isinstance(t, str) else k for t, k in zip(df['truth'], key)]))
     configs = [c[3:] for c in df.columns if c.startswith('rr:')]
     rr = {c: dict(zip(key, df[f'rr:{c}'].astype(float))) for c in configs}
     report = {'tag': args.tag, 'n': len(df), 'overlap_with_train_truths': {
-        k: float(df.loc[df['cls'] == c, 'in_train_truths'].mean()) for c, k in CLASS_KEYS_V3.items()
+        k: float(df.loc[df['cls'] == c, 'in_train_truths'].mean()) for c, k in CLASS_KEYS_V31.items()
         if (df['cls'] == c).any()}, 'results': {}}
     print('overlap of v3 truths with training truths:', report['overlap_with_train_truths'], flush=True)
-    print('\n| config | c1 | c2p | c3 | lb_v3 (sd seeds) | vs M2 [IC95] | vs M2+tail10 [IC95] |')
-    print('|---|---|---|---|---|---|---|')
+    present = [k for k in ('c1', 'c2p', 'c2q', 'c3') if k in set(cls_of.values())]
+    metrics = {'lb_v3': LB_WEIGHTS_V3, 'lb_v31': LB_WEIGHTS_V31} if 'c2q' in present else {'lb_v3': LB_WEIGHTS_V3}
+
+    def fmt(b):
+        return f'{b["diff"]:+.4f} [{b["lo"]:+.4f}, {b["hi"]:+.4f}]' if b else '-'
     for c in configs:
-        m = {k: float(np.mean([v for kk, v in rr[c].items() if cls_of[kk] == k])) for k in ('c1', 'c2p', 'c3')}
-        per_seed = [weighted_score({kk: v for kk, v in rr[c].items() if kk.startswith(f'{s}:')}, cls_of, LB_WEIGHTS_V3)
-                    for s in sorted(holdouts)]
-        m['lb_v3'] = weighted_score(rr[c], cls_of, LB_WEIGHTS_V3)
-        m['lb_v3_sd'] = float(np.std(per_seed, ddof=1)) if len(per_seed) > 1 else 0.0
+        m = {k: float(np.mean([v for kk, v in rr[c].items() if cls_of[kk] == k])) for k in present}
         e = {'metrics': m}
+        for name, wts in metrics.items():
+            per_seed = [weighted_score({kk: v for kk, v in rr[c].items() if kk.startswith(f'{s}:')}, cls_of, wts)
+                        for s in sorted(holdouts)]
+            m[name] = weighted_score(rr[c], cls_of, wts)
+            m[f'{name}_sd'] = float(np.std(per_seed, ddof=1)) if len(per_seed) > 1 else 0.0
         for base in ('M2', 'M2+tail10'):
             if c != base:
-                e[f'vs_{base}'] = {'lb_v3': class_weighted_bootstrap(rr[base], rr[c], cls_of, LB_WEIGHTS_V3,
-                                                                     n=args.n_boot, clusters=cluster),
-                                   'by_class': paired_bootstrap_by_class(rr[base], rr[c], cls_of, n=args.n_boot,
-                                                                         clusters=cluster)}
+                e[f'vs_{base}'] = {name: class_weighted_bootstrap(rr[base], rr[c], cls_of, wts, n=args.n_boot,
+                                                                  clusters=cluster) for name, wts in metrics.items()}
+                e[f'vs_{base}']['by_class'] = paired_bootstrap_by_class(rr[base], rr[c], cls_of, n=args.n_boot,
+                                                                        clusters=cluster)
         report['results'][c] = e
-
-        def fmt(b):
-            return f'{b["diff"]:+.4f} [{b["lo"]:+.4f}, {b["hi"]:+.4f}]' if b else '-'
-        print(f'| {c} | {m["c1"]:.4f} | {m["c2p"]:.4f} | {m["c3"]:.4f} | {m["lb_v3"]:.4f} ({m["lb_v3_sd"]:.4f}) | '
-              f'{fmt(e.get("vs_M2", {}).get("lb_v3"))} | {fmt(e.get("vs_M2+tail10", {}).get("lb_v3"))} |', flush=True)
+    for name in metrics:
+        print(f'\n### {name}\n| config | ' + ' | '.join(present) + f' | {name} (sd seeds) | vs M2 [IC95] | '
+              'vs M2+tail10 [IC95] |')
+        print('|---' * (len(present) + 4) + '|')
+        for c in configs:
+            e, m = report['results'][c], report['results'][c]['metrics']
+            print(f'| {c} | ' + ' | '.join(f'{m[k]:.4f}' for k in present) + f' | {m[name]:.4f} ({m[name + "_sd"]:.4f})'
+                  f' | {fmt(e.get("vs_M2", {}).get(name))} | {fmt(e.get("vs_M2+tail10", {}).get(name))} |', flush=True)
     for c in configs:
         if c != 'M2':
             bc = report['results'][c]['vs_M2']['by_class']
