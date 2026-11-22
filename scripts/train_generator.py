@@ -96,9 +96,9 @@ def main():
     amp = dev.type == 'cuda' and not a.no_amp
     data = Path(a.data)
     vocab = G.Vocab.from_json((data / 'vocab.json').read_text())
-    tokens = np.load(data / 'tokens.npy', mmap_mode='r')
+    tokens = np.load(data / 'tokens.npy')
     max_len = tokens.shape[1]
-    D = {'tokens': torch.from_numpy(np.ascontiguousarray(tokens)).to(dev),
+    D = {'tokens': torch.from_numpy(tokens).to(dev),
          'fps': torch.from_numpy(np.load(data / 'fps.npy')).to(dev),
          'formula': torch.from_numpy(np.load(data / 'formula.npy').astype(np.int64)).to(dev),
          'is_np': torch.from_numpy(np.load(data / 'is_np.npy')).to(dev)}
@@ -111,6 +111,8 @@ def main():
     val_all = torch.nonzero(split == 1).squeeze(1)
     val_idx = val_all[torch.randperm(len(val_all), generator=g, device=dev)[:a.n_val]]
     frac_np = a.np_weight * len(tr_np) / (a.np_weight * len(tr_np) + len(tr_pub))
+    if len(tr_pub) == 0 or len(tr_np) == 0:      # degenerate data (smoke runs): one pool only
+        tr_np = tr_pub = tr_np if len(tr_np) else tr_pub
     cfg = G.GeneratorConfig(vocab_size=len(vocab.tokens), d_model=a.d_model, n_layers=a.n_layers, n_heads=a.n_heads,
                             d_ff=a.d_ff, n_mem=a.n_mem, dropout=a.dropout, fp_hidden=a.fp_hidden, max_len=max_len)
     model = G.FPDecoder(cfg).to(dev)

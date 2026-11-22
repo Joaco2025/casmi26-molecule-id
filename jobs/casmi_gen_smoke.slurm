@@ -20,7 +20,7 @@ OUT="$ROOT/runs/$ID"
 mkdir -p "$OUT"
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-8}
 echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD)"
-.venv/bin/python scripts/build_generator_data.py --limit-groups 1 --target 200000 --min-count 5 --val-rate 0.01 \
+.venv/bin/python scripts/build_generator_data.py --limit-groups 1 --target 2000000 --min-count 5 --val-rate 0.01 \
   --workers 8 --out "$OUT/gendata"
 .venv/bin/python scripts/train_generator.py --data "$OUT/gendata" --out "$OUT/generator" --device cpu --no-amp \
   --d-model 64 --n-layers 2 --n-heads 4 --d-ff 128 --fp-hidden 128 --batch 32 --max-steps 40 --warmup 10 \
