@@ -13,6 +13,7 @@ import pandas as pd
 
 KEYS = {1: 'c1', 2: 'c2', 3: 'c3', 4: 'c2b'}
 LB = {'c1': 0.16, 'c2b': 0.45, 'c3': 0.39}
+LB3 = {'c1': 0.14, 'c2': 0.27, 'c3': 0.59}   # mrr_lb_est_v3 (diagnose_test_vs_harness; c2 not reweighted here)
 MAXO = 25
 
 
@@ -49,6 +50,7 @@ def class_mrr(df, pos):
         m = (df['cls'] == c).to_numpy()
         out[k] = float(r[m].mean()) if m.any() else 0.0
     out['lb'] = sum(w * out[k] for k, w in LB.items())
+    out['lb3'] = sum(w * out[k] for k, w in LB3.items())
     return out
 
 
@@ -60,7 +62,7 @@ def by_seed(df, posfn):
 
 
 def fmt(d):
-    return ' | '.join(f'{d[k][0]:.4f}' for k in ('c1', 'c2', 'c2b', 'c3', 'lb'))
+    return ' | '.join(f'{d[k][0]:.4f}' for k in ('c1', 'c2', 'c2b', 'c3', 'lb', 'lb3'))
 
 
 def main():
@@ -122,8 +124,8 @@ def main():
 
     # ---------------- merge strategies
     print('\n## Merge strategies (mean over holdouts; baseline = LTR M2 in-sample)')
-    print('| strategy | c1 | c2 | c2b | c3 | lb_est |')
-    print('|---|---|---|---|---|---|')
+    print('| strategy | c1 | c2 | c2b | c3 | lb_est | lb_v3 |')
+    print('|---|---|---|---|---|---|---|')
     strat = {}
     strat['baseline'] = by_seed(df, lambda g: g['rank_ltr'].to_numpy())
     for v in ('enc', 'mix', 'ana'):
