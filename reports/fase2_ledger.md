@@ -152,3 +152,40 @@ Best epoch 18 (min val_bce): val_bce 0.0577, val_cos 0.6308, val_tani@0.5 0.3725
 | 17 | 0.0511 | 0.0577 | 0.6307 | 0.3724 |
 | 18 | 0.0510 | 0.0577 | 0.6308 | 0.3725 |
 | 19 | 0.0510 | 0.0577 | 0.6307 | 0.3726 |
+
+## Task 10 — LTR with encoder
+
+Job 2247113 (1 h 33 min, 32 CPU; code d54eb0b + 7f31e97's exclude_ident drop). Encoder `data/artifacts/encoder` (job 2247101, best epoch 18, val_cos 0.631; trained with `encoder_excl.json`, i.e. it never saw a holdout truth or a >= 0.85 neighbour: this is the enc_val encoder). Dataset `ltr_data_2247098` + `enc_cos`/`enc_tani` -> `ltr_data_enc_2247113` (frames not recomputed; predictions per seed from the v2 queries serve both variants). Rows with zero enc features: 77 per variant of 3,860,655 (4225 molecules), the molecules without a non-empty spectrum. K = 500, 30 features for M2 (M1 + enc_cos, enc_tani, enc_cos_rel, enc_tani_rel). M1 re-run as control: identical to Task 5 (c1 0.9152, c2 0.5775/0.5911, same best iterations), so the pipeline is deterministic.
+
+| config | variant | c1 | c2 | c2b | c3 | mrr_lb_est | c2 diff vs rule [95 % CI] | c2b diff [CI] | c1 diff [CI] |
+|---|---|---|---|---|---|---|---|---|---|
+| rule | std | 0.9137 | 0.4579 | 0.4854 | 0 | 0.3646 | | | |
+| rule | honest | 0.9137 | 0.4394 | 0.4841 | 0 | 0.3640 | | | |
+| M1 | std | 0.9152 | 0.5775 | 0.5642 | 0 | 0.4003 | +0.120 [+0.103, +0.137] | +0.079 [+0.064, +0.094] | +0.002 [-0.011, +0.014] |
+| M1 | honest | 0.9152 | 0.5911 | 0.5669 | 0 | 0.4015 | +0.152 [+0.136, +0.170] | +0.083 [+0.069, +0.098] | +0.002 [-0.011, +0.014] |
+| M2 | std | 0.9174 | 0.5790 | 0.5838 | 0 | 0.4095 | +0.121 [+0.104, +0.140] | +0.098 [+0.083, +0.115] | +0.004 [-0.009, +0.017] |
+| M2 | honest | 0.9174 | 0.5983 | 0.5861 | 0 | 0.4105 | +0.159 [+0.141, +0.177] | +0.102 [+0.086, +0.119] | +0.004 [-0.009, +0.017] |
+| M2-coco | std | 0.9149 | 0.5293 | 0.5832 | 0 | 0.4088 | +0.071 [+0.056, +0.087] | +0.098 [+0.083, +0.113] | +0.001 [-0.011, +0.014] |
+| M2-coco | honest | 0.9149 | 0.5466 | 0.5853 | 0 | 0.4098 | +0.107 [+0.091, +0.123] | +0.101 [+0.087, +0.116] | +0.001 [-0.011, +0.014] |
+| M2-std | std | 0.9141 | 0.5908 | 0.5822 | 0 | 0.4082 | +0.133 [+0.116, +0.150] | +0.097 [+0.082, +0.112] | +0.000 [-0.012, +0.013] |
+| M2-std | honest | 0.9141 | 0.5796 | 0.5815 | 0 | 0.4079 | +0.140 [+0.124, +0.157] | +0.097 [+0.082, +0.113] | +0.000 [-0.012, +0.013] |
+
+**M2 vs M1** (paired cluster bootstrap by truth identity, job 2247143 which re-ran M1/M2 to export seed-keyed rr files; same numbers as above):
+
+| variant | c1 | c2 | c2b | all |
+|---|---|---|---|---|
+| std | +0.002 [-0.004, +0.010] | +0.002 [-0.007, +0.010] | +0.020 [+0.010, +0.030] | +0.006 [+0.002, +0.009] |
+| honest | +0.002 [-0.004, +0.010] | +0.007 [-0.001, +0.016] | +0.019 [+0.009, +0.029] | +0.007 [+0.003, +0.011] |
+
+Best iteration per fold: M2 [270, 237, 217, 255, 184]; M2-coco [143, 304, 261, 251, 133]; M2-std [439, 261, 293, 153, 380]. Top gain: M2 rule_rank 223524, nb_tani_max 73807, in_coconut 24190, enc_cos_rel 11735; M2-coco rule_rank 281839, nb_tani_max 24831, enc_cos_rel 13897.
+
+Reading:
+- The encoder features add about +0.02 to c2b (CI excludes 0 in both variants) and +0.009 to mrr_lb_est (0.4015 -> 0.4105 honest); c1 and c2 do not move significantly (c2 honest +0.007, CI includes 0). The leaderboard estimate rises only through c2b.
+- COCONUT bias: without `in_coconut`, M2-coco loses about 0.05 of c2 (honest 0.598 -> 0.547; std 0.579 -> 0.529) but keeps c2b (0.585) and lb (0.4098). The c2 gain over the rule that survives without the shortcut is +0.07 (std) / +0.11 (honest); the c2b gain (+0.10) does not depend on it. `enc_cos_rel` becomes the top feature after rule_rank/nb_tani_max when in_coconut is removed.
+- M2-std (trained on std) is not better than M2 (lb 0.4082 vs 0.4095 on std) and worse on honest (c2 0.580 vs 0.598): no sign of the model exploiting the chemical series.
+- Note: the `_rr.json` files of Task 5 and of job 2247113 key molecules by molecule_id only (seeds overwrote each other); fixed in e53002a (`rr_layout`). The tables above come from the in-memory rr and are unaffected.
+
+**EXIT-CRITERION VERDICT** (best of M1/M2 = M2, honest lb 0.4105; c2 OOF >= ref + 0.10 with cluster CI lo > 0 and c1 >= ref - 0.005, in both variants): CUMPLE.
+- std: c2 0.5790 vs needed 0.5579 (+0.021 margin; +0.121 over the rule, CI lo +0.104 > 0); c1 0.9174 vs needed 0.9087 (+0.0087).
+- honest: c2 0.5983 vs needed 0.5394 (+0.059 margin; +0.159 over the rule, CI lo +0.141 > 0); c1 0.9174 vs needed 0.9087 (+0.0087).
+The criterion is already met by M1; M2 adds only the c2b/lb gain. Model chosen: M2 final -> `data/artifacts/ltr_enc/` (git-ignored; from runs/2247113/ltr_enc, K = 500). Nothing was tuned to pass.
