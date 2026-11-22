@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from casmi.analogs import AnalogIndex  # noqa: E402
 from casmi.candidates import CandidateIndex  # noqa: E402
-from casmi.gen_rank import GEN_FEATURES, generated_rows, order_from_scores, rank_molecule_gen  # noqa: E402
+from casmi.gen_rank import DN_FEATURES, GEN_FEATURES, generated_rows, order_from_scores, rank_molecule_gen  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import RankWeights, analog_neighbours  # noqa: E402
@@ -44,8 +44,8 @@ def process(mid):
     skip = (r['label'].to_numpy() == 1) & r['truth_ident'].isin(ex).to_numpy() if ex else None
     gen = generated_rows(g, r, neigh, probs, G['k'], skip, time_budget=None, top_n=G['top_n'])
     pool = r[~skip] if skip is not None else r
-    pool = pool.assign(is_generated=0, **{c: np.nan for c in GEN_FEATURES[1:]})
-    both = pd.concat([pool, gen[[c for c in gen.columns if c in pool.columns or c in GEN_FEATURES]]],
+    pool = pool.assign(is_generated=0, **{c: np.nan for c in GEN_FEATURES[1:] + DN_FEATURES})
+    both = pd.concat([pool, gen[[c for c in gen.columns if c in pool.columns]]],
                      ignore_index=True)
     both = add_relative(both.assign(_grp=0), ['_grp'])
     a = order_from_scores(G['first'][mid], both, G['model'].predict(both))

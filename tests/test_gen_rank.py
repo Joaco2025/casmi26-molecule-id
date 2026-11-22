@@ -100,3 +100,19 @@ def test_rank_molecule_gen_end_to_end_and_fallback(tiny_library, tmp_path):
 
     fb = gen_rank.rank_molecule_gen(g, tiny_library, idx, ltr=Broken(), enc_probs=None, time_budget=None)
     assert fb and identity(fb[0]) == identity(CAFFEINE)      # backup order (rule) instead of an exception
+
+
+def test_generated_rows_with_denovo_source():
+    neigh = pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]})
+    dn = pd.DataFrame({'smiles': ['OCc1ccccc1', 'c1ccc(O)c(C)c1', 'CC1=CC(=O)CC=C1', 'CCC'],   # pool dup, edit dup,
+                       'lp': [-1.0, -2.0, -3.0, -4.0], 'formula': ['C7H8O', 'C7H8O', 'C7H8O', 'C3H8']})
+    out = gen_rank.generated_rows(group(), head_frame(), neigh, None, k=500, time_budget=None, top_n=50, denovo=dn)
+    src = out[out['gen_source'] == 1]
+    assert identity('CC1=CC(=O)CC=C1') in {identity(s) for s in src['smiles']}       # new structure kept
+    assert identity('OCc1ccccc1') not in {identity(s) for s in src['smiles']}         # already in the pool
+    assert len({identity(s) for s in out['smiles']}) == len(out)                      # no duplicate with the edits
+    assert identity('CCC') not in {identity(s) for s in out['smiles']}                # other formula: dropped
+    assert src['gen_depth'].isna().all() and src['gen_parent_tani'].isna().all()
+    assert (src['dn_lp'] == -3.0).all() and out.loc[out['gen_source'] == 0, 'dn_lp'].isna().all()
+    assert (src['rule_rank'] >= 500 + 50).all()
+    assert out.loc[out['gen_source'] == 0, 'gen_source'].notna().all()

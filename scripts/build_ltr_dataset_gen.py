@@ -45,6 +45,16 @@ def _formula(smi):
     return CalcMolFormula(m) if m is not None else None
 
 
+def load_denovo(paths, n_max=100):
+    """{(seed, molecule_id): DataFrame(smiles, lp, formula)} from generate_candidates.py cands.parquet files."""
+    if not paths:
+        return {}
+    d = pd.concat([pd.read_parquet(p, columns=['seed', 'molecule_id', 'smiles', 'lp', 'formula']) for p in paths],
+                  ignore_index=True)
+    return {(int(s), m): g.sort_values('lp', ascending=False).head(n_max)[['smiles', 'lp', 'formula']]
+            .reset_index(drop=True) for (s, m), g in d.groupby(['seed', 'molecule_id'], sort=False)}
+
+
 def process(key):
     """Generated rows of one molecule via casmi.gen_rank.generated_rows (the function inference uses) + labels."""
     seed, mid = key
@@ -55,6 +65,7 @@ def process(key):
     neigh = analog_neighbours(g, G['analogs'], G['lib'], h.exclude_lib_ik.get(mid))
     skip = (r['label'].to_numpy() == 1) & r['truth_ident'].isin(excluded).to_numpy() if excluded else None
     out = generated_rows(g, r, neigh, G['enc'].get((seed, mid)), G['k'], skip, time_budget=G['budget'],
+                         denovo=G['denovo'].get((seed, mid)),
                          top_n=G['top_n'])
     t_gen = time.time() - t0
     first = r.iloc[0]
@@ -98,6 +109,8 @@ def main():
     ap.add_argument('--time-budget', type=float, default=5.0)
     ap.add_argument('--limit', type=int, default=0, help='first N molecules per seed (smoke runs)')
     ap.add_argument('--keys', nargs='*', default=None, help='only these seed:molecule_id (debugging)')
+    ap.add_argument('--denovo', nargs='*', default=None, help='cands.parquet of generate_candidates.py gen (seed,
+                    'molecule_id, smiles, lp, formula): second generated source (gen_source 1)')
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
@@ -118,7 +131,7 @@ def main():
              holdouts={s: Holdout.load(Path(args.holdouts_root) / HOLDOUT_DIRS[args.variant].format(seed=s))
                        for s in seeds},
              lib=SpectralLibrary.load(args.library, mmap=True), analogs=AnalogIndex.load(args.analogs, mmap=True),
-             enc=load_enc_pred(args.enc_pred))
+             enc=load_enc_pred(args.enc_pred), denovo=load_denovo(args.denovo))
     del rows
     print(f'{args.variant}: {len(keys)} molecules, workers={args.workers}', flush=True)
     t0, parts, mols, failed = time.time(), [], [], []

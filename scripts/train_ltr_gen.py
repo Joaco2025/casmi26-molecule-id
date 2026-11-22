@@ -30,6 +30,7 @@ from casmi.validation import CLASS_KEYS, paired_bootstrap_by_class  # noqa: E402
 
 GEN_FEATURES = ['is_generated', 'gen_depth', 'gen_parent_tani', 'gen_parent_rank', 'gen_parent_kind', 'gen_score',
                 'gen_rank']
+DN_FEATURES = ['gen_source', 'dn_lp']
 POP_FEATURES = ['pop', 'log_nsid', 'log_npmid', 'pop_rel', 'rule_score', 'rule_rank']
 HOLDOUT_DIRS = {'std': 'holdout_v2_s{seed}', 'honest': 'holdout_v2h_s{seed}'}
 TOP = 25
@@ -93,11 +94,15 @@ def main():
     pool = pool[~drop].reset_index(drop=True)
     print(f'exclude_ident: dropped {int(drop.sum())} pool truth rows', flush=True)
     pool['is_generated'] = 0
-    for c in GEN_FEATURES[1:]:
+    for c in GEN_FEATURES[1:] + DN_FEATURES:
         pool[c] = np.nan
+    if 'gen_source' not in gen:   # datasets built before the de novo source
+        gen['gen_source'], gen['dn_lp'] = 0.0, np.nan
     gen = gen[[c for c in pool.columns if c in gen.columns]]
     pool_rel = add_relative(pool, GROUP_COLS)
-    both = add_relative(pd.concat([pool, gen], ignore_index=True), GROUP_COLS)
+    both = add_relative(pd.concat([pool, gen[gen['gen_source'] == 0]], ignore_index=True), GROUP_COLS)
+    both_dn = add_relative(pd.concat([pool, gen], ignore_index=True), GROUP_COLS) if (gen['gen_source'] == 1).any() \
+        else None
 
     cls_of = {mol_key(v, s, m): CLASS_KEYS[int(c)] for v, s, m, c in
               zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['cls'])}
@@ -113,6 +118,9 @@ def main():
                'G': (both, m2 + GEN_FEATURES, LTR_PARAMS),
                'G-nopop': (both, [f for f in m2 + GEN_FEATURES if f not in POP_FEATURES], LTR_PARAMS),
                'G-sw08': (both, m2 + GEN_FEATURES, sw08)}
+    if both_dn is not None:   # + de novo rows (gen_source 1)
+        configs.update({'GD': (both_dn, m2 + GEN_FEATURES + DN_FEATURES, LTR_PARAMS),
+                        'GD-sw08': (both_dn, m2 + GEN_FEATURES + DN_FEATURES, sw08)})
     if args.only:
         want = {'M2'} | set(args.only.split(','))
         configs = {k: v for k, v in configs.items() if k in want}
@@ -136,7 +144,7 @@ def main():
                 zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['first'])}
     truth_of = {mol_key(v, s, m): t for v, s, m, t in
                 zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['truth_ident'])}
-    gen_sorted = gen.sort_values('gen_rank', kind='stable')
+    gen_sorted = gen[gen['gen_source'] == 0].sort_values('gen_rank', kind='stable')
     gen_list = \
         {k: g['smiles'].tolist() for k, g in gen_sorted.assign(_k=keys_of(gen_sorted)).groupby('_k', sort=False)}
 
@@ -194,7 +202,7 @@ def main():
                 cmp.append(f'{b["lb_v3"]["diff"]:+.4f} [{b["lb_v3"]["lo"]:+.4f}, {b["lb_v3"]["hi"]:+.4f}]' if b else '-')
             print(f'| {name} | {m["mrr_c1"]:.4f} | {m["mrr_c2"]:.4f} | {m["mrr_c2b"]:.4f} | {m["mrr_c3"]:.4f} | '
                   f'{m["lb_est"]:.4f} | {m["lb_v3"]:.4f} | {cmp[0]} | {cmp[1]} |', flush=True)
-        for name in [n for n in ('G', 'G-nopop', 'G-sw08', 'M2+tail10') if n in res]:
+        for name in [n for n in ('G', 'G-nopop', 'G-sw08', 'GD', 'GD-sw08', 'M2+tail10') if n in res]:
             bc = res[name]['vs_M2']['by_class']
             print(f'{name} vs M2 by class: ' + ', '.join(
                 f'{c} {b["diff"]:+.4f} [{b["lo"]:+.4f}, {b["hi"]:+.4f}]' for c, b in sorted(bc.items())), flush=True)

@@ -16,6 +16,7 @@ from casmi.ranker import molecule_mass
 
 GEN_FEATURES = ['is_generated', 'gen_depth', 'gen_parent_tani', 'gen_parent_rank', 'gen_parent_kind', 'gen_score',
                 'gen_rank']
+DN_FEATURES = ['gen_source', 'dn_lp']   # second generated source (de novo decoder); edits: gen_source 0
 MOL_COLS = ['nb_n', 'nb_mcos_max', 'nb_mcos_mean', 'n_pool', 'is_pos', 'n_spectra', 'adduct_code']
 POOL_ONLY_NAN = ['pop', 'log_nsid', 'log_npmid', 'in_coconut', 'rule_score']
 N_RULE, N_ENC, N_ANALOG, N_FORMULAS = 10, 5, 10, 3
@@ -39,10 +40,13 @@ def select_parents(smiles, enc_tani, skip, n_rule=N_RULE, n_enc=N_ENC):
 
 
 def generated_rows(group, head: pd.DataFrame, neigh: pd.DataFrame, probs, k: int, skip=None,
-                   time_budget=5.0, top_n=200) -> pd.DataFrame:
+                   time_budget=5.0, top_n=200, denovo=None) -> pd.DataFrame:
     """Generated rows for one molecule. `head` = its first k pool rows in rule order (columns smiles, in_pool,
     enc_tani, n_same_formula and MOL_COLS); `skip` marks rows that may not be parents (harness exclude_ident);
-    `neigh` = spectral analogs (smiles, mcos)."""
+    `neigh` = spectral analogs (smiles, mcos). `denovo` (smiles, lp, formula: de novo decoder output for this molecule)
+    adds rows with gen_source = 1 (edit rows: 0) for structures of a target formula not already in the pool or the edits;
+    their parent/depth features are NaN, dn_lp = lp, gen_rank ranks them by gen_score, rule_rank = k + top_n + rank.
+    The target formulas are in attrs["targets"]."""
     ps, pr, pk = select_parents(head['smiles'], head['enc_tani'], skip)
     na = neigh['smiles'].tolist()[:N_ANALOG]
     ps, pr, pk = ps + na, pr + [-1.0] * len(na), pk + [PARENT_KINDS['analog']] * len(na)
@@ -51,6 +55,12 @@ def generated_rows(group, head: pd.DataFrame, neigh: pd.DataFrame, probs, k: int
     targets = [f for f in targets if f][:N_FORMULAS]
     out = candidate_rows(ps, pr, pk, targets, probs, neigh['smiles'].tolist(), neigh['mcos'].to_numpy(float),
                          exclude_smiles=head['smiles'].tolist(), time_budget=time_budget, top_n=top_n)
+    out['rule_rank'] = float(k) + out['gen_rank']
+    out['gen_source'] = 0.0
+    out['dn_lp'] = np.nan
+    if denovo is not None and len(denovo):
+        out = pd.concat([out, denovo_rows(denovo, targets, set(head['smiles']) | set(out['smiles']), probs, neigh,
+                                          k + top_n)], ignore_index=True)
     if len(head) == 0:
         return out.iloc[0:0]
     first = head.iloc[0]
@@ -71,12 +81,13 @@ def generated_rows(group, head: pd.DataFrame, neigh: pd.DataFrame, probs, k: int
             nsf[f] = max(nsf.get(f, 0.0), float(n))
     out['n_same_formula'] = [nsf.get(f, 0.0) for f in out['formula']]
     out['frac_same_formula'] = out['n_same_formula'] / max(float(first['n_pool']), 1.0)
-    out['rule_rank'] = float(k) + out['gen_rank']
+
+    out.attrs['targets'] = targets
     return out
 
 
 def pool_gen_frame(frame: pd.DataFrame, neigh, group, k: int, enc_probs, exclude_ident=None, time_budget=5.0,
-                   top_n=200) -> pd.DataFrame:
+                   top_n=200, denovo=None) -> pd.DataFrame:
     """Rows a G model scores: the first k rule-ordered pool rows (enc_* added; rows whose identity is in
     `exclude_ident` dropped, harness only) + the generated rows, with the *_rel columns over the whole set.
     attrs['n_gen'] = generated rows. A generated candidate with an excluded identity stays (not from the pool)."""
@@ -91,13 +102,13 @@ def pool_gen_frame(frame: pd.DataFrame, neigh, group, k: int, enc_probs, exclude
     skip = None
     if exclude_ident:
         skip = np.array([identity(s) in exclude_ident for s in head['smiles']], bool)
-    gen = generated_rows(group, head, neigh, enc_probs, k, skip, time_budget=time_budget, top_n=top_n)
+    gen = generated_rows(group, head, neigh, enc_probs, k, skip, time_budget=time_budget, top_n=top_n, denovo=denovo)
     pool = head[~skip] if skip is not None else head
-    pool = pool.assign(is_generated=0, **{c: np.nan for c in GEN_FEATURES[1:]})
-    both = pd.concat([pool, gen[[c for c in gen.columns if c in pool.columns or c in GEN_FEATURES]]],
+    pool = pool.assign(is_generated=0, **{c: np.nan for c in GEN_FEATURES[1:] + DN_FEATURES})
+    both = pd.concat([pool, gen[[c for c in gen.columns if c in pool.columns]]],
                      ignore_index=True)
     both = add_relative(both.assign(_grp=0), ['_grp'])
-    both.attrs = {'n_gen': int(len(gen))}
+    both.attrs = {'n_gen': int(len(gen)), 'targets': gen.attrs.get('targets', [])}
     return both
 
 
@@ -109,9 +120,9 @@ def order_from_scores(first, both: pd.DataFrame, scores) -> list:
 
 
 def ltr_gen_order(first, frame: pd.DataFrame, neigh, group, ltr, enc_probs, exclude_ident=None, time_budget=5.0,
-                  top_n=200) -> list:
+                  top_n=200, denovo=None) -> list:
     """Submission order of pool (first ltr.k rule-ordered rows) + generated candidates scored by `ltr`."""
-    both = pool_gen_frame(frame, neigh, group, ltr.k, enc_probs, exclude_ident, time_budget, top_n)
+    both = pool_gen_frame(frame, neigh, group, ltr.k, enc_probs, exclude_ident, time_budget, top_n, denovo)
     if len(both) == 0:
         return list(first)[:25]
     return order_from_scores(first, both, ltr.predict(both))
@@ -119,7 +130,7 @@ def ltr_gen_order(first, frame: pd.DataFrame, neigh, group, ltr, enc_probs, excl
 
 def rank_molecule_gen(group, lib, idx, ltr, enc_probs, tau: float = 0.80, weights=None, analogs=None,
                       exclude_rows=None, exclude_ik14=None, exclude_ident=None, exclude_lib_ik=None,
-                      time_budget=5.0, top_n=200, backup=None) -> list:
+                      time_budget=5.0, top_n=200, backup=None, denovo=None) -> list:
     """Inference entry point of a G model: candidate_frame -> spectral analogs -> pool + generated rows -> `ltr`.
 
     Any failure after candidate_frame falls back to `backup` (an LTRModel without GEN features, e.g. ltr_enc) through
@@ -133,9 +144,39 @@ def rank_molecule_gen(group, lib, idx, ltr, enc_probs, tau: float = 0.80, weight
             neigh = analog_neighbours(group, analogs, lib, exclude_lib_ik)
         else:
             neigh = pd.DataFrame({'smiles': pd.Series(dtype=object), 'mcos': pd.Series(dtype=float)})
-        return ltr_gen_order(first, frame, neigh, group, ltr, enc_probs, exclude_ident, time_budget, top_n)
+        return ltr_gen_order(first, frame, neigh, group, ltr, enc_probs, exclude_ident, time_budget, top_n, denovo)
     except Exception as exc:   # noqa: BLE001 - a broken generated path must never cost a molecule
         logging.getLogger(__name__).warning('ltr_gen failed (%s: %s): backup order', type(exc).__name__, exc)
         if backup is not None:
             return ltr_order(first, frame, backup, exclude_ident, enc_probs)
         return assemble(first, frame['smiles'].tolist(), exclude_ident)
+
+
+def denovo_rows(denovo: pd.DataFrame, targets, known_smiles, probs, neigh, rank_offset) -> pd.DataFrame:
+    """De novo structures of a target formula that are not in `known_smiles` (pool + edit rows), scored like the edit
+    rows; rule_rank = rank_offset + their gen_rank (keeps them after the edit rows in ties)."""
+    from casmi.fingerprints import morgan_packed
+    from casmi.generate import canonical, formula_counts, score_rows
+    want = [formula_counts(t) for t in targets]
+    known = {canonical(s) for s in known_smiles}
+    rows, seen = [], set()
+    for s, lp in zip(denovo['smiles'], denovo['lp']):
+        c = canonical(s)
+        if c is None or c in known or c in seen:
+            continue
+        f = _formula(c)
+        fc = formula_counts(f) if f else None
+        if fc is None or fc not in want:
+            continue
+        seen.add(c)
+        rows.append((c, targets[want.index(fc)], float(lp)))
+    dn = pd.DataFrame(rows, columns=['smiles', 'formula', 'dn_lp'])
+    for c in ('gen_depth', 'gen_parent_tani', 'gen_parent_rank', 'gen_parent_kind'):
+        dn[c] = np.nan
+    dn = score_rows(dn, morgan_packed(dn['smiles'].tolist()), probs, neigh['smiles'].tolist(),
+                    neigh['mcos'].to_numpy(float))
+    dn = dn.sort_values('gen_score', ascending=False, kind='stable').reset_index(drop=True)
+    dn['gen_rank'] = np.arange(len(dn), dtype=float)
+    dn['gen_source'] = 1.0
+    dn['rule_rank'] = float(rank_offset) + dn['gen_rank']
+    return dn

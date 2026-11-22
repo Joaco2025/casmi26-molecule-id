@@ -448,19 +448,35 @@ def candidate_rows(parents, parent_rank, parent_kind, targets, probs, neigh_smil
     out['gen_parent_tani'] = np.divide(inter, union, out=np.zeros(len(gen)), where=union > 0)
     out['gen_parent_rank'] = np.asarray(parent_rank, float)[gen['parent'].to_numpy()]
     out['gen_parent_kind'] = np.asarray(parent_kind, float)[gen['parent'].to_numpy()]
+    out = score_rows(out, fps, probs, neigh_smiles, neigh_mcos)
+    out = out.sort_values('gen_score', ascending=False, kind='stable').head(top_n).reset_index(drop=True)
+    out['gen_rank'] = np.arange(len(out), dtype=float)
+    return out[ROW_COLUMNS]
+
+
+def score_rows(out: pd.DataFrame, fps, probs, neigh_smiles, neigh_mcos) -> pd.DataFrame:
+    """Adds enc_cos / enc_tani, analog_score / nb_tani_max / nb_tani_top1 (as candidate_frame computes them for pool
+    rows) and gen_score = enc_tani + analog_score to `out` (rows aligned with the packed fingerprints `fps`)."""
+    from casmi.analogs import analog_score_from_matrix
+    from casmi.fingerprints import morgan_packed, tanimoto_matrix
+    out = out.copy()
     out['enc_cos'], out['enc_tani'] = 0.0, 0.0
-    if probs is not None:
+    if probs is not None and len(out):
         from casmi.ltr import encoder_features   # lazy: pulls lightgbm
         e = encoder_features(fps, np.asarray(probs, np.float32))
         out['enc_cos'], out['enc_tani'] = e['enc_cos'], e['enc_tani']
     out['analog_score'], out['nb_tani_max'], out['nb_tani_top1'] = 0.0, 0.0, 0.0
-    if neigh_smiles is not None and len(neigh_smiles):
+    if neigh_smiles is not None and len(neigh_smiles) and len(out):
         mcos = np.asarray(neigh_mcos, float)
         t = tanimoto_matrix(morgan_packed(list(neigh_smiles)), fps)
         out['analog_score'] = analog_score_from_matrix(t, mcos).astype(float)
         out['nb_tani_max'] = t.max(0).astype(float)
         out['nb_tani_top1'] = t[int(np.argmax(mcos))].astype(float)
     out['gen_score'] = out['enc_tani'] + out['analog_score']
-    out = out.sort_values('gen_score', ascending=False, kind='stable').head(top_n).reset_index(drop=True)
-    out['gen_rank'] = np.arange(len(out), dtype=float)
-    return out[ROW_COLUMNS]
+    return out
+
+
+def canonical(smiles):
+    """Stereo-free canonical SMILES (None if unparseable or multi-fragment), the key generate() deduplicates on."""
+    m = _clean_parent(smiles)
+    return Chem.MolToSmiles(m) if m is not None else None
