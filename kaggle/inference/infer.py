@@ -110,6 +110,7 @@ class LazyLTR:
     def __init__(self, directory):
         meta = json.loads((Path(directory) / 'features.json').read_text())
         self.directory, self.features, self.k = Path(directory), list(meta['features']), meta['k']
+        self.meta = meta
         self._model, self._pid = None, None
 
     def predict(self, frame):
@@ -119,8 +120,26 @@ class LazyLTR:
         return self._model.predict(frame)
 
 
-def setup_ltr(ranker, ltr_path, pylib):
-    """(ranker, model or None, lightgbm version or None, warnings). Any failure cascades to the rule ranker."""
+def context_warning(meta, weights, tau):
+    """(fatal, warning or None) comparing the generation context recorded in features.json with the running
+    --weights / --tau. A model without recorded weights/tau (trained before they were saved) is accepted with a
+    warning; a mismatch is fatal (the model's rule_score/rule_rank/first features would mean something else)."""
+    from casmi.ranker import RankWeights
+    rec_w, rec_t = meta.get('weights'), meta.get('tau')
+    if rec_w is None or rec_t is None:
+        return False, ('WARNING: ltr model has no recorded weights/tau (trained before they were saved): '
+                       f'assuming it matches the running weights {weights} tau {tau}')
+    if weights is None or tau is None:
+        return False, None
+    if RankWeights.parse(str(rec_w)) != RankWeights.parse(str(weights)) or abs(float(rec_t) - float(tau)) > 1e-9:
+        return True, (f'WARNING fallback: ltr model trained with weights {rec_w} tau {rec_t} but running with '
+                      f'weights {weights} tau {tau}: using the RULE ranker')
+    return False, None
+
+
+def setup_ltr(ranker, ltr_path, pylib, weights=None, tau=None):
+    """(ranker, model or None, lightgbm version or None, warnings). Any failure cascades to the rule ranker, and so
+    does a model trained with other weights/tau than the running `weights` (RankWeights spec) / `tau`."""
     if ranker != 'ltr':
         return 'rule', None, None, []
     version = lightgbm_version(pylib)
@@ -132,9 +151,12 @@ def setup_ltr(ranker, ltr_path, pylib):
         names = model_feature_names(Path(ltr_path) / 'model.txt')   # text check: no lightgbm in the parent
         if names != list(model.features):
             raise ValueError(f'features.json {list(model.features)} does not match the model {names}')
+        fatal, ctx = context_warning(model.meta, weights, tau)
     except Exception as exc:   # noqa: BLE001
         return 'rule', None, version, [f'WARNING fallback: ltr model unusable ({type(exc).__name__}: {exc}): using the RULE ranker']
-    return 'ltr', model, version, []
+    if fatal:
+        return 'rule', None, version, [ctx]
+    return 'ltr', model, version, [ctx] if ctx else []
 
 
 def ltr_warning(ranker, ltr_path, lgb_version):
@@ -192,7 +214,7 @@ def load_enc_probs(path):
     return {m: arr[i] for i, m in enumerate(df['molecule_id'])}
 
 
-def setup_ranker(requested, paths, queries, workdir, timeout=1800):
+def setup_ranker(requested, paths, queries, workdir, timeout=1800, weights=None, tau=None):
     """(ranker name, model or None, enc_probs dict or None, lightgbm version, warnings).
     Cascade ltr_enc -> ltr -> rule; each jump adds 'WARNING fallback: <reason>'."""
     if requested != 'ltr':
@@ -205,6 +227,7 @@ def setup_ranker(requested, paths, queries, workdir, timeout=1800):
     if paths.get('ltr_enc') is not None and paths.get('encoder') is not None:
         import casmi
         script = Path(casmi.__file__).resolve().parents[1] / 'scripts' / 'predict_encoder.py'
+        Path(workdir).mkdir(parents=True, exist_ok=True)   # the subprocess writes enc_probs.parquet there
         out, reason = run_encoder(script, paths['encoder'], queries, Path(workdir) / 'enc_probs.parquet', timeout)
         if out is not None:
             try:
@@ -217,14 +240,14 @@ def setup_ranker(requested, paths, queries, workdir, timeout=1800):
         warns.append('WARNING fallback: no encoder/ or ltr_enc/ asset: using ltr without encoder')
     choice = select_ranker(paths, True, enc_probs is not None)
     if choice == 'ltr_enc':
-        _, model, _, w = setup_ltr('ltr', paths['ltr_enc'], paths.get('pylib'))
+        _, model, _, w = setup_ltr('ltr', paths['ltr_enc'], paths.get('pylib'), weights, tau)
         if model is not None:
-            return 'ltr_enc', model, enc_probs, version, warns
+            return 'ltr_enc', model, enc_probs, version, warns + w
         warns += [w_.replace('WARNING fallback:', 'WARNING fallback: ltr_enc') for w_ in w]
         enc_probs = None
         choice = select_ranker({'ltr': paths.get('ltr')}, True, False)
     if choice == 'ltr':
-        ranker, model, _, w = setup_ltr('ltr', paths['ltr'], paths.get('pylib'))
+        ranker, model, _, w = setup_ltr('ltr', paths['ltr'], paths.get('pylib'), weights, tau)
         warns += w
         if model is not None:
             return 'ltr', model, None, version, warns
@@ -307,7 +330,8 @@ def main():
     analogs, warn = check_analogs_rows(analogs, lib)
     if warn:
         print(warn, file=sys.stderr, flush=True)
-    ranker, ltr, enc_probs, lgb_version, warns = setup_ranker(args.ranker, paths, paths['test'], paths['out'].parent)
+    ranker, ltr, enc_probs, lgb_version, warns = setup_ranker(args.ranker, paths, paths['test'], paths['out'].parent,
+                                                              weights=args.weights, tau=args.tau)
     for warn in warns:
         print(warn, file=sys.stderr, flush=True)
     print(f'ranker={ranker} lightgbm={lgb_version or "off"} encoder={"on" if enc_probs is not None else "off"}', flush=True)

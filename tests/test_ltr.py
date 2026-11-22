@@ -321,3 +321,20 @@ def test_rr_layout_keeps_seed_in_molecule_key():
     rr_all = {'ltr:std': {'std:0:m1': 1.0, 'std:1:m1': 0.5}, 'rule:std': {'std:0:m1': 0.0, 'std:1:m1': 0.25}}
     out = tl.rr_layout(rr_all)
     assert out == {'ltr': {'std': {'0:m1': 1.0, '1:m1': 0.5}}, 'rule': {'std': {'0:m1': 0.0, '1:m1': 0.25}}}
+
+
+def test_ltr_model_save_records_generation_context(tmp_path):
+    import json
+    from casmi.ltr import LTRModel
+    m = _small_model()
+    m.save(tmp_path, train_variant='std', weights='pop=1,coconut=0,lib=2,analog=100', tau=0.8, analogs='analogs_val')
+    meta = json.loads((tmp_path / 'features.json').read_text())
+    assert meta['train_variant'] == 'std' and meta['weights'] == 'pop=1,coconut=0,lib=2,analog=100'
+    assert meta['tau'] == 0.8 and meta['analogs'] == 'analogs_val'
+    m2 = LTRModel.load(tmp_path)
+    assert m2.meta['weights'] == 'pop=1,coconut=0,lib=2,analog=100' and m2.meta['tau'] == 0.8
+
+
+def test_train_ltr_has_no_dead_write_rr():
+    tl = _load_tl()
+    assert not hasattr(tl, 'write_rr')

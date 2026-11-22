@@ -146,6 +146,7 @@ class LTRModel:
         self._path = None
         self.features = list(features)
         self.k = k
+        self.meta = {}
 
     @property
     def booster(self):
@@ -156,19 +157,23 @@ class LTRModel:
             self._pid = os.getpid()
         return self._booster
 
-    def save(self, directory):
+    def save(self, directory, train_variant='honest', weights=None, tau=None, analogs=None):
+        """model.txt + features.json. `weights` (RankWeights spec), `tau` and `analogs` (index name) record how the
+        training rows were generated; infer.py refuses a model whose weights/tau differ from the running ones."""
         d = Path(directory)
         d.mkdir(parents=True, exist_ok=True)
         self.booster.save_model(str(d / 'model.txt'))
         (d / 'features.json').write_text(json.dumps(
             {'features': self.features, 'k': self.k, 'lightgbm': lgb.__version__,
-             'train_variant': 'honest', 'commit': _commit()}, indent=2))
+             'train_variant': train_variant, 'weights': weights, 'tau': tau, 'analogs': analogs,
+             'commit': _commit()}, indent=2))
 
     @classmethod
     def load(cls, directory):
         d = Path(directory)
         meta = json.loads((d / 'features.json').read_text())
         m = cls(None, meta['features'], meta['k'])
+        m.meta = meta
         m._path = d / 'model.txt'
         m._pid = None
         return m

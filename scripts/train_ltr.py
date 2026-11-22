@@ -174,16 +174,6 @@ def class_mrr(rr: dict, cls_of: dict) -> dict:
     return out
 
 
-def write_rr(rr_all: dict, path) -> None:
-    """{spec: {variant: {"<seed>:<mid>": rr}}} (same spirit as run_validation.write_rr)."""
-    out = {}
-    for spec, d in rr_all.items():
-        for key, v in d.items():
-            variant, _, rest = key.partition(':')
-            out.setdefault(spec, {}).setdefault(variant, {})[rest] = v
-    Path(path).write_text(json.dumps(out))
-
-
 def rr_layout(rr_all: dict) -> dict:
     """{'ltr:<variant>': {'<variant>:<seed>:<mid>': rr}} -> {spec: {variant: {'<seed>:<mid>': rr}}}. The seed stays in
     the key: molecule ids repeat across seeds (the earlier export dropped it and the seeds overwrote each other)."""
@@ -206,6 +196,10 @@ def main():
     ap.add_argument('--folds', type=int, default=5)
     ap.add_argument('--holdouts-root', default='data/artifacts', help='dir with holdout_v2_s*/holdout_v2h_s*')
     ap.add_argument('--reports', default='reports')
+    # generation context of --data (build_ltr_dataset.py defaults); recorded in the --final model, checked by infer.py
+    ap.add_argument('--weights', default='pop=1,coconut=0,lib=2,analog=100', help='RankWeights spec of the dataset')
+    ap.add_argument('--tau', type=float, default=0.8, help='library tau of the dataset')
+    ap.add_argument('--analogs', default='analogs_val', help='AnalogIndex name used to build the dataset')
     args = ap.parse_args()
 
     feats = parse_features(args.features)
@@ -274,7 +268,8 @@ def main():
         rounds = max(int(median(its)), 1) if its else None
         tr = rows[rows['variant'] == args.train_variant]
         booster = train_lambdarank(tr, feats, num_threads=args.threads, num_rounds=rounds)
-        LTRModel(booster, feats, args.k).save(args.final)
+        LTRModel(booster, feats, args.k).save(args.final, train_variant=args.train_variant, weights=args.weights,
+                                              tau=args.tau, analogs=args.analogs)
         print(f'final model -> {args.final} rounds={rounds}', flush=True)
 
 

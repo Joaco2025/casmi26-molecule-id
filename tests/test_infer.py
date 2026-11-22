@@ -126,7 +126,7 @@ def test_encoder_subprocess_failure_falls_back(tmp_path, monkeypatch):
     monkeypatch.setattr(infer, 'lightgbm_version', lambda pylib, importer=None: '4.7.0')
     loaded = []
 
-    def fake_setup_ltr(ranker, path, pylib):
+    def fake_setup_ltr(ranker, path, pylib, weights=None, tau=None):
         loaded.append(path)
         return 'ltr', object(), '4.7.0', []
 
@@ -217,3 +217,53 @@ def test_parent_never_loads_lightgbm_and_forked_workers_predict(tmp_path):
 def test_model_feature_names_reads_text_header(tmp_path):
     (tmp_path / 'm.txt').write_text('tree\nmax_feature_idx=2\nfeature_names=a b c\nfeature_infos=x\n')
     assert infer.model_feature_names(tmp_path / 'm.txt') == ['a', 'b', 'c']
+
+
+def _fake_model_dir(path, meta_extra):
+    import json
+    path.mkdir(parents=True, exist_ok=True)
+    (path / 'features.json').write_text(json.dumps({'features': ['pop'], 'k': 3, **meta_extra}))
+    (path / 'model.txt').write_text('tree\nfeature_names=pop\n')
+    return path
+
+
+def test_setup_ltr_rejects_model_trained_with_other_weights_or_tau(tmp_path, monkeypatch):
+    monkeypatch.setattr(infer, 'lightgbm_version', lambda pylib, importer=None: '4.7.0')
+    d = _fake_model_dir(tmp_path / 'm', {'weights': 'pop=1,coconut=0,lib=2,analog=100', 'tau': 0.8})
+    ranker, model, _, warns = infer.setup_ltr('ltr', d, None, weights='pop=1.0,coconut=0,lib=2,analog=100', tau=0.8)
+    assert ranker == 'ltr' and model is not None and warns == []
+    ranker, model, _, warns = infer.setup_ltr('ltr', d, None, weights='pop=1,coconut=1,lib=2,analog=0', tau=0.8)
+    assert ranker == 'rule' and model is None
+    assert warns[0].startswith('WARNING fallback: ltr model trained with weights') and 'but running with' in warns[0]
+    ranker, _, _, warns = infer.setup_ltr('ltr', d, None, weights='pop=1,coconut=0,lib=2,analog=100', tau=0.7)
+    assert ranker == 'rule' and 'tau' in warns[0]
+
+
+def test_setup_ltr_accepts_old_model_without_context_with_warning(tmp_path, monkeypatch):
+    monkeypatch.setattr(infer, 'lightgbm_version', lambda pylib, importer=None: '4.7.0')
+    d = _fake_model_dir(tmp_path / 'm', {})
+    ranker, model, _, warns = infer.setup_ltr('ltr', d, None, weights='pop=1,coconut=0,lib=2,analog=100', tau=0.8)
+    assert ranker == 'ltr' and model is not None
+    assert len(warns) == 1 and warns[0].startswith('WARNING') and 'no recorded' in warns[0]
+
+
+def test_setup_ranker_creates_workdir_before_encoder(tmp_path, monkeypatch):
+    monkeypatch.setattr(infer, 'lightgbm_version', lambda pylib, importer=None: '4.7.0')
+    seen = []
+
+    def fake_run_encoder(script, enc, queries, out, timeout=1800):
+        seen.append(Path(out).parent.is_dir())
+        return None, 'stub'
+
+    monkeypatch.setattr(infer, 'run_encoder', fake_run_encoder)
+    passed = []
+
+    def fake_setup_ltr(ranker, path, pylib, weights=None, tau=None):
+        passed.append((weights, tau))
+        return 'ltr', object(), '4.7.0', []
+
+    monkeypatch.setattr(infer, 'setup_ltr', fake_setup_ltr)
+    paths = {'ltr': Path('ltr'), 'ltr_enc': Path('ltr_enc'), 'encoder': tmp_path, 'pylib': None}
+    work = tmp_path / 'not' / 'yet'
+    infer.setup_ranker('ltr', paths, tmp_path / 'q.parquet', work, weights='pop=1', tau=0.5)
+    assert seen == [True] and passed == [('pop=1', 0.5)]
