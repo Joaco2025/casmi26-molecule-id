@@ -21,7 +21,7 @@ from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import RankWeights, rank_molecule  # noqa: E402
 from casmi.submit import make_submission  # noqa: E402
-from casmi.validation import (CLASS_KEYS, Holdout, evaluate, load_enc_pred, paired_bootstrap,  # noqa: E402
+from casmi.validation import (CLASS_KEYS_V3, Holdout, evaluate, load_enc_pred, paired_bootstrap,  # noqa: E402
                              paired_bootstrap_by_class, seed_of)
 
 
@@ -114,7 +114,7 @@ def main():
 
     report = {'tag': args.tag, 'tau': args.tau, 'holdouts': args.holdouts, 'results': {}}
     rr_all = {}   # weights spec -> {"<holdout i>:<molecule_id>": rr}; saved by write_rr
-    cls_of = {f'{i}:{m}': CLASS_KEYS[int(c)] for i, (_, h) in enumerate(holdouts)
+    cls_of = {f"{i}:{m}": CLASS_KEYS_V3[int(c)] for i, (_, h) in enumerate(holdouts)
               for m, c in h.queries.groupby('molecule_id')['cls'].first().items()}
     clusters = cluster_of([h for _, h in holdouts])
     for spec, w in configs:

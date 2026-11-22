@@ -171,6 +171,11 @@ def evaluate(ranked: dict, holdout: Holdout) -> dict:
         out[f'recall25_{key}'] = float(np.mean([v > 0 for v in vals])) if vals else 0.0
     out['mrr_mean_b'] = float(np.mean([out['mrr_c1'], out['mrr_c2b'], out['mrr_c3']]))
     out['mrr_lb_est'] = float(sum(w * out[f'mrr_{k}'] for k, w in LB_WEIGHTS.items()))
+    c2p = [rr[m] for m in truth.index[truth['cls'] == 5]]
+    if c2p:   # harness v3 (class 2'): extra metrics only, the v2 keys above are unchanged
+        out['mrr_c2p'] = float(np.mean(c2p))
+        out['recall25_c2p'] = float(np.mean([v > 0 for v in c2p]))
+        out['mrr_lb_est_v3'] = float(sum(w * out[f'mrr_{k}'] for k, w in LB_WEIGHTS_V3.items()))
     out['rr'] = rr
     return out
 
@@ -258,3 +263,140 @@ def load_enc_pred(paths) -> dict:
                 raise ValueError(f'duplicate prediction for seed {key[0]} molecule {mid}')
             out[key] = p
     return out
+
+
+# ------------------------------------------------------------------------------------------------ harness v3
+# Class 2' (cls == 5): a natural-product structure with every reference spectrum hidden (as class 2), drawn so that the
+# truth's popularity percentile in its 10 ppm pool window and its nearest-library Tanimoto follow the distribution of
+# COCONUT structures WITHOUT public spectra (the real class 2; reports/diagnose_test_vs_harness.md). Spectra per
+# molecule follow the hidden test (1-16, mean ~3.75) and Enveda np-examples queries get the electron correction.
+CLASS_KEYS_V3 = {**CLASS_KEYS, 5: 'c2p'}
+LB_WEIGHTS_V3 = {'c1': 0.14, 'c2p': 0.27, 'c3': 0.59}
+PCT_EDGES_V3 = (0.0, 0.5, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 1.0001)
+TANI_EDGES_V3 = (0.0, 0.5, 0.7, 1.01)   # >= 0.85 neighbours are hidden by the honest variant: one top bin from 0.7
+MAX_SPECTRA_V3 = 16
+SPECTRA_MEAN_V3 = 3.75
+
+
+def sample_n_spectra(rng: np.random.Generator, mean: float = SPECTRA_MEAN_V3, max_n: int = MAX_SPECTRA_V3) -> int:
+    """Spectra per molecule: 1 + Poisson(mean - 1), capped at max_n (hidden test: 1-16, ~1500 spectra / 400)."""
+    return int(min(max_n, 1 + rng.poisson(mean - 1)))
+
+
+def window_pop_percentile(mass: np.ndarray, pop: np.ndarray, i: int, ppm: float = 10.0) -> float:
+    """Share of the pool rows within +-ppm of mass[i] (mass sorted) whose popularity is strictly below pop[i]."""
+    lo = np.searchsorted(mass, mass[i] * (1 - ppm * 1e-6), 'left')
+    hi = np.searchsorted(mass, mass[i] * (1 + ppm * 1e-6), 'right')
+    return float((np.asarray(pop[lo:hi]) < pop[i]).mean())
+
+
+def pop_bin(pct: float, tani: float) -> tuple:
+    """(popularity-percentile bin, nearest-library-Tanimoto bin) on the v3 grid."""
+    p = int(np.clip(np.digitize(pct, PCT_EDGES_V3) - 1, 0, len(PCT_EDGES_V3) - 2))
+    t = int(np.clip(np.digitize(tani, TANI_EDGES_V3) - 1, 0, len(TANI_EDGES_V3) - 2))
+    return p, t
+
+
+def stratified_sample(cands: dict, probs: dict, n: int, rng: np.random.Generator) -> list:
+    """n distinct keys of `cands` (key -> bin) with bin shares following `probs` (bin -> p): largest-remainder
+    allocation, uniform within a bin; bins short of keys give their shortfall to the remaining keys of the bins with
+    the highest target share (then any key). Deterministic for a given rng state."""
+    by_bin = {}
+    for k in sorted(cands):
+        by_bin.setdefault(cands[k], []).append(k)
+    bins = sorted(probs, key=lambda b: (-probs[b], b))
+    total = sum(probs.values())
+    raw = {b: n * probs[b] / total for b in bins}
+    alloc = {b: int(np.floor(raw[b])) for b in bins}
+    for b in sorted(bins, key=lambda b: (-(raw[b] - alloc[b]), b))[:n - sum(alloc.values())]:
+        alloc[b] += 1
+    out, left = [], {}
+    for b in bins:
+        keys = by_bin.get(b, [])
+        perm = [keys[i] for i in rng.permutation(len(keys))]
+        out += perm[:alloc[b]]
+        left[b] = perm[alloc[b]:]
+    short = n - len(out)
+    for b in bins:
+        if short <= 0:
+            break
+        take = left[b][:short]
+        out += take
+        short -= len(take)
+    if short > 0:
+        chosen = set(out)
+        rest = [k for k in sorted(cands) if k not in chosen]
+        out += [rest[i] for i in rng.permutation(len(rest))[:short]]
+    return out
+
+
+def _pick_k(rows: pd.DataFrame, rng: np.random.Generator, k: int) -> pd.DataFrame:
+    """Up to k rows, one per adduct first, in a seeded order (_pick with a per-molecule size)."""
+    rows = rows.iloc[rng.permutation(len(rows))]
+    first = rows.drop_duplicates('adduct')
+    rest = rows.drop(first.index)
+    return pd.concat([first, rest]).head(k)
+
+
+def build_holdout_v3(meta: pd.DataFrame, train_path: str, np_iks: set, c2p_bins: dict, target_probs: dict,
+                     n_c2p: int = 200, n_c3: int = 200, seed: int = 0, avoid_iks=(), lib_fps=None,
+                     c3_neighbour_tanimoto=None, offset_libs=None) -> Holdout:
+    """Harness v3: class 1 as build_holdout (all enveda-np-examples structures), class 3 drawn uniformly from the
+    natural-product structures (as v2), class 2' (cls 5) drawn by stratified_sample from `c2p_bins` (identity -> bin
+    of its popularity percentile / nearest-library Tanimoto) with bin shares `target_probs`. Class 3 and 2' never
+    use `avoid_iks` (e.g. every v2 truth, so the v2-trained rankers are out of sample) and are disjoint. Spectra per
+    molecule: sample_n_spectra. Apply honest_variant afterwards for the >= 0.85 neighbour hiding."""
+    from casmi.data import OFFSET_LIBS_V3
+    offset_libs = OFFSET_LIBS_V3 if offset_libs is None else offset_libs
+    if c3_neighbour_tanimoto is not None and lib_fps is None:
+        raise ValueError('c3_neighbour_tanimoto requires lib_fps')
+    rng = np.random.default_rng(seed)
+    avoid = set(avoid_iks)
+    eligible = meta[meta['adduct'].isin(ADDUCT_DELTA.keys()) & meta['struct_mass'].between(*MASS_RANGE)]
+    np_lib = eligible[eligible['ingest_lib'] == 'enveda-np-examples']
+    c1_iks = sorted(np_lib['ik'].unique())
+    pool = sorted((set(eligible['ik']) & set(np_iks)) - set(c1_iks) - avoid)
+    pool = [pool[i] for i in rng.permutation(len(pool))]
+    c3_iks = pool[:n_c3]
+    cands = {ik: b for ik, b in c2p_bins.items() if ik in set(pool[n_c3:])}
+    c2p_iks = stratified_sample(cands, target_probs, min(n_c2p, len(cands)), rng)
+    plan = [(1, ik) for ik in c1_iks] + [(3, ik) for ik in c3_iks] + [(5, ik) for ik in c2p_iks]
+
+    by_ik = meta.groupby('ik')['row'].apply(np.asarray)
+    if lib_fps is not None:
+        fp_iks, fps = np.asarray(lib_fps[0]).astype(str), np.asarray(lib_fps[1])
+        fp_index = {ik: i for i, ik in enumerate(fp_iks)}
+    picks, h = [], Holdout(queries=pd.DataFrame())
+    counters = {1: 0, 3: 0, 5: 0}
+    for cls, ik in plan:
+        mid = f'h{cls}_{counters[cls]:04d}'
+        counters[cls] += 1
+        src_rows = np_lib[np_lib['ik'] == ik] if cls == 1 else eligible[eligible['ik'] == ik]
+        chosen = _pick_k(src_rows, rng, sample_n_spectra(rng))
+        picks.append(chosen.assign(molecule_id=mid, cls=cls))
+        if cls == 1:
+            h.exclude_rows[mid] = np_lib.loc[np_lib['ik'] == ik, 'row'].to_numpy(np.int64)
+            h.exclude_lib_ik[mid] = set()
+            continue
+        h.exclude_rows[mid] = by_ik[ik].astype(np.int64)
+        h.exclude_lib_ik[mid] = {str(ik)}
+        if cls == 3:
+            h.exclude_ik14[mid] = {std_ik14(chosen['smiles'].iat[0])}
+            h.exclude_ident[mid] = {ik}
+            if c3_neighbour_tanimoto is not None:
+                q = fps[fp_index[ik]] if ik in fp_index else morgan_packed([chosen['smiles'].iat[0]])[0]
+                sim = tanimoto_one_to_many(q, fps)
+                near = {str(n) for n in fp_iks[sim >= c3_neighbour_tanimoto]} | {str(ik)}
+                h.exclude_lib_ik[mid] = near
+                rows = [by_ik[n] for n in sorted(near) if n in by_ik.index]
+                h.exclude_rows[mid] = np.unique(np.concatenate(rows)).astype(np.int64)
+    picks = pd.concat(picks, ignore_index=True)
+    wanted = set(picks['src'])
+    raw = pd.concat([b[b.index.isin(wanted)] for b in
+                     iter_spectra(train_path, TEST_COLUMNS + ['ingest_lib'], offset_libs=offset_libs)])
+    raw = raw.drop(columns=['ingest_lib'])
+    q = picks[['src', 'molecule_id', 'cls', 'smiles']].rename(columns={'smiles': 'truth_smiles'})
+    q = q.join(raw, on='src').drop(columns=['src'])
+    q.insert(1, 'spectrum_id', [f'{m}_s{i}' for i, m in enumerate(q['molecule_id'])])
+    h.queries = q.reset_index(drop=True)
+    return h
