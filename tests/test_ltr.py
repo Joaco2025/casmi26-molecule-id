@@ -314,3 +314,10 @@ def test_load_exclusions_reads_ident_per_variant_seed(tmp_path):
         (d / 'exclusions.json').write_text(json.dumps({'rows': {}, 'ik14': {}, 'ident': {'h3_0001': ['AAA']}}))
     ex = m.load_exclusions(tmp_path, 'honest', [3])
     assert ex == {'honest:3:h3_0001': {'AAA'}}
+
+
+def test_rr_layout_keeps_seed_in_molecule_key():
+    tl = _load_tl()
+    rr_all = {'ltr:std': {'std:0:m1': 1.0, 'std:1:m1': 0.5}, 'rule:std': {'std:0:m1': 0.0, 'std:1:m1': 0.25}}
+    out = tl.rr_layout(rr_all)
+    assert out == {'ltr': {'std': {'0:m1': 1.0, '1:m1': 0.5}}, 'rule': {'std': {'0:m1': 0.0, '1:m1': 0.25}}}

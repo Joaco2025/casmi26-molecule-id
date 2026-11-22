@@ -184,6 +184,16 @@ def write_rr(rr_all: dict, path) -> None:
     Path(path).write_text(json.dumps(out))
 
 
+def rr_layout(rr_all: dict) -> dict:
+    """{'ltr:<variant>': {'<variant>:<seed>:<mid>': rr}} -> {spec: {variant: {'<seed>:<mid>': rr}}}. The seed stays in
+    the key: molecule ids repeat across seeds (the earlier export dropped it and the seeds overwrote each other)."""
+    out = {}
+    for spec_v, d in rr_all.items():
+        spec, v = spec_v.split(':')
+        out.setdefault(spec, {})[v] = {k.split(':', 1)[1]: x for k, x in d.items()}
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--data', required=True, help='dataset dir of build_ltr_dataset.py')
@@ -256,12 +266,7 @@ def main():
     out = Path(args.reports)
     out.mkdir(exist_ok=True)
     (out / f'ltr_oof_{args.tag}.json').write_text(json.dumps(report, indent=2))
-    # rr layout: {spec: {variant: {...}}} with spec in {ltr, rule}
-    rr_out = {}
-    for spec_v, d in rr_all.items():
-        spec, v = spec_v.split(':')
-        rr_out.setdefault(spec, {})[v] = {k.split(':', 2)[2]: x for k, x in d.items()}
-    (out / f'ltr_oof_{args.tag}_rr.json').write_text(json.dumps(rr_out))
+    (out / f'ltr_oof_{args.tag}_rr.json').write_text(json.dumps(rr_layout(rr_all)))
 
     if args.final:
         from statistics import median
