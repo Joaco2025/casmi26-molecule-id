@@ -328,3 +328,42 @@ def test_existing_encoder_json_still_loads():
         pytest.skip('no production encoder artifact')
     cfg = EncoderConfig.from_json(json.loads(p.read_text())['cfg'])
     assert cfg == EncoderConfig()
+
+
+def test_parser_select_by_and_save_last_defaults():
+    te = _train_mod()
+    args = te.build_parser().parse_args(['--out', 'x'])
+    assert args.select_by == 'val_bce' and args.save_last is False
+    args = te.build_parser().parse_args(['--out', 'x', '--select-by', 'val_cos', '--save-last'])
+    assert args.select_by == 'val_cos' and args.save_last is True
+
+
+def test_is_better_direction():
+    te = _train_mod()
+    assert te.is_better({'val_bce': 0.05}, {'val_bce': 0.06}, 'val_bce')
+    assert not te.is_better({'val_bce': 0.07}, {'val_bce': 0.06}, 'val_bce')
+    assert te.is_better({'val_cos': 0.7}, {'val_cos': 0.6}, 'val_cos')
+    assert te.is_better({'val_tani@0.5': 0.5}, {'val_tani@0.5': 0.4}, 'val_tani@0.5')
+    assert te.is_better({'val_cos': 0.1}, None, 'val_cos')
+
+
+def test_fit_select_by_cos_and_save_last(tiny_library, tmp_path):
+    import json
+    te = _train_mod()
+    from casmi.encoder_data import encoder_rows
+    from casmi.fingerprints import morgan_packed
+    rows = encoder_rows(tiny_library, set())
+    rows['split'] = ['val' if i % 3 == 0 else 'train' for i in range(len(rows))]
+    smi = tiny_library.meta.drop_duplicates('ik').set_index('ik')['smiles']
+    packed = morgan_packed(smi.tolist())
+    fp_by_ik = {ik: packed[i] for i, ik in enumerate(smi.index)}
+    cfg = EncoderConfig(n_bits=2048, d_model=32, n_layers=1, n_heads=4, d_ff=64, dropout=0.0)
+    res = te.fit(tiny_library, rows, fp_by_ik, cfg, epochs=3, batch=4, lr=1e-3, cap_per_key=16, seed=0,
+                 device='cpu', out=tmp_path / 'enc', log_every=0, select_by='val_cos', save_last=True)
+    h = res['history']
+    assert res['best']['val_cos'] == max(m['val_cos'] for m in h)
+    best = json.loads((tmp_path / 'enc' / 'best' / 'encoder.json').read_text())['meta']
+    last = json.loads((tmp_path / 'enc' / 'last' / 'encoder.json').read_text())['meta']
+    assert best['select_by'] == 'val_cos' and best['epoch'] == res['best']['epoch']
+    assert last['epoch'] == h[-1]['epoch']
+    load_encoder(tmp_path / 'enc' / 'last')

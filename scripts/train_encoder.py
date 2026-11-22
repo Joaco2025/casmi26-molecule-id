@@ -124,8 +124,19 @@ def _git_commit() -> str:
         return ''
 
 
+SELECT_METRICS = ('val_bce', 'val_cos', 'val_tani@0.5')
+
+
+def is_better(m: dict, best, select_by: str = 'val_bce') -> bool:
+    """True when epoch metrics `m` beat `best` on `select_by` (val_bce: lower is better; the others: higher)."""
+    if best is None:
+        return True
+    return m[select_by] < best[select_by] if select_by == 'val_bce' else m[select_by] > best[select_by]
+
+
 def fit(lib, rows, fp_by_ik, cfg, epochs=20, batch=512, lr=3e-4, cap_per_key=16, seed=0, device='cuda', out=None,
-        log_every=200, max_steps=None, weight_decay=0.01, aug: Augment = None) -> dict:
+        log_every=200, max_steps=None, weight_decay=0.01, aug: Augment = None, select_by='val_bce',
+        save_last=False) -> dict:
     """Train; `rows` is the `encoder_rows` frame (row, ik, mode, split); `fp_by_ik` maps ik -> packed (32,) uint64.
     Returns {'history': [per-epoch metrics], 'baseline': {...}, 'best': {...}}; best model (min val_bce) in out/best."""
     np.random.seed(seed)
@@ -212,13 +223,14 @@ def fit(lib, rows, fp_by_ik, cfg, epochs=20, batch=512, lr=3e-4, cap_per_key=16,
             raise FloatingPointError(f'non-finite val_bce in epoch {ep}')
         history.append(m)
         print('epoch ' + json.dumps(m), flush=True)
-        if best is None or m['val_bce'] < best['val_bce']:
+        meta = {'commit': _git_commit(), 'epoch': ep, 'epochs': epochs, 'metrics': m, 'baseline': baseline,
+                'seed': seed, 'aug': asdict(aug or Augment()), 'select_by': select_by,
+                'train': {'batch': batch, 'lr': lr, 'cap_per_key': cap_per_key, 'weight_decay': weight_decay}}
+        if is_better(m, best, select_by):
             best = m
-            save_encoder(model, cfg, out / 'best', {'commit': _git_commit(), 'epoch': ep, 'epochs': epochs,
-                                                    'metrics': m, 'baseline': baseline, 'seed': seed,
-                                                    'aug': asdict(aug or Augment()),
-                                                    'train': {'batch': batch, 'lr': lr, 'cap_per_key': cap_per_key,
-                                                              'weight_decay': weight_decay}})
+            save_encoder(model, cfg, out / 'best', meta)
+        if save_last:
+            save_encoder(model, cfg, out / 'last', meta)
         if max_steps and step >= max_steps:
             break
     res = {'history': history, 'baseline': baseline, 'best': best}
@@ -242,6 +254,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--max-steps', type=int, default=None)
     ap.add_argument('--log-every', type=int, default=200)
     ap.add_argument('--weight-decay', type=float, default=0.01)
+    ap.add_argument('--select-by', choices=SELECT_METRICS, default='val_bce', help='metric that picks out/best')
+    ap.add_argument('--save-last', action='store_true', help='also save the final-epoch model in out/last')
     d = EncoderConfig()
     g = ap.add_argument_group('model size (defaults = current EncoderConfig)')
     g.add_argument('--d-model', type=int, default=d.d_model)
@@ -293,7 +307,8 @@ def main():
     cfg, aug = config_from_args(args), augment_from_args(args)
     print('cfg ' + cfg.to_json() + ' aug ' + json.dumps(asdict(aug)), flush=True)
     res = fit(lib, rows, fp_by_ik, cfg, args.epochs, args.batch, args.lr, args.cap_per_key, args.seed,
-              args.device, args.out, args.log_every, args.max_steps, args.weight_decay, aug=aug)
+              args.device, args.out, args.log_every, args.max_steps, args.weight_decay, aug=aug,
+              select_by=args.select_by, save_last=args.save_last)
     print('baseline ' + json.dumps(res['baseline']))
     print('best ' + json.dumps(res['best']))
 
