@@ -16,7 +16,8 @@ REL_FEATURES = ['pop_rel', 'analog_rel', 'lib_cos_rel', 'nb_tani_max_rel']
 GROUP_COLS = ['variant', 'seed', 'molecule_id']
 # source column -> relative column (x - max(x) within each group)
 _REL_SOURCES = {'pop': 'pop_rel', 'analog_score': 'analog_rel', 'lib_cos': 'lib_cos_rel',
-                'nb_tani_max': 'nb_tani_max_rel', 'enc_cos': 'enc_cos_rel', 'enc_tani': 'enc_tani_rel'}
+                'nb_tani_max': 'nb_tani_max_rel', 'enc_cos': 'enc_cos_rel', 'enc_tani': 'enc_tani_rel',
+                'net_t1_max': 'net_t1_max_rel', 'net_vote': 'net_vote_rel'}   # net_*: casmi.netfeat
 
 LTR_PARAMS = dict(objective='lambdarank', metric='ndcg', eval_at=[1, 5, 25], lambdarank_truncation_level=30,
                   num_leaves=31, min_data_in_leaf=50, learning_rate=0.05, feature_fraction=0.8,
@@ -157,16 +158,19 @@ class LTRModel:
             self._pid = os.getpid()
         return self._booster
 
-    def save(self, directory, train_variant='honest', weights=None, tau=None, analogs=None):
+    def save(self, directory, train_variant='honest', weights=None, tau=None, analogs=None, params=None):
         """model.txt + features.json. `weights` (RankWeights spec), `tau` and `analogs` (index name) record how the
-        training rows were generated; infer.py refuses a model whose weights/tau differ from the running ones."""
+        training rows were generated; infer.py refuses a model whose weights/tau differ from the running ones.
+        `params` (LightGBM overrides of LTR_PARAMS used in training) is recorded only when given."""
         d = Path(directory)
         d.mkdir(parents=True, exist_ok=True)
         self.booster.save_model(str(d / 'model.txt'))
-        (d / 'features.json').write_text(json.dumps(
-            {'features': self.features, 'k': self.k, 'lightgbm': lgb.__version__,
-             'train_variant': train_variant, 'weights': weights, 'tau': tau, 'analogs': analogs,
-             'commit': _commit()}, indent=2))
+        meta = {'features': self.features, 'k': self.k, 'lightgbm': lgb.__version__,
+                'train_variant': train_variant, 'weights': weights, 'tau': tau, 'analogs': analogs,
+                'commit': _commit()}
+        if params is not None:
+            meta['params'] = dict(params)
+        (d / 'features.json').write_text(json.dumps(meta, indent=2))
 
     @classmethod
     def load(cls, directory):

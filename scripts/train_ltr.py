@@ -16,7 +16,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from casmi.ltr import ENC_FEATURES, GROUP_COLS, REL_FEATURES, LTRModel, add_relative, group_kfold, predict_scores, rerank, train_lambdarank  # noqa: E402
+from casmi.ltr import ENC_FEATURES, GROUP_COLS, LTR_PARAMS, REL_FEATURES, LTRModel, add_relative, group_kfold, predict_scores, rerank, train_lambdarank  # noqa: E402
+from casmi.netfeat import NET_FEATURES  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import BASE_FEATURES, assemble  # noqa: E402
 from casmi.validation import CLASS_KEYS, LB_WEIGHTS, paired_bootstrap, paired_bootstrap_by_class  # noqa: E402
@@ -68,13 +69,15 @@ def parse_features(spec: str) -> list:
     """'base[,enc][,-name...]' -> BASE_FEATURES + REL_FEATURES (+ ENC_FEATURES for 'enc') minus the dropped names
     (or an explicit list). M1 = 'base'; M2 = 'base,enc'; M2-coco = 'base,enc,-in_coconut'; M2-std = M2 with
     --train-variant std."""
-    full = BASE_FEATURES + REL_FEATURES + ENC_FEATURES
+    full = BASE_FEATURES + REL_FEATURES + ENC_FEATURES + NET_FEATURES
     out = []
     for part in [p.strip() for p in spec.split(',') if p.strip()]:
         if part == 'base':
             out += [f for f in BASE_FEATURES + REL_FEATURES if f not in out]
         elif part == 'enc':
             out += [f for f in ENC_FEATURES if f not in out]
+        elif part == 'net':   # transductive test-test features (casmi.netfeat; dataset columns via --net)
+            out += [f for f in NET_FEATURES if f not in out]
         elif part.startswith('-'):
             if part[1:] not in out:
                 raise ValueError(f'cannot drop unknown feature {part[1:]}')
@@ -83,6 +86,44 @@ def parse_features(spec: str) -> list:
             out.append(part)
         else:
             raise ValueError(f'unknown feature {part}')
+    return out
+
+
+def parse_params(spec: str) -> dict:
+    """'num_leaves=63,learning_rate=0.02,objective=rank_xendcg' -> LightGBM overrides (int, float or str values)."""
+    out = {}
+    for part in [p.strip() for p in (spec or '').split(',') if p.strip()]:
+        key, sep, val = part.partition('=')
+        if not sep or not key:
+            raise ValueError(f'invalid param {part!r}; expected key=value')
+        for cast in (int, float):
+            try:
+                out[key] = cast(val)
+                break
+            except ValueError:
+                continue
+        else:
+            out[key] = val
+    return out
+
+
+def molecule_folds(rows: pd.DataFrame, cluster: dict, n_splits: int = 5, seed: int = 0) -> np.ndarray:
+    """Fold per row from a group_kfold over MOLECULES (one unit per molecule key, grouped by cluster[key], the truth
+    identity), so the assignment does not depend on how many rows each molecule has (i.e. on K)."""
+    keys = row_keys(rows)
+    uniq = np.array(sorted(set(keys)), dtype=object)
+    fold_u = group_kfold(np.array([str(cluster.get(k, k)) for k in uniq], dtype=object), n_splits, seed)
+    fold_of = dict(zip(uniq, fold_u))
+    return np.array([fold_of[k] for k in keys], int)
+
+
+def attach_net(rows: pd.DataFrame, net: pd.DataFrame) -> pd.DataFrame:
+    """rows + the columns of `net` (row-aligned, e.g. net_<variant>.parquet of ltr_sweep_net.py)."""
+    if len(net) != len(rows):
+        raise ValueError(f'net features have {len(net)} rows but the dataset has {len(rows)}')
+    out = rows.copy()
+    for c in net.columns:
+        out[c] = net[c].to_numpy()
     return out
 
 
@@ -146,10 +187,11 @@ def ident_groups(rows: pd.DataFrame) -> np.ndarray:
     return np.array([t if isinstance(t, str) else f'__{k}' for t, k in zip(ti, keys)], dtype=object)
 
 
-def oof_scores(rows, features, train_variant, train_fn, predict_fn, n_splits=5, seed=0):
+def oof_scores(rows, features, train_variant, train_fn, predict_fn, n_splits=5, seed=0, folds=None):
     """Out-of-fold score for every row (both variants). Fold f: train on `train_variant` rows whose identity is not
-    in fold f, predict all rows in fold f. Returns (scores, {'best_iteration': [...], 'models': [...]})."""
-    folds = group_kfold(ident_groups(rows), n_splits, seed)
+    in fold f, predict all rows in fold f. `folds` (one per row) overrides the default row-balanced identity folds.
+    Returns (scores, {'best_iteration': [...], 'models': [...]})."""
+    folds = group_kfold(ident_groups(rows), n_splits, seed) if folds is None else np.asarray(folds)
     is_train = (rows['variant'] == train_variant).to_numpy()
     scores = np.zeros(len(rows))
     best, models = [], []
@@ -200,11 +242,22 @@ def main():
     ap.add_argument('--weights', default='pop=1,coconut=0,lib=2,analog=100', help='RankWeights spec of the dataset')
     ap.add_argument('--tau', type=float, default=0.8, help='library tau of the dataset')
     ap.add_argument('--analogs', default='analogs_val', help='AnalogIndex name used to build the dataset')
+    # phase-3 sweep flags (defaults keep the phase-2 behaviour)
+    ap.add_argument('--params', default='', help="LightGBM overrides of LTR_PARAMS, e.g. 'num_leaves=63,objective=rank_xendcg'")
+    ap.add_argument('--fold-unit', default='rows', choices=['rows', 'molecules'],
+                    help='rows: identity folds balanced by rows (phase 2); molecules: balanced by molecules (K-independent)')
+    ap.add_argument('--net', default=None, help='dir with net_<variant>.parquet (row-aligned net_* columns, ltr_sweep_net.py)')
     args = ap.parse_args()
 
     feats = parse_features(args.features)
     data = Path(args.data)
-    rows = pd.concat([pd.read_parquet(data / f'rows_{v}.parquet') for v in ('std', 'honest')], ignore_index=True)
+    overrides = parse_params(args.params)
+    params = dict(LTR_PARAMS, **overrides)
+
+    def load_rows(v):
+        r = pd.read_parquet(data / f'rows_{v}.parquet')
+        return attach_net(r, pd.read_parquet(Path(args.net) / f'net_{v}.parquet')) if args.net else r
+    rows = pd.concat([load_rows(v) for v in ('std', 'honest')], ignore_index=True)
     mols = pd.concat([pd.read_parquet(data / f'molecules_{v}.parquet') for v in ('std', 'honest')], ignore_index=True)
     mols_cls = {mol_key(v, s, m): CLASS_KEYS[int(c)] for v, s, m, c in
                 zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['cls'])}
@@ -221,21 +274,26 @@ def main():
     require_columns(rows, feats)
     print(f'rows={len(rows)} molecules={len(mols)} features={len(feats)} train={args.train_variant}', flush=True)
 
+    folds = molecule_folds(rows, cluster, args.folds, 0) if args.fold_unit == 'molecules' else \
+        group_kfold(ident_groups(rows), args.folds, 0)
     t0 = time.time()
     es_ident = ident_groups(rows)
     ident_of = pd.Series(es_ident, index=rows.index)
 
     def train_fn(df, features):
-        return train_lambdarank(df, features, num_threads=args.threads, es_key=ident_of.loc[df.index].to_numpy())
+        return train_lambdarank(df, features, params=params, num_threads=args.threads,
+                                es_key=ident_of.loc[df.index].to_numpy())
 
     def predict_fn(booster, df, features):
         return predict_scores(booster, df, features, num_threads=args.threads or 8)
 
-    scores, info = oof_scores(rows, feats, args.train_variant, train_fn, predict_fn, args.folds, 0)
+    scores, info = oof_scores(rows, feats, args.train_variant, train_fn, predict_fn, args.folds, 0, folds=folds)
     print(f'oof done in {time.time() - t0:.0f}s best_iteration={info["best_iteration"]}', flush=True)
 
     report = {'tag': args.tag, 'k': args.k, 'train_variant': args.train_variant, 'features': feats,
-              'best_iteration': info['best_iteration'], 'results': {}}
+              'best_iteration': info['best_iteration'], 'results': {},
+              'params': overrides, 'fold_unit': args.fold_unit, 'net': args.net,
+              'fold_of': {k: int(fo) for k, fo in zip(row_keys(rows), folds)}}
     gain = np.mean([m.feature_importance('gain') for m in info['models']], axis=0)
     report['importance_gain'] = dict(sorted(zip(feats, map(float, gain)), key=lambda t: -t[1]))
     rr_all = {}
@@ -267,9 +325,10 @@ def main():
         its = [i for i in info['best_iteration'] if i]
         rounds = max(int(median(its)), 1) if its else None
         tr = rows[rows['variant'] == args.train_variant]
-        booster = train_lambdarank(tr, feats, num_threads=args.threads, num_rounds=rounds)
+        booster = train_lambdarank(tr, feats, params=params, num_threads=args.threads, num_rounds=rounds)
         LTRModel(booster, feats, args.k).save(args.final, train_variant=args.train_variant, weights=args.weights,
-                                              tau=args.tau, analogs=args.analogs)
+                                              tau=args.tau, analogs=args.analogs,
+                                              params=overrides or None)
         print(f'final model -> {args.final} rounds={rounds}', flush=True)
 
 

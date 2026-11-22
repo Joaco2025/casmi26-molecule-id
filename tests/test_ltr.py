@@ -338,3 +338,118 @@ def test_ltr_model_save_records_generation_context(tmp_path):
 def test_train_ltr_has_no_dead_write_rr():
     tl = _load_tl()
     assert not hasattr(tl, 'write_rr')
+
+
+# ---- phase 3: sweep flags (params, molecule-level folds, net features) ----
+def test_parse_params_casts_values():
+    tl = _load_tl()
+    assert tl.parse_params('') == {}
+    got = tl.parse_params('num_leaves=63,learning_rate=0.02,objective=rank_xendcg,feature_fraction=0.6')
+    assert got == {'num_leaves': 63, 'learning_rate': 0.02, 'objective': 'rank_xendcg', 'feature_fraction': 0.6}
+    assert isinstance(got['num_leaves'], int)
+    with pytest.raises(ValueError):
+        tl.parse_params('num_leaves')
+
+
+def test_molecule_folds_do_not_depend_on_k():
+    tl = _load_tl()
+    rng = np.random.default_rng(0)
+    n_mol = 60
+    keys = [('honest', 0, f'm{i}') for i in range(n_mol)] + [('std', 0, f'm{i}') for i in range(n_mol)]
+    cluster = {tl.mol_key(v, s, m): f'I{int(m[1:]) % 17}' for v, s, m in keys}
+    sizes = rng.integers(1, 9, len(keys))
+    rows = pd.DataFrame([{'variant': v, 'seed': s, 'molecule_id': m} for (v, s, m), n in zip(keys, sizes)
+                         for _ in range(n)])
+    f_all = tl.molecule_folds(rows, cluster, 5, 0)
+    small = tl.restrict_k(rows, 2)
+    f_small = tl.molecule_folds(small, cluster, 5, 0)
+    by_all = dict(zip(tl.row_keys(rows), f_all))
+    by_small = dict(zip(tl.row_keys(small), f_small))
+    assert by_all == by_small
+    # whole clusters in one fold, across variants
+    fold_of_cluster = {}
+    for k, f in by_all.items():
+        assert fold_of_cluster.setdefault(cluster[k], f) == f
+    assert set(by_all.values()) == set(range(5))
+
+
+def test_oof_scores_accepts_precomputed_folds():
+    tl = _load_tl()
+    rows = pd.DataFrame({'variant': 'honest', 'seed': 0, 'molecule_id': [1, 1, 2, 2, 3, 3],
+                         'truth_ident': ['A', 'A', 'B', 'B', 'C', 'C'], 'x': 0.0})
+    folds = np.array([0, 0, 1, 1, 1, 1])
+    seen = []
+
+    def train_fn(df, features):
+        seen.append(sorted(set(df['molecule_id'])))
+        return {'best_iteration': 1}
+
+    scores, _ = tl.oof_scores(rows, ['x'], 'honest', train_fn, lambda mo, d, f: np.zeros(len(d)), 2, 0, folds=folds)
+    assert seen == [[2, 3], [1]]
+
+
+def test_parse_features_net_and_relative():
+    tl = _load_tl()
+    from casmi.ltr import add_relative
+    from casmi.netfeat import NET_FEATURES
+    got = tl.parse_features('base,enc,net')
+    assert got[-len(NET_FEATURES):] == NET_FEATURES
+    df = pd.DataFrame({'g': [0, 0, 1], 'net_t1_max': [0.2, 0.5, 0.1], 'net_vote': [1.0, 0.0, 0.3]})
+    out = add_relative(df, ['g'])
+    assert out['net_t1_max_rel'].tolist() == pytest.approx([-0.3, 0.0, 0.0])
+    assert out['net_vote_rel'].tolist() == pytest.approx([0.0, -1.0, 0.0])
+
+
+def test_attach_net_requires_row_alignment():
+    tl = _load_tl()
+    rows = pd.DataFrame({'variant': 'v', 'seed': 0, 'molecule_id': [1, 1, 2], 'x': [1., 2., 3.]})
+    net = pd.DataFrame({'net_n': [1., 1., 0.], 'net_t1_max': [0.5, 0.2, 0.0]})
+    out = tl.attach_net(rows, net)
+    assert out['net_t1_max'].tolist() == [0.5, 0.2, 0.0] and out['x'].tolist() == [1., 2., 3.]
+    with pytest.raises(ValueError):
+        tl.attach_net(rows, net.iloc[:2])
+
+
+def test_ltr_model_save_records_params(tmp_path):
+    import json
+    from casmi.ltr import LTRModel
+    m = _small_model()
+    m.save(tmp_path, params={'num_leaves': 63})
+    meta = json.loads((tmp_path / 'features.json').read_text())
+    assert meta['params'] == {'num_leaves': 63}
+    m.save(tmp_path / 'b')
+    assert 'params' not in json.loads((tmp_path / 'b' / 'features.json').read_text())   # old format unchanged
+
+
+# ---- scripts/ltr_sweep_summary.py ----
+_SPEC_SW = importlib.util.spec_from_file_location('casmi_ltr_sweep_summary',
+                                                  Path(__file__).resolve().parents[1] / 'scripts/ltr_sweep_summary.py')
+
+
+def _sw():
+    m = importlib.util.module_from_spec(_SPEC_SW)
+    _SPEC_SW.loader.exec_module(m)
+    return m
+
+
+def test_lb_bootstrap_point_is_weighted_class_difference():
+    sw = _sw()
+    cls = {'a': 'c1', 'b': 'c1', 'c': 'c2b', 'd': 'c2b', 'e': 'c2'}
+    ra = {'a': 1.0, 'b': 0.5, 'c': 0.0, 'd': 0.5, 'e': 0.0}
+    rb = {'a': 1.0, 'b': 1.0, 'c': 1.0, 'd': 0.5, 'e': 1.0}
+    r = sw.lb_bootstrap(ra, rb, cls, clusters={})
+    assert r['diff'] == pytest.approx(0.16 * 0.25 + 0.45 * 0.5)    # c2 does not enter mrr_lb_est
+    assert r['lo'] <= r['diff'] <= r['hi']
+    same = sw.lb_bootstrap(ra, ra, cls, clusters={})
+    assert same == {'diff': 0.0, 'lo': 0.0, 'hi': 0.0}
+    assert sw.lb_bootstrap(ra, rb, cls, clusters={}, keys=['c', 'd'])['diff'] == pytest.approx(0.45 * 0.5)
+    m = sw.class_means(rb, cls)
+    assert m['c1'] == 1.0 and m['lb'] == pytest.approx(0.16 + 0.45 * 0.75)
+
+
+def test_select_respects_c1_tolerance():
+    sw = _sw()
+    rows = [{'tag': 'x', 'sel_lb': 0.50, 'sel_c1': 0.90}, {'tag': 'y', 'sel_lb': 0.45, 'sel_c1': 0.914},
+            {'tag': 'z', 'sel_lb': 0.44, 'sel_c1': 0.92}]
+    assert sw.select(rows, {'sel_c1': 0.915})['tag'] == 'y'
+    assert sw.select(rows, {'sel_c1': 0.99}) is None
