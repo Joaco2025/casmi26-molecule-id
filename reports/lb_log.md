@@ -5,7 +5,12 @@
 | 2026-11-20 05:36 | 58597662 | jqnx25/casmi26-ruta3-infer v2 | Fase 1: búsqueda en librería + pool COCONUT∪train (sin PubChem), tau 0.8, commit 2cfb177 | **0.166** | 0.915 / 0.127 / 0 / 0.347 |
 | 2026-11-20 21:34 | 58636666 | jqnx25/casmi26-ruta3-infer (dataset v20261120-analog10) | Fase 1.5: análogos espectrales `pop=1,coconut=0,lib=2,analog=10`, mismo pool reducido, tau 0.8, commit d4e3e02 | **0.227** | 0.918 / 0.396 / 0 / c2b 0.465; `mrr_lb_est` 0.356 (job 2246790) |
 | 2026-11-21 10:21 | 58662021 | jqnx25/casmi26-ruta3-infer (dataset v20261121-full-analog100) | Fase 1.5 con pool completo (PubChem + COCONUT + train, 92 M): `pop=1,coconut=0,lib=2,analog=100`, tau 0.8, commit f42b3a7 | **0.250** | 0.914 / 0.458 / 0 / c2b 0.485; `mrr_lb_est` 0.365 (job 2247012) |
-| 2026-11-22 17:46 | 58734378 | jqnx25/casmi26-ruta3-infer v5 (dataset v2026-11-21-fase2b, enviado desde yuca, job 2247545) | Fase 2b: ranker LTR `ltr_enc` (encoder) → `ltr` → regla, pool completo, `analog=100`, tau 0.8, commit 72e7318. Log del kernel: `ranker=ltr_enc encoder=on`, `analogs=on`, `submission valid` | *pendiente* | proyección ~0.263 (`reports/fase2_ledger.md`) |
+| 2026-11-22 17:46 | 58734378 | jqnx25/casmi26-ruta3-infer v5 (dataset v2026-11-21-fase2b, enviado desde yuca, job 2247545) | Fase 2b: ranker LTR `ltr_enc` (encoder) → `ltr` → regla, pool completo, `analog=100`, tau 0.8, commit 72e7318. Log del kernel: `ranker=ltr_enc encoder=on`, `analogs=on`, `submission valid` | **0.293** | `mrr_lb_est` 0.4095 std / 0.4105 honest; proyección era ~0.263 (`reports/fase2_ledger.md`) |
+
+## Lectura Fase 2b (0.250 → 0.293)
+
+- +0.043 sobre el pool completo con la regla, por encima de la proyección (~0.263, que suponía que solo ~30 % de la ganancia local llega al LB). Local `mrr_lb_est` +0.045 (0.365 → 0.4095): esta vez el LB subió casi lo mismo que el arnés.
+- Primera submission enviada íntegramente desde yuca (`jobs/kaggle_cli.slurm`, `jobs/kaggle_kernel_run.slurm`, `jobs/kaggle_wait_submission.slurm`). El kernel tardó ~50 min en Kaggle.
 
 ## Lectura pool completo (0.227 → 0.250)
 
