@@ -109,8 +109,9 @@ def main():
     ap.add_argument('--time-budget', type=float, default=5.0)
     ap.add_argument('--limit', type=int, default=0, help='first N molecules per seed (smoke runs)')
     ap.add_argument('--keys', nargs='*', default=None, help='only these seed:molecule_id (debugging)')
-    ap.add_argument('--denovo', nargs='*', default=None, help='cands.parquet of generate_candidates.py gen (seed,
-                    'molecule_id, smiles, lp, formula): second generated source (gen_source 1)')
+    ap.add_argument('--denovo', nargs='*', default=None,
+                    help='cands.parquet of generate_candidates.py gen (seed, molecule_id, smiles, lp, formula): '
+                         'second generated source (gen_source 1)')
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--out', required=True)
     args = ap.parse_args()

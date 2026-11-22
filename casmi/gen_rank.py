@@ -39,6 +39,18 @@ def select_parents(smiles, enc_tani, skip, n_rule=N_RULE, n_enc=N_ENC):
             [PARENT_KINDS['rule']] * len(rule) + [PARENT_KINDS['enc']] * len(by_enc))
 
 
+def parents_and_targets(head: pd.DataFrame, neigh: pd.DataFrame, skip=None):
+    """(parents, ranks, kinds, target formulas, {pool smiles: formula}) of one molecule, as generated_rows uses them:
+    rule + enc parents from `head`, then the spectral analogs; targets = first N_FORMULAS pool formulas of the
+    parents, then of the remaining pool rows."""
+    ps, pr, pk = select_parents(head['smiles'], head['enc_tani'], skip)
+    na = neigh['smiles'].tolist()[:N_ANALOG]
+    ps, pr, pk = ps + na, pr + [-1.0] * len(na), pk + [PARENT_KINDS['analog']] * len(na)
+    pool_formula = {s: _formula(s) for s, ip in zip(head['smiles'], head['in_pool']) if ip == 1}
+    targets = list(dict.fromkeys([pool_formula[s] for s in ps if s in pool_formula] + list(pool_formula.values())))
+    return ps, pr, pk, [f for f in targets if f][:N_FORMULAS], pool_formula
+
+
 def generated_rows(group, head: pd.DataFrame, neigh: pd.DataFrame, probs, k: int, skip=None,
                    time_budget=5.0, top_n=200, denovo=None) -> pd.DataFrame:
     """Generated rows for one molecule. `head` = its first k pool rows in rule order (columns smiles, in_pool,
@@ -47,12 +59,7 @@ def generated_rows(group, head: pd.DataFrame, neigh: pd.DataFrame, probs, k: int
     adds rows with gen_source = 1 (edit rows: 0) for structures of a target formula not already in the pool or the edits;
     their parent/depth features are NaN, dn_lp = lp, gen_rank ranks them by gen_score, rule_rank = k + top_n + rank.
     The target formulas are in attrs["targets"]."""
-    ps, pr, pk = select_parents(head['smiles'], head['enc_tani'], skip)
-    na = neigh['smiles'].tolist()[:N_ANALOG]
-    ps, pr, pk = ps + na, pr + [-1.0] * len(na), pk + [PARENT_KINDS['analog']] * len(na)
-    pool_formula = {s: _formula(s) for s, ip in zip(head['smiles'], head['in_pool']) if ip == 1}
-    targets = list(dict.fromkeys([pool_formula[s] for s in ps if s in pool_formula] + list(pool_formula.values())))
-    targets = [f for f in targets if f][:N_FORMULAS]
+    ps, pr, pk, targets, pool_formula = parents_and_targets(head, neigh, skip)
     out = candidate_rows(ps, pr, pk, targets, probs, neigh['smiles'].tolist(), neigh['mcos'].to_numpy(float),
                          exclude_smiles=head['smiles'].tolist(), time_budget=time_budget, top_n=top_n)
     out['rule_rank'] = float(k) + out['gen_rank']
