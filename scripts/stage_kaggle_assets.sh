@@ -8,7 +8,7 @@
 # Staged: dataset-metadata.json, code/ (casmi, scripts), SOURCES.md, library/, analogs/ (AnalogIndex files only, phase 1.5),
 # ltr/ (data/artifacts/ltr_noenc, if present), pylib/ (lightgbm + narwhals from $CASMI_ROOT/pydeps, if present),
 # encoder/ (encoder.pt, encoder.json) + ltr_enc/ (data/artifacts/{encoder,ltr_enc}, only if both exist),
-# candidates.parquet (from $CANDIDATES, default data/artifacts/candidates.parquet). Prints the staged path; use it as `-p` for kaggle.
+# ltr_gen/ (from $LTR_GEN, optional), candidates.parquet (from $CANDIDATES, default data/artifacts/candidates.parquet). Prints the staged path; use it as `-p` for kaggle.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 V=${1:-v$(date +%Y%m%d-%H%M%S)}
@@ -37,6 +37,13 @@ if [ -d data/artifacts/ltr_enc ] && [ -s data/artifacts/encoder/encoder.pt ] && 
   for n in encoder.pt encoder.json; do ln "data/artifacts/encoder/$n" "$A/encoder/" 2>/dev/null || cp "data/artifacts/encoder/$n" "$A/encoder/"; done
 else
   echo "note: encoder/ or ltr_enc/ absent in data/artifacts: staging WITHOUT them (infer.py will use ltr or rule)" >&2
+fi
+LTR_GEN=${LTR_GEN:-}   # phase 3: LTR over pool + generated candidates, e.g. LTR_GEN=data/artifacts/ltr_gen_v1_g_nopop
+if [ -n "$LTR_GEN" ]; then
+  [ -s "$LTR_GEN/model.txt" ] && [ -s "$LTR_GEN/gen.json" ] || { echo "ERROR: $LTR_GEN lacks model.txt/gen.json" >&2; exit 1; }
+  [ -d "$A/ltr_enc" ] || { echo "ERROR: ltr_gen needs encoder/ + ltr_enc/ (its features and per-molecule backup)" >&2; exit 1; }
+  mkdir -p "$A/ltr_gen"
+  for f in "$LTR_GEN"/*; do ln "$f" "$A/ltr_gen/" 2>/dev/null || cp "$f" "$A/ltr_gen/"; done
 fi
 # lightgbm 4.7.0 is py3-none (works on Kaggle's py3.13) and imports narwhals: copy both so infer.py can use pylib/
 PYDEPS=${CASMI_ROOT:-$HOME/casmi26}/pydeps
