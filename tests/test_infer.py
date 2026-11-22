@@ -267,3 +267,77 @@ def test_setup_ranker_creates_workdir_before_encoder(tmp_path, monkeypatch):
     work = tmp_path / 'not' / 'yet'
     infer.setup_ranker('ltr', paths, tmp_path / 'q.parquet', work, weights='pop=1', tau=0.5)
     assert seen == [True] and passed == [('pop=1', 0.5)]
+
+
+def test_select_ranker_cascade_with_ltr_gen():
+    import itertools
+    for enc_ok, lgb_ok, has_gen, has_enc, has_ltr in itertools.product([True, False], repeat=5):
+        paths = {'ltr_gen': Path('g') if has_gen else None, 'ltr_enc': Path('e') if has_enc else None,
+                 'ltr': Path('l') if has_ltr else None}
+        got = infer.select_ranker(paths, lgb_ok, enc_ok)
+        if not lgb_ok:
+            want = 'rule'
+        elif enc_ok and has_gen:
+            want = 'ltr_gen'
+        elif enc_ok and has_enc:
+            want = 'ltr_enc'
+        elif has_ltr:
+            want = 'ltr'
+        else:
+            want = 'rule'
+        assert got == want, (enc_ok, lgb_ok, has_gen, has_enc, has_ltr)
+
+
+def _fake_encoder(monkeypatch):
+    import numpy as np
+    import pandas as pd
+
+    def fake_run_encoder(script, enc, queries, out, timeout=1800):
+        pd.DataFrame({'source': 'q', 'molecule_id': ['a'], 'probs': [np.zeros(4, np.float16)]}).to_parquet(out)
+        return Path(out), None
+    monkeypatch.setattr(infer, 'run_encoder', fake_run_encoder)
+    monkeypatch.setattr(infer, 'lightgbm_version', lambda pylib, importer=None: '4.7.0')
+
+
+def test_setup_ranker_prefers_ltr_gen_with_ltr_enc_backup_and_gen_config(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    _fake_encoder(monkeypatch)
+    (tmp_path / 'g').mkdir()
+    (tmp_path / 'g' / 'gen.json').write_text(json.dumps({'time_budget': 3.0, 'top_n': 150}))
+    loaded = []
+
+    def fake_setup_ltr(ranker, path, pylib, weights=None, tau=None):
+        loaded.append(path)
+        return 'ltr', SimpleNamespace(path=path), '4.7.0', []
+    monkeypatch.setattr(infer, 'setup_ltr', fake_setup_ltr)
+    paths = {'ltr': Path('l'), 'ltr_enc': Path('e'), 'ltr_gen': tmp_path / 'g', 'encoder': tmp_path, 'pylib': None}
+    ranker, model, probs, ver, warns = infer.setup_ranker('ltr', paths, tmp_path / 'q.parquet', tmp_path / 'w')
+    assert ranker == 'ltr_gen' and probs is not None and 'a' in probs
+    assert model.path == tmp_path / 'g' and model.backup.path == Path('e')
+    assert model.gen == {'time_budget': 3.0, 'top_n': 150}
+
+
+def test_setup_ranker_ltr_gen_failure_falls_back_to_ltr_enc(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    _fake_encoder(monkeypatch)
+
+    def fake_setup_ltr(ranker, path, pylib, weights=None, tau=None):
+        if path == Path('g'):
+            return 'rule', None, '4.7.0', ['WARNING fallback: ltr model unusable (bad): using the RULE ranker']
+        return 'ltr', SimpleNamespace(path=path), '4.7.0', []
+    monkeypatch.setattr(infer, 'setup_ltr', fake_setup_ltr)
+    paths = {'ltr': Path('l'), 'ltr_enc': Path('e'), 'ltr_gen': Path('g'), 'encoder': tmp_path, 'pylib': None}
+    ranker, model, probs, ver, warns = infer.setup_ranker('ltr', paths, tmp_path / 'q.parquet', tmp_path / 'w')
+    assert ranker == 'ltr_enc' and model.path == Path('e') and probs is not None
+    assert any('ltr_gen' in w and w.startswith('WARNING fallback') for w in warns)
+
+
+def test_gen_rank_import_does_not_load_lightgbm_or_torch():
+    import subprocess
+    import sys
+    code = ('import sys\nimport casmi.gen_rank\n'
+            'assert "lightgbm" not in sys.modules and "torch" not in sys.modules\nprint("ok")\n')
+    res = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert res.returncode == 0 and 'ok' in res.stdout, res.stderr[-1000:]

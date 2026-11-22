@@ -24,7 +24,9 @@ T0 = time.time()
 # honest analog=0 (0.906 / 0.259 / 0.001). Requires the full-pool candidates.parquet; with the reduced pool use
 # analog=10 (LB 0.227). The honest config is 'pop=1,coconut=0,lib=2,analog=0'.
 DEFAULT_WEIGHTS = 'pop=1,coconut=0,lib=2,analog=100'
-# 'ltr' = LightGBM LambdaRank reranker over the rule order, cascade ltr_enc -> ltr -> rule (each jump logs WARNING fallback).
+# 'ltr' = LightGBM LambdaRank reranker over the rule order, cascade ltr_gen -> ltr_enc -> ltr -> rule (each jump logs
+# WARNING fallback). ltr_gen (phase 3, reports/fase3_ltr_gen.md) also scores RDKit-generated candidates (casmi.gen_rank);
+# per molecule it falls back to the ltr_enc order if the generated path fails.
 # Exit criterion of phase 2 met (reports/fase2_ledger.md, Task 10; jobs 2247111, 2247113, 2247143): on the five honest v2
 # holdouts M2 (encoder + LTR) has c2 0.598 honest / 0.579 std vs 0.439 / 0.458 for the rule, c1 0.917, lb est 0.4105.
 # Timing on 4 CPUs / 30 GB, full pool, cascade step ltr_enc (job 2247190): visible test 342 s, holdout_v2_s0 919 s.
@@ -175,10 +177,12 @@ def resolve_ranker(ranker, ltr_path, lgb_version):
 
 
 def select_ranker(paths, lightgbm_ok, enc_ok) -> str:
-    """Cascade ltr_enc -> ltr -> rule (pure). paths: dict with 'ltr' and 'ltr_enc' (None when the asset is absent);
+    """Cascade ltr_gen -> ltr_enc -> ltr -> rule (pure). paths: dict with 'ltr_gen', 'ltr' and 'ltr_enc' (None when absent);
     enc_ok: the encoder subprocess produced predictions."""
     if not lightgbm_ok:
         return 'rule'
+    if enc_ok and paths.get('ltr_gen') is not None:
+        return 'ltr_gen'
     if enc_ok and paths.get('ltr_enc') is not None:
         return 'ltr_enc'
     if paths.get('ltr') is not None:
@@ -214,9 +218,18 @@ def load_enc_probs(path):
     return {m: arr[i] for i, m in enumerate(df['molecule_id'])}
 
 
+def read_gen_config(directory):
+    """gen.json of an ltr_gen model (generation settings: time_budget, top_n, ...); {} when absent or unreadable."""
+    try:
+        return json.loads((Path(directory) / 'gen.json').read_text())
+    except (OSError, ValueError):
+        return {}
+
+
 def setup_ranker(requested, paths, queries, workdir, timeout=1800, weights=None, tau=None):
     """(ranker name, model or None, enc_probs dict or None, lightgbm version, warnings).
-    Cascade ltr_enc -> ltr -> rule; each jump adds 'WARNING fallback: <reason>'."""
+    Cascade ltr_gen -> ltr_enc -> ltr -> rule; each jump adds 'WARNING fallback: <reason>'. An ltr_gen model carries
+    .backup (the ltr_enc model, per-molecule fallback) and .gen (its gen.json)."""
     if requested != 'ltr':
         return 'rule', None, None, None, []
     warns = []
@@ -224,7 +237,8 @@ def setup_ranker(requested, paths, queries, workdir, timeout=1800, weights=None,
     if version is None:
         return 'rule', None, None, None, ['WARNING fallback: lightgbm cannot be imported: using the RULE ranker']
     enc_probs = None
-    if paths.get('ltr_enc') is not None and paths.get('encoder') is not None:
+    wants_enc = paths.get('ltr_enc') is not None or paths.get('ltr_gen') is not None
+    if wants_enc and paths.get('encoder') is not None:
         import casmi
         script = Path(casmi.__file__).resolve().parents[1] / 'scripts' / 'predict_encoder.py'
         Path(workdir).mkdir(parents=True, exist_ok=True)   # the subprocess writes enc_probs.parquet there
@@ -239,6 +253,18 @@ def setup_ranker(requested, paths, queries, workdir, timeout=1800, weights=None,
     else:
         warns.append('WARNING fallback: no encoder/ or ltr_enc/ asset: using ltr without encoder')
     choice = select_ranker(paths, True, enc_probs is not None)
+    if choice == 'ltr_gen':
+        _, model, _, w = setup_ltr('ltr', paths['ltr_gen'], paths.get('pylib'), weights, tau)
+        if model is not None:
+            backup = None
+            if paths.get('ltr_enc') is not None:   # per-molecule fallback when the generated path fails
+                _, backup, _, wb = setup_ltr('ltr', paths['ltr_enc'], paths.get('pylib'), weights, tau)
+                w = w + [x.replace('WARNING fallback:', 'WARNING: ltr_gen backup') for x in wb]
+            model.backup = backup
+            model.gen = read_gen_config(paths['ltr_gen'])
+            return 'ltr_gen', model, enc_probs, version, warns + w
+        warns += [w_.replace('WARNING fallback:', 'WARNING fallback: ltr_gen') for w_ in w]
+        choice = select_ranker({'ltr_enc': paths.get('ltr_enc'), 'ltr': paths.get('ltr')}, True, True)
     if choice == 'ltr_enc':
         _, model, _, w = setup_ltr('ltr', paths['ltr_enc'], paths.get('pylib'), weights, tau)
         if model is not None:
@@ -271,6 +297,7 @@ def kaggle_setup():
     has = lambda n: (assets / n).is_dir() or (assets / f'{n}.zip').exists()   # noqa: E731
     return dict(ltr=materialize(assets, 'ltr') if has_ltr else None,
                 ltr_enc=materialize(assets, 'ltr_enc') if has('ltr_enc') else None,
+                ltr_gen=materialize(assets, 'ltr_gen') if has('ltr_gen') else None,
                 encoder=materialize(assets, 'encoder') if has('encoder') else None,
                 pylib=assets / 'pylib' if (assets / 'pylib').is_dir() else None,
                 library=materialize(assets, 'library'), candidates=assets / 'candidates.parquet',
@@ -293,6 +320,8 @@ def main():
     ap.add_argument('--ranker', choices=['rule', 'ltr'], default=DEFAULT_RANKER)
     ap.add_argument('--ltr', help='local: LTRModel dir (default: <assets>/ltr when present)')
     ap.add_argument('--ltr-enc', help='local: LTRModel dir trained with encoder features (default: <assets>/ltr_enc when present)')
+    ap.add_argument('--ltr-gen', help='local: LTRModel dir trained with generated candidates (default: <assets>/ltr_gen when present)')
+    ap.add_argument('--gen-budget', type=float, default=None, help='seconds of candidate generation per molecule (default: gen.json, else 5)')
     ap.add_argument('--encoder', help='local: encoder dir with encoder.pt + encoder.json (default: <assets>/encoder when present)')
     ap.add_argument('--pylib', help='local: dir with a lightgbm copy used if the import fails (default: <assets>/pylib)')
     ap.add_argument('--analogs', help='local: AnalogIndex dir (default: <assets>/analogs when present)')
@@ -306,6 +335,7 @@ def main():
                      analogs=Path(args.analogs) if args.analogs else (assets / 'analogs' if (assets / 'analogs').is_dir() else None),
                      ltr=Path(args.ltr) if args.ltr else (assets / 'ltr' if (assets / 'ltr').is_dir() else None),
                      ltr_enc=Path(args.ltr_enc) if args.ltr_enc else (assets / 'ltr_enc' if (assets / 'ltr_enc').is_dir() else None),
+                     ltr_gen=Path(args.ltr_gen) if args.ltr_gen else (assets / 'ltr_gen' if (assets / 'ltr_gen').is_dir() else None),
                      encoder=Path(args.encoder) if args.encoder else (assets / 'encoder' if (assets / 'encoder').is_dir() else None),
                      pylib=Path(args.pylib) if args.pylib else (assets / 'pylib' if (assets / 'pylib').is_dir() else None),
                      test=Path(args.queries), sample=Path(args.sample) if args.sample else None,
@@ -347,9 +377,25 @@ def main():
             return ['C']
         return idx.nearest(molecule_mass(g), 25)['smiles'].tolist()[:25] or ['C']
 
-    sub = make_submission(test, sample, lambda g: rank_molecule(g, lib, idx, tau=args.tau, weights=weights, analogs=analogs,
-                                                    ltr=ltr, enc_probs=enc_probs.get(g['molecule_id'].iloc[0]) if enc_probs and len(g) else None),
-                          workers=args.workers, fallback=fallback)
+    def probs_of(g):
+        return enc_probs.get(g['molecule_id'].iloc[0]) if enc_probs and len(g) else None
+
+    if ranker == 'ltr_gen':
+        from casmi.gen_rank import rank_molecule_gen   # rdkit/pandas only: lightgbm loads lazily in the workers
+        gen_cfg = getattr(ltr, 'gen', {}) or {}
+        budget = args.gen_budget if args.gen_budget is not None else float(gen_cfg.get('time_budget', 5.0))
+        top_n = int(gen_cfg.get('top_n', 200))
+        print(f'generation: time_budget={budget}s top_n={top_n} backup={"ltr_enc" if ltr.backup else "rule"}', flush=True)
+
+        def rank(g):
+            return rank_molecule_gen(g, lib, idx, ltr, probs_of(g), tau=args.tau, weights=weights, analogs=analogs,
+                                     time_budget=budget, top_n=top_n, backup=ltr.backup)
+    else:
+        def rank(g):
+            return rank_molecule(g, lib, idx, tau=args.tau, weights=weights, analogs=analogs, ltr=ltr,
+                                 enc_probs=probs_of(g))
+
+    sub = make_submission(test, sample, rank, workers=args.workers, fallback=fallback)
     paths['out'].parent.mkdir(parents=True, exist_ok=True)
     sub.to_csv(paths['out'], index=False)
     try:  # the file is already written: a stricter-than-official check must never cost the submission
