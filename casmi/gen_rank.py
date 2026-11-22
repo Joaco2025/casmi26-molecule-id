@@ -187,3 +187,24 @@ def denovo_rows(denovo: pd.DataFrame, targets, known_smiles, probs, neigh, rank_
     dn['gen_source'] = 1.0
     dn['rule_rank'] = float(rank_offset) + dn['gen_rank']
     return dn
+
+
+def load_denovo(paths, n_max=100):
+    """{(seed, molecule_id): DataFrame(smiles, lp, formula)} (best n_max by lp) from generate_candidates.py
+    cands.parquet files; {} without paths."""
+    if not paths:
+        return {}
+    d = pd.concat([pd.read_parquet(p, columns=['seed', 'molecule_id', 'smiles', 'lp', 'formula']) for p in paths],
+                  ignore_index=True)
+    return {(int(s), m): g.sort_values('lp', ascending=False, kind='stable').head(n_max)[['smiles', 'lp', 'formula']]
+            .reset_index(drop=True) for (s, m), g in d.groupby(['seed', 'molecule_id'], sort=False)}
+
+
+def edits_only(both: pd.DataFrame) -> pd.DataFrame:
+    """The pool + edit rows of a pool_gen_frame built with a de novo source, *_rel recomputed over that subset
+    (equal to pool_gen_frame without `denovo`, given the same edit rows)."""
+    from casmi.ltr import _REL_SOURCES, add_relative
+    sub = both[both['gen_source'] != 1].drop(columns=[c for c in _REL_SOURCES.values() if c in both.columns])
+    out = add_relative(sub.reset_index(drop=True), ['_grp'])
+    out.attrs = dict(both.attrs)
+    return out

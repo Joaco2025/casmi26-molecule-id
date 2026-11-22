@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from casmi.analogs import AnalogIndex  # noqa: E402
 from casmi.candidates import CandidateIndex  # noqa: E402
-from casmi.gen_rank import order_from_scores, pool_gen_frame  # noqa: E402
+from casmi.gen_rank import edits_only, load_denovo, order_from_scores, pool_gen_frame  # noqa: E402
 from casmi.generate import merge_tail  # noqa: E402
 from casmi.lbstats import class_weighted_bootstrap, weighted_score  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
@@ -51,16 +51,22 @@ def process(task):
     lists = {'M2': ltr_order(first, frame, G['m2'], ex, probs)}
     t_base = time.time() - t0
     neigh = analog_neighbours(g, G['analogs'], G['lib'], h.exclude_lib_ik.get(mid))
-    both = pool_gen_frame(frame, neigh, g, G['k'], probs, ex, G['budget'], G['top_n'])
+    dn = G['denovo'].get((seed, mid)) if G['denovo'] else None
+    both_dn = pool_gen_frame(frame, neigh, g, G['k'], probs, ex, G['budget'], G['top_n'], denovo=dn)
+    both = edits_only(both_dn)
     t_gen = time.time() - t0 - t_base
     gen_order = both[both['is_generated'] == 1].sort_values('gen_rank', kind='stable')['smiles'].tolist()
+    gen_all = both_dn.loc[both_dn['is_generated'] == 1, 'smiles'].tolist()
     lists['M2+tail10'] = merge_tail(lists['M2'], gen_order, 10)
     for name, model in G['models'].items():
-        lists[name] = order_from_scores(first, both, model.predict(both)) if len(both) else list(first)
+        fr = both_dn if name.startswith('GD') else both
+        lists[name] = order_from_scores(first, fr, model.predict(fr)) if len(fr) else list(first)
     rec = {'seed': seed, 'molecule_id': mid, 'cls': int(g['cls'].iat[0]), 'truth': truth, 'n_gen': both.attrs['n_gen'],
            't_base': t_base, 't_gen': t_gen, 't_total': time.time() - t0}
     rec.update({f'rr:{n}': rr_of(lst, truth) for n, lst in lists.items()})
     rec['gen_has_truth'] = bool(truth is not None and any(identity(s) == truth for s in gen_order))
+    rec['gen_dn_has_truth'] = bool(truth is not None and any(identity(s) == truth for s in gen_all))
+    rec['n_dn'] = int((both_dn['gen_source'] == 1).sum())
     return rec
 
 
@@ -90,6 +96,8 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--n-boot', type=int, default=2000)
     ap.add_argument('--tag', required=True)
+    ap.add_argument('--denovo', nargs='*', default=None,
+                    help='cands.parquet of generate_candidates.py: models named GD* score pool + edits + de novo rows')
     args = ap.parse_args()
 
     from casmi.ltr import LTRModel   # booster loads lazily per worker process
@@ -110,7 +118,7 @@ def main():
     G.update(holdouts=holdouts, groups=groups, enc=load_enc_pred(args.enc_pred), m2=m2, models=models, k=ks.pop(),
              lib=SpectralLibrary.load(args.library, mmap=True), idx=CandidateIndex(args.candidates),
              analogs=AnalogIndex.load(args.analogs, mmap=True), w=RankWeights.parse(args.weights), tau=args.tau,
-             budget=args.time_budget, top_n=args.top_n)
+             budget=args.time_budget, top_n=args.top_n, denovo=load_denovo(args.denovo))
     print(f'{len(tasks)} molecules, models={list(models)}, workers={args.workers}', flush=True)
     t0, recs = time.time(), []
     with mp.get_context('fork').Pool(args.workers) as pool:
@@ -172,7 +180,8 @@ def main():
             bc = report['results'][c]['vs_M2']['by_class']
             print(f'{c} vs M2 by class: ' + ', '.join(f'{k} {b["diff"]:+.4f} [{b["lo"]:+.4f}, {b["hi"]:+.4f}]'
                                                        for k, b in sorted(bc.items())), flush=True)
-    print(f'c3 truth among generated: {df.loc[df["cls"] == 3, "gen_has_truth"].mean():.3f}; '
+    print(f'c3 truth among generated: edits {df.loc[df["cls"] == 3, "gen_has_truth"].mean():.3f}, edits+de novo '
+          f'{df.loc[df["cls"] == 3, "gen_dn_has_truth"].mean():.3f}; '
           f't_base {df["t_base"].mean():.2f}s t_gen {df["t_gen"].mean():.2f}s (p95 {df["t_gen"].quantile(0.95):.2f}) '
           f't_total {df["t_total"].mean():.2f}s per molecule', flush=True)
     report['runtime'] = {c: {'mean': float(df[c].mean()), 'p95': float(df[c].quantile(0.95))}

@@ -26,7 +26,7 @@ from rdkit import Chem  # noqa: E402
 from rdkit.Chem.rdMolDescriptors import CalcMolFormula  # noqa: E402
 
 from casmi.analogs import AnalogIndex  # noqa: E402
-from casmi.gen_rank import generated_rows  # noqa: E402
+from casmi.gen_rank import generated_rows, load_denovo  # noqa: E402
 from casmi.generate import formula_counts  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
@@ -43,16 +43,6 @@ G = {}
 def _formula(smi):
     m = Chem.MolFromSmiles(smi) if isinstance(smi, str) else None
     return CalcMolFormula(m) if m is not None else None
-
-
-def load_denovo(paths, n_max=100):
-    """{(seed, molecule_id): DataFrame(smiles, lp, formula)} from generate_candidates.py cands.parquet files."""
-    if not paths:
-        return {}
-    d = pd.concat([pd.read_parquet(p, columns=['seed', 'molecule_id', 'smiles', 'lp', 'formula']) for p in paths],
-                  ignore_index=True)
-    return {(int(s), m): g.sort_values('lp', ascending=False).head(n_max)[['smiles', 'lp', 'formula']]
-            .reset_index(drop=True) for (s, m), g in d.groupby(['seed', 'molecule_id'], sort=False)}
 
 
 def process(key):

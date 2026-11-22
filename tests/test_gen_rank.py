@@ -116,3 +116,20 @@ def test_generated_rows_with_denovo_source():
     assert (src['dn_lp'] == -3.0).all() and out.loc[out['gen_source'] == 0, 'dn_lp'].isna().all()
     assert (src['rule_rank'] >= 500 + 50).all()
     assert out.loc[out['gen_source'] == 0, 'gen_source'].notna().all()
+
+
+def test_load_denovo_and_edits_only(tmp_path):
+    df = pd.DataFrame({'seed': [0, 0, 1], 'molecule_id': ['a', 'a', 'b'], 'smiles': ['CCO', 'CCC', 'CCN'],
+                       'lp': [-2.0, -1.0, -3.0], 'formula': ['C2H6O', 'C3H8', 'C2H7N'], 'enc': [0.1, 0.2, 0.3]})
+    df.to_parquet(tmp_path / 'c.parquet')
+    d = gen_rank.load_denovo([tmp_path / 'c.parquet'], n_max=1)
+    assert set(d) == {(0, 'a'), (1, 'b')} and d[(0, 'a')]['smiles'].tolist() == ['CCC']   # best lp kept
+    assert gen_rank.load_denovo(None) == {}
+    neigh = pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]})
+    dn = pd.DataFrame({'smiles': ['CC1=CC(=O)CC=C1'], 'lp': [-1.0], 'formula': ['C7H8O']})
+    both_dn = gen_rank.pool_gen_frame(head_frame(), neigh, group(), 500, None, time_budget=None, denovo=dn)
+    both = gen_rank.edits_only(both_dn)
+    ref = gen_rank.pool_gen_frame(head_frame(), neigh, group(), 500, None, time_budget=None)
+    assert (both_dn['gen_source'] == 1).sum() == 1 and not (both['gen_source'] == 1).any()
+    cols = [c for c in ref.columns if c != '_grp']
+    pd.testing.assert_frame_equal(both[cols].reset_index(drop=True), ref[cols].reset_index(drop=True))
