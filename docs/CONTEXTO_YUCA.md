@@ -55,7 +55,7 @@ Carga la skill `yuca-hpc-ops` antes de tocar el clúster y respeta sus niveles d
 
 - **Nada pesado en el login:** ni Python, ni pytest, ni unzip. Todo va por `sbatch` en la partición `cpu`, cuenta `p082`, con logs en `code/logs/`, y antes se pasa `python3 .claude/hooks/check_slurm.py jobs/X.slurm` y `sbatch --test-only`.
 - **Red:** el Fortinet de UniSon inspecciona HTTPS. **Nunca desactives TLS.** Si algo falla por certificado, para y reporta.
-- **Kaggle:** la API de Kaggle probablemente no es alcanzable desde yuca. Subir datasets y enviar submissions se hace desde el laptop, y **cada submission requiere confirmación explícita del usuario**.
+- **Kaggle desde yuca (verificado 2026-11-22, job 2247503):** login y nodos de cómputo alcanzan la API de Kaggle, GCS y PyPI con TLS verificado (bundle del sistema `/etc/pki/tls/certs/ca-bundle.crt`). kaggle CLI 2.2.5 está en `$CASMI_ROOT/kaggle-cli-venv` (venv aparte, no toca `.venv`). Se usa **solo por job**: `sbatch jobs/kaggle_cli.slurm <args de kaggle>` (datasets version, kernels push/status, competitions submissions). `competitions submit -k jqnx25/<kernel> -v <N> -f submission.csv -m ...` exige `sbatch --export=ALL,KAGGLE_SUBMIT_OK=1` y **cada submission requiere confirmación explícita del usuario**. Falta el token: lo coloca el usuario en `~/.kaggle/` (chmod 600); Claude no lo lee.
 - **Borrar:** no se borra con `rm -r`; se mueve a `_to_delete/` y el usuario decide.
 
 | job | qué hace | recursos |
@@ -124,6 +124,6 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 ### Siguientes pasos
 
 1. **Fase 3** (juez de isómeros + red test-test): escribir el plan con `superpowers:writing-plans`.
-2. **Submission de la Fase 2:** el usuario sube el zip desde el laptop y la envía. Requiere su **confirmación explícita** (consume 1 de 5 diarias). Cuando haya LB, anotarlo en `reports/lb_log.md` y comparar con la proyección ~0.263.
+2. **Submission de la Fase 2:** se sube y se envía desde yuca con `jobs/kaggle_cli.slurm` (o desde el laptop) cuando el usuario haya puesto su token. Requiere su **confirmación explícita** (consume 1 de 5 diarias). Cuando haya LB, anotarlo en `reports/lb_log.md` y comparar con la proyección ~0.263.
 3. Preguntas abiertas al usuario (ledger, Task 12): (a) umbral honesto 0.85 apenas esconde nada, considerar 0.6-0.7; (b) ~40 % de la ganancia de c2 viene del atajo `in_coconut` del arnés (c2b no); (c) el encoder llegó a su mejor época en 18/20: entrenar más es un experimento barato; (d) falta la sanidad in-sample del camino de Kaggle (no hay scorer de submissions).
 4. Pendiente de aprobación: añadir los hechos de GPU (driver 6.12.12, ROCm 6.4.3/7.2.2, `gpu:MI210:2` por nodo, torch 2.8.0+rocm6.4 desde pydeps, encoder 20 épocas = 39 min) a `.claude/skills/yuca-hpc-ops/references/entorno-yuca.md`.
