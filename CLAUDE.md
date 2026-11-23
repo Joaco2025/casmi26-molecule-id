@@ -7,7 +7,7 @@
   - **Libre, sin pedir confirmación:** enviar jobs con `sbatch` (también de varias GPUs o largos, respetando el tope de CPU del grupo, ~500 compartido), crear, escribir y editar archivos del proyecto, instalar paquetes en `pydeps` por job, `git add`/`commit`, y `scancel <id>` de un job propio lanzado en la misma sesión. Se sigue el protocolo (linter + `--test-only`) y se reporta lo hecho, pero no se espera aprobación.
   - **Borrados: NUNCA, ni con confirmación.** Claude no borra nada: ni `rm` de un archivo, ni vaciar directorios, ni sobrescribir resultados o artefactos existentes (se escribe siempre en un directorio nuevo). Lo que sobre se mueve a `_to_delete/` y el usuario lo borra a mano si quiere.
   - **Trabajo en el login node: NUNCA.** Las reglas de "Login node" de abajo no tienen excepción ni se levantan con esta autonomía.
-  - **Se consulta antes de actuar:** enviar una submission a Kaggle; traer cualquier recurso externo (modelo, pesos, dataset, librería nueva), que además debe cumplir las reglas del reto y quedar en `data/external/SOURCES.md`; y cualquier acción que roce una regla de "Prohibido" o el nivel 3 de la skill: ahí se para y se pregunta, nunca se esquiva.
+  - **Se consulta antes de actuar:** elegir las 2 submissions finales; traer cualquier recurso externo (modelo, pesos, dataset, librería nueva), que además debe cumplir las reglas del reto y quedar en `data/external/SOURCES.md`; y cualquier acción que roce una regla de "Prohibido" o el nivel 3 de la skill: ahí se para y se pregunta, nunca se esquiva.
   - El guardarraíl (`.claude/settings.json`, `.claude/hooks/`) no se modifica ni se rodea; si bloquea algo legítimo, se le explica al usuario.
 - **Login node:**
   - Nada de Python, pytest ni unzip: todo va por `sbatch` (`jobs/`, cuenta `p082`, partición `cpu`).
@@ -23,4 +23,10 @@
   - Decide con el arnés local (`scripts/run_validation.py`, Clases 1, 2 y 3), no con el leaderboard público (~125 moléculas, ruido ±0.004 por molécula).
   - **Nunca** uses `in_train` como feature.
 - **Desarrollo:** TDD (test que falla → implementación → suite verde) y commits pequeños y descriptivos.
-- **Kaggle:** enviar una submission consume 1 de 5 diarias y requiere confirmación explícita del usuario.
+- **Kaggle (autorizado por el usuario el 2026-11-23):** Claude puede enviar submissions sin preguntar, **solo si está seguro de que vale la pena**. Una submission consume 1 de 5 diarias. "Vale la pena" significa que se cumple todo esto:
+  - **Motivo:** o bien es un candidato cuyo Δ en el arnés frente a la mejor submission ya enviada tiene el límite inferior del IC > 0 y no empeora c1 ni c2 popular; o bien es una submission de diagnóstico que resuelve una decisión concreta y nombrada (como mucho 1 al día).
+  - **Verificada:** paridad dataset↔inferencia, timing dentro del presupuesto de Kaggle y `submission valid` en el log del kernel.
+  - **No repetida:** no es igual a una ya enviada (mismo commit y mismos assets).
+  - **Con reserva:** como mucho 3 de las 5 diarias; las otras 2 quedan para el usuario.
+  - **Registrada:** antes de enviar, se anota en `reports/lb_log.md` qué es y qué se espera; al llegar el score, se anota el resultado y la lectura.
+  - Si falta cualquiera de estas condiciones o hay duda, no se envía y se le pregunta al usuario. Elegir las 2 finales sigue siendo decisión del usuario.

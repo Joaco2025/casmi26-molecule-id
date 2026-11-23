@@ -179,6 +179,7 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 
 - **Jobs en cola de `jcastro`** (lanzados por la sesión anterior; revisar su salida en `logs/` antes de relanzar nada): `enc-augreg-v31-s3` (2248030) y `-s4` (2248031) en GPU; `casmi-enc-pred` (2248046) y `enc-ens-eval` (2248045) esperando a esos dos; `casmi-ltrfrag` (2248039); `casmi-c3-dndec` (2248044, 2248047); `casmi-c3-gentime` (2248042); `casmi-tests` (2248048).
 - **Sin commitear:** cambios en `scripts/train_ltr_frag.py`, `scripts/eval_frag_v31.py`, `reports/fase3_encoder_sweep.md` y `reports/lb_log.md`; nuevo `scripts/c3_denovo_recall.py`; muchos JSON en `reports/` y `reports/fase3_sweep/`.
+- **Submissions (desde el 2026-11-23):** Claude las envía sin preguntar si cumplen las condiciones de la regla "Kaggle" de `CLAUDE.md`; esa regla sustituye a los "requiere confirmación explícita" de las secciones anteriores de este documento. Las 2 finales las elige el usuario.
 - **Forma de trabajo acordada:** sin subagentes desde el 2026-11-23 (trabajo en línea); explotar yuca con muchos jobs en paralelo (tope de CPU del grupo ~500, compartido).
 
 ### Siguientes pasos, en orden
