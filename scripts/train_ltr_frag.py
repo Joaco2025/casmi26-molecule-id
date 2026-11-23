@@ -6,10 +6,13 @@ over molecules (seed 0), trained on honest and predicted out-of-fold on std and 
 frag_<variant>.parquet (scripts/frag_features.py), joined on (variant, seed, molecule_id, smiles); the *_rel / *_rk
 columns are computed within each molecule's scored list (pool + generated), as at inference.
 
-Configs: G-nopop (baseline, retrained here), G-nopop-frag (+ FRAG_FEATURES), G-nopop-fragbase (+ FRAG_BASE only) and,
-with --topn N, G-nopop-frag-topN: fragment features only for the N best rows of the baseline's OOF score (NaN
-elsewhere, relatives within those N), the cheap inference variant.
-Reports per class MRR@25 (c1, c2, c2b, c3), lb_est, lb_v3 with cluster-bootstrap CIs vs G-nopop.
+Bases (--bases): nopop = G-nopop features (no pop, log_nsid, log_npmid, pop_rel, rule_score, rule_rank), pop = G
+features; with --denovo the de novo rows (gen_source 1) stay and DN_FEATURES are added (names GD-*). Per base X:
+X (retrained here), with --frag-all X-frag (+ FRAG_FEATURES) and X-fragbase (+ FRAG_BASE), and with --topn N
+X-frag-topN: fragment features only for the N best rows of X's OOF score (NaN elsewhere, relatives within those N),
+the cheap inference variant (X is its first stage, saved in <model>/topn_ranker).
+Reports per class MRR@25 (c1, c2, c2b, c3), lb_est, lb_v3 with cluster-bootstrap CIs vs the first base, each top-N
+config vs its own base, and --pairs A:B.
 --save-dir saves every config trained on all honest molecules (rounds = median OOF best iteration).
 """
 import argparse
@@ -55,7 +58,13 @@ def main():
     ap.add_argument('--folds', type=int, default=5)
     ap.add_argument('--n-boot', type=int, default=2000)
     ap.add_argument('--topn', type=int, nargs='*', default=[])
-    ap.add_argument('--only', default=None, help='comma list of configs (G-nopop always runs)')
+    ap.add_argument('--only', default=None, help='comma list of configs (the bases always run)')
+    ap.add_argument('--bases', default='nopop', help='comma list of base feature sets: nopop (G-nopop), pop (G)')
+    ap.add_argument('--denovo', action='store_true',
+                    help='keep the de novo generated rows (gen_source 1) and DN_FEATURES: GD models')
+    ap.add_argument('--frag-all', action='store_true', help='also <base>-frag and <base>-fragbase (all rows)')
+    ap.add_argument('--pairs', nargs='*', default=[], help='extra A:B comparisons (diff = B - A)')
+    ap.add_argument('--seeds', default=None, help='comma list to restrict seeds (smoke runs)')
     ap.add_argument('--tag', required=True)
     ap.add_argument('--save-dir', default=None)
     ap.add_argument('--frag-params', default='{}', help='JSON FragScorer params recorded in frag.json')
@@ -69,9 +78,13 @@ def main():
                     ignore_index=True)
     if 'gen_source' not in gen:
         gen['gen_source'], gen['dn_lp'] = 0.0, np.nan
-    gen = gen[gen['gen_source'] == 0]
+    if not args.denovo:
+        gen = gen[gen['gen_source'] == 0]
     mols = pd.concat([pd.read_parquet(Path(args.data) / f'molecules_{v}.parquet') for v in ('std', 'honest')],
                      ignore_index=True)
+    if args.seeds:
+        keep = [int(s) for s in args.seeds.split(',')]
+        pool, gen, mols = (d[d['seed'].isin(keep)].reset_index(drop=True) for d in (pool, gen, mols))
     excl = {}
     for v in ('std', 'honest'):
         for s in sorted(mols.loc[mols['variant'] == v, 'seed'].unique()):
@@ -109,12 +122,21 @@ def main():
     truth_of = {mol_key(v, s, m): t for v, s, m, t in
                 zip(mols['variant'], mols['seed'], mols['molecule_id'], mols['truth_ident'])}
 
-    base = [f for f in BASE_FEATURES + REL_FEATURES + ENC_FEATURES + GEN_FEATURES if f not in POP_FEATURES]
-    configs = {'G-nopop': (both, base), 'G-nopop-frag': (both, base + FRAG_FEATURES),
-               'G-nopop-fragbase': (both, base + FRAG_BASE)}
+    full = BASE_FEATURES + REL_FEATURES + ENC_FEATURES + GEN_FEATURES + (DN_FEATURES if args.denovo else [])
+    prefix = 'GD' if args.denovo else 'G'
+    base_sets = {f'{prefix}-nopop': [f for f in full if f not in POP_FEATURES], prefix: list(full)}
+    bases = {f'{prefix}-nopop' if b == 'nopop' else prefix: None for b in args.bases.split(',')}
+    configs = {}
+    for b in bases:
+        configs[b] = (both, base_sets[b])
+        if args.frag_all:
+            configs[f'{b}-frag'] = (both, base_sets[b] + FRAG_FEATURES)
+            configs[f'{b}-fragbase'] = (both, base_sets[b] + FRAG_BASE)
     if args.only:
-        want = {'G-nopop'} | set(args.only.split(','))
+        want = set(bases) | set(args.only.split(','))
         configs = {k: v for k, v in configs.items() if k in want}
+    ref = next(iter(bases))
+    topn_of = {}
 
     keys_all = keys_of(both)
     folds_all = np.array([fold_of[k] for k in keys_all])
@@ -141,7 +163,7 @@ def main():
             out[k] = rerank(first_of[k], df.iloc[i], scores[i]) if len(i) else list(first_of[k])
         return out
 
-    rr, info, base_scores = {}, {}, None
+    rr, info = {}, {}
     todo = list(configs.items())
     while todo:
         name, (df, feats) = todo.pop(0)
@@ -151,12 +173,14 @@ def main():
         info[name] = {'features': feats, 'best_iteration': best, 'importance_gain': gain}
         print(f'{name}: oof in {time.time() - t1:.0f}s best_it={best}; top gains: '
               + ', '.join(f'{f} {g:.0f}' for f, g in list(gain.items())[:12]), flush=True)
-        if name == 'G-nopop':
-            base_scores = sc
+        if name in bases:   # top-N variants ranked by this base's OOF score (the first stage at inference)
             for n in args.topn:
-                cname = f'G-nopop-frag-top{n}'
-                configs[cname] = (mask_topn(both, base_scores, n), base + FRAG_FEATURES)
+                cname = f'{name}-frag-top{n}'
+                configs[cname] = (mask_topn(both, sc, n), base_sets[name] + FRAG_FEATURES)
+                topn_of[cname] = (n, name)
                 todo.append((cname, configs[cname]))
+    pairs = [(ref, c) for c in rr if c != ref] + [(topn_of[c][1], c) for c in topn_of if topn_of[c][1] != ref]
+    pairs += [tuple(p.split(':')) for p in args.pairs if all(x in rr for x in p.split(':'))]
 
     report = {'tag': args.tag, 'k': args.k, 'configs': info, 'results': {}}
     for v in ('std', 'honest'):
@@ -168,49 +192,55 @@ def main():
             r['lb_est'] = weighted_score(dv, cls_of, LB_EST)
             r['lb_v3'] = weighted_score(dv, cls_of, LB_V3)
             res[name] = {'metrics': r}
-            if name != 'G-nopop':
-                a = {k: x for k, x in rr['G-nopop'].items() if k.startswith(v + ':')}
-                res[name]['vs_G-nopop'] = {
-                    'lb_v3': class_weighted_bootstrap(a, dv, cls_of, LB_V3, n=args.n_boot, clusters=cluster),
-                    'lb_est': class_weighted_bootstrap(a, dv, cls_of, LB_EST, n=args.n_boot, clusters=cluster),
-                    'by_class': paired_bootstrap_by_class(a, dv, {k: cls_of[k] for k in a}, n=args.n_boot,
-                                                          clusters=cluster)}
+        for a_name, b_name in pairs:
+            a = {k: x for k, x in rr[a_name].items() if k.startswith(v + ':')}
+            dv = {k: x for k, x in rr[b_name].items() if k.startswith(v + ':')}
+            res[b_name][f'vs_{a_name}'] = {
+                'lb_v3': class_weighted_bootstrap(a, dv, cls_of, LB_V3, n=args.n_boot, clusters=cluster),
+                'lb_est': class_weighted_bootstrap(a, dv, cls_of, LB_EST, n=args.n_boot, clusters=cluster),
+                'by_class': paired_bootstrap_by_class(a, dv, {k: cls_of[k] for k in a}, n=args.n_boot,
+                                                      clusters=cluster)}
         report['results'][v] = res
-        print(f'\n### {v}\n| config | c1 | c2 | c2b | c3 | lb_est | lb_v3 | lb_v3 vs G-nopop [IC95] |\n|---|---|---|---|---|---|---|---|')
+        print(f'\n### {v}\n| config | c1 | c2 | c2b | c3 | lb_est | lb_v3 |\n|---|---|---|---|---|---|---|')
         for name, e in res.items():
-            m, b = e['metrics'], e.get('vs_G-nopop')
-            cmp = f'{b["lb_v3"]["diff"]:+.4f} [{b["lb_v3"]["lo"]:+.4f}, {b["lb_v3"]["hi"]:+.4f}]' if b else '-'
+            m = e['metrics']
             print(f'| {name} | {m["mrr_c1"]:.4f} | {m["mrr_c2"]:.4f} | {m["mrr_c2b"]:.4f} | {m["mrr_c3"]:.4f} | '
-                  f'{m["lb_est"]:.4f} | {m["lb_v3"]:.4f} | {cmp} |', flush=True)
-        for name, e in res.items():
-            if 'vs_G-nopop' in e:
-                print(f'{name} vs G-nopop by class: ' + ', '.join(
-                    f'{c} {b["diff"]:+.4f} [{b["lo"]:+.4f}, {b["hi"]:+.4f}]'
-                    for c, b in sorted(e['vs_G-nopop']['by_class'].items())), flush=True)
+                  f'{m["lb_est"]:.4f} | {m["lb_v3"]:.4f} |', flush=True)
+        for a_name, b_name in pairs:
+            b = res[b_name][f'vs_{a_name}']
+            print(f'{b_name} - {a_name}: ' + ', '.join(
+                f'{mt} {b[mt]["diff"]:+.4f} [{b[mt]["lo"]:+.4f}, {b[mt]["hi"]:+.4f}]' for mt in ('lb_v3', 'lb_est'))
+                + ' | ' + ', '.join(f'{c} {x["diff"]:+.4f} [{x["lo"]:+.4f}, {x["hi"]:+.4f}]'
+                                    for c, x in sorted(b['by_class'].items())), flush=True)
     out = Path('reports')
     (out / f'ltr_frag_{args.tag}.json').write_text(json.dumps(report, indent=1, default=float))
     (out / f'ltr_frag_{args.tag}_rr.json').write_text(json.dumps(rr))
     print('wrote', out / f'ltr_frag_{args.tag}.json', flush=True)
 
     if args.save_dir:
-        for name, (df, feats) in configs.items():
+        def save(name, path):
+            df, feats = configs[name]
             its = [i for i in info[name]['best_iteration'] if i]
             rounds = max(int(np.median(its)), 1) if its else None
             b = train_lambdarank(df[is_tr], feats, params=LTR_PARAMS, num_threads=args.threads, num_rounds=rounds)
-            path = Path(args.save_dir) / name.lower().replace('-', '_')
             LTRModel(b, feats, args.k).save(path, train_variant='honest', weights='pop=1,coconut=0,lib=2,analog=100',
                                             tau=0.8, analogs='analogs_val')
             (path / 'gen.json').write_text(json.dumps(
-                {'config': name, 'gen_dirs': args.gen, 'top_n': 200, 'time_budget': 5.0,
+                {'config': name, 'gen_dirs': args.gen, 'top_n': 200, 'time_budget': 5.0, 'denovo': args.denovo,
                  'parents': '10 rule + 5 enc + 10 analogs', 'n_formulas': 3, 'max_depth': 2, 'rounds': rounds},
                 indent=1))
+            print(f'saved {name} -> {path} rounds={rounds}', flush=True)
+        for name, (df, feats) in configs.items():
+            path = Path(args.save_dir) / name.lower().replace('-', '_')
+            save(name, path)
             if any(f in FRAG_BASE for f in feats):
-                topn = int(name.rsplit('top', 1)[1]) if '-top' in name else None
+                topn, ranker = topn_of.get(name, (None, None))
                 (path / 'frag.json').write_text(json.dumps(
                     {'frag_dirs': args.frag, 'scorer': json.loads(args.frag_params), 'topn': topn,
-                     'topn_ranker': 'G-nopop (same gen rows; ltr_gen_v1_g_nopop at inference)' if topn else None,
+                     'topn_ranker': f'{ranker} (trained here, saved in topn_ranker/)' if topn else None,
                      'rel_sources': FRAG_REL_SOURCES}, indent=1))
-            print(f'saved {name} -> {path} rounds={rounds}', flush=True)
+                if topn:
+                    save(ranker, path / 'topn_ranker')
 
 
 if __name__ == '__main__':
