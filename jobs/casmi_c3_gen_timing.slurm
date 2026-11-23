@@ -34,8 +34,8 @@ run() {  # name, queries, extra...
   echo "PROJECTION $name: $n molecules in ${s}s -> $(( s * 1200 / n ))s for 1200 molecules"
 }
 echo "== visible test =="
-run test data/test.parquet --sample data/sample_submission.csv
+run test data/test.parquet --sample data/sample_submission.csv ${RUNARGS:-}
 echo "== holdout_v3_s0 =="
-run v3s0 data/artifacts/holdout_v3_s0/queries.parquet
+run v3s0 data/artifacts/holdout_v3_s0/queries.parquet ${RUNARGS:-}
 grep -h "^ranker=\|^generation:\|^de novo\|WARNING\|submission valid\|seconds=\|PROJECTION" "$OUT"/timing_*.txt
 echo "fin=$(date -Is)"

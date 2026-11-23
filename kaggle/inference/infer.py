@@ -484,6 +484,7 @@ def main():
     ap.add_argument('--ltr-gen-dn', help='local: GD LTRModel dir (pool + edits + de novo rows; default: <assets>/ltr_gen_dn when present)')
     ap.add_argument('--generator', help='local: de novo decoder dir (default: <assets>/generator when present)')
     ap.add_argument('--denovo-budget', type=float, default=None, help='total seconds for the de novo stage (default: denovo.json)')
+    ap.add_argument('--denovo-gate', type=float, default=None, help='best library cosine below which a molecule gets de novo candidates (default: denovo.json)')
     ap.add_argument('--encoder', help='local: encoder dir with encoder.pt + encoder.json (default: <assets>/encoder when present)')
     ap.add_argument('--pylib', help='local: dir with a lightgbm copy used if the import fails (default: <assets>/pylib)')
     ap.add_argument('--analogs', help='local: AnalogIndex dir (default: <assets>/analogs when present)')
@@ -559,6 +560,8 @@ def main():
 
         if getattr(ltr, 'gd', None) is not None:
             cfg = dict(ltr.denovo_cfg)
+            if args.denovo_gate is not None:
+                cfg['gate_lib_cos'] = args.denovo_gate
             if args.denovo_budget is not None:
                 cfg['budget_s'] = args.denovo_budget
             final = run_gd_stages(test, ltr, cfg, probs_of, paths, args.workers,
