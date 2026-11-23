@@ -53,3 +53,42 @@ Con unos pocos miles de espectros en test, incluso d768 ocupa minutos: el presup
 1. Re-extraer las features del encoder con d512L6augreg y medir MRR en el arnés.
 2. Si gana: 2–3 semillas de d512L6augreg (~4.5 h cada una) para hacer ensemble, y probar d512L8augreg con `--select-by val_cos --save-last`.
 3. Medir la sensibilidad a σ del jitter (2 o 10 mDa) y a dropout 0.3.
+
+## Semillas con exclusiones v3.1 y ensemble (2026-11-23)
+- Las semillas se entrenan con `EXCL=data/artifacts/encoder_excl_v31.json`, que cubre las truths de holdout_v2/v3/v31 con Tanimoto ≥0.85. Las de v2h quedan cubiertas porque sus queries son las mismas que v2. Configuración: d512L6augreg, 50 épocas, `--select-by val_cos --save-last`.
+- `jobs/casmi_train_encoder.slurm` admite `EXCL`, que debe existir; se reutiliza y nunca se regenera.
+- `scripts/predict_encoder.py --model A B ...` hace el ensemble promediando las probabilidades por espectro. Con un solo modelo el resultado es idéntico al de antes.
+- s0 (2247467) se entrenó con las exclusiones v2: está **dentro de muestra para v31** y no se usa en enc_pred.
+
+Val común (split val con exclusiones v31, cap 16, muestra fija; 75,747 espectros, 12,617 identidades; job 2247934):
+
+| modelo | val_bce | val_cos | val_tani@0.5 |
+|---|---|---|---|
+| s0 (excl v2) | 0.0566 | 0.6618 | 0.4420 |
+| s1 (2247927, época 47) | 0.0566 | 0.6622 | 0.4432 |
+| s2 (2247928, época 46) | 0.0566 | 0.6620 | 0.4422 |
+| **ensemble s1+s2** | **0.0515** | **0.6820** | **0.4558** |
+| ensemble s0+s1+s2 | 0.0498 | 0.6892 | 0.4595 |
+
+El ensemble aporta +0.020 de cos con 2 semillas y +0.027 con 3, así que se lanzaron s3 y s4 (jobs 2248030 y 2248031).
+
+Artefactos:
+- `data/artifacts/encoder_augreg_v31_s1/` y `encoder_augreg_v31_s2/` (87 MB cada uno).
+- `data/artifacts/enc_pred_2248032/{v2,v2h,v31}/s{0..4}.parquet`: ensemble s1+s2, mismo formato por archivo que enc_pred_2247113, 845 moléculas por holdout, 46 MB.
+
+### Semillas 3 y 4 (2248030/31) y ensemble de 4 (job 2248045, mismo val)
+| modelo | val_bce | val_cos | val_tani@0.5 |
+|---|---|---|---|
+| s3 | 0.0566 | 0.6617 | 0.4421 |
+| s4 | 0.0562 | 0.6612 | 0.4396 |
+| ensemble s1+s2+s3 | 0.0498 | 0.6891 | 0.4593 |
+| **ensemble s1..s4** | **0.0490** | **0.6924** | **0.4604** |
+| ensemble s0..s4 (s0 dentro de muestra para v31) | 0.0484 | 0.6949 | 0.4617 |
+
+Frente a producción d256L4 (0.0577 / 0.631 / 0.373), el ensemble s1..s4 mejora +0.061 en cos y +0.088 en tani, y además es robusto al precursor medido.
+
+**enc_pred recomendado: `data/artifacts/enc_pred_2248046/{v2,v2h,v31}/s{0..4}.parquet`**, el ensemble s1..s4, todo fuera de muestra para v2, v2h y v31.
+
+Modelos: `data/artifacts/encoder_augreg_v31_s{1,2,3,4}/`, 87 MB cada uno, 348 MB en total.
+
+Inferencia en Kaggle: cuesta unos 4×10.4 = 42 s por 1,000 espectros con 4 hilos. Es despreciable frente a 9 h, pero el paquete sube unos 350 MB.
