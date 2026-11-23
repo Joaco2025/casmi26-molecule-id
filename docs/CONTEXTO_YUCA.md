@@ -173,7 +173,7 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 
 - **Cascada actual:** `ltr_gen → ltr_enc → ltr → rule`, con etapa de fragmentos opcional (`frag.json` + `topn_ranker`) y etapas de novo opcionales. Cada caída deja `WARNING fallback`.
 - **Tiempo:** el kernel v6 tardó **4,338 s** en Kaggle para las 400 visibles (672 s en yuca): Kaggle es ~6.5× más lento por molécula. Sin comprobar: si en el test oculto el presupuesto de generación se agota y cae a `ltr_enc`; revisar los `WARNING fallback` del log del kernel.
-- **Dataset de Kaggle vigente:** `jqnx25/casmi26-ruta3-assets` versión `v2026-11-23-fase3b-popfrag2` (job 2248087, subida job 2248112), kernel v7: 3,012 s para las 400 visibles en Kaggle, `ranker=ltr_gen`, `frag=top100`, sin `WARNING fallback`; puntuar el oculto tardó ~1 h 50 min. Para volver al mejor público basta el de la Fase 2b (`v2026-11-21-fase2b`, kernel v5).
+- **Dataset de Kaggle vigente:** `jqnx25/casmi26-ruta3-assets` versión `v2026-11-23-fase3b-popfrag2` (job 2248087, subida job 2248112), kernel v7: 3,012 s para las 400 visibles en Kaggle, `ranker=ltr_gen`, `frag=top100`, sin `WARNING fallback`; puntuar el oculto tardó ~1 h 50 min. El anterior mejor público (M2) es el de la Fase 2b (`v2026-11-21-fase2b`, kernel v5).
 - **Tests:** 362 en verde en la última suite completa registrada (job 2247993).
 
 ### Al escribir esto (2026-11-23, madrugada)
