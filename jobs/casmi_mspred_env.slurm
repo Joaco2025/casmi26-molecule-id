@@ -35,6 +35,7 @@ step pytorch-lightning pygmtools linsatnet
 step torchdata==0.7.1   # the release paired with torch 2.2; newer ones import torch.utils._import_utils
 # ray is deliberately NOT installed: ms_pred.nn_utils tolerates its absence, and ray 2.60 fails to import tune here
 step msbuddy
+step pydantic pyarrow
 echo "--- import check"
 PYTHONPATH="$M/src" "$P" - <<'EOF'
 import importlib, sys

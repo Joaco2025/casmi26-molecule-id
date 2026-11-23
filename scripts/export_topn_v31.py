@@ -41,22 +41,24 @@ SPEC_COLS = ['ms2_mzs', 'ms2_normalized_intensities', 'precursor_mz', 'adduct', 
              'collision_energy_ev', 'instrument_type']
 
 
-def offline_rr(first_idents, idents, scores, excluded, truth, k: int = 25) -> float:
-    """rr@k of the list: `first_idents` prefix, then candidates by descending score (stable), skipping identities
-    already listed, hidden ones (`excluded`) and unparsable ones (None)."""
+def offline_rr(first_idents, idents, scores, excluded, truth, k: int = 25, shortlist: int = 60) -> float:
+    """rr@k of the submission list exactly as casmi.ranker.assemble builds it in inference: the first `shortlist`
+    entries of [library prefix + candidates by descending score (stable)], identity-deduplicated, unparsable
+    identities (None) dropped, cut at k. `excluded` is accepted for the callers' convenience but not applied: the
+    inference path filters hidden identities before scoring, not here."""
     if truth is None:
         return 0.0
-    out = list(first_idents)
-    seen = set(out)
-    for i in np.argsort(-np.asarray(scores, float), kind='stable'):
-        ident = idents[i]
-        if ident is None or excluded[i] or ident in seen:
+    order = np.argsort(-np.asarray(scores, float), kind='stable')
+    seq = (list(first_idents) + [idents[i] for i in order])[:shortlist]
+    out, seen = [], set()
+    for ident in seq:
+        if ident is None or ident in seen:
             continue
         seen.add(ident)
         out.append(ident)
-        if len(out) >= k:
+        if len(out) == k:
             break
-    for pos, ident in enumerate(out[:k], 1):
+    for pos, ident in enumerate(out, 1):
         if ident == truth:
             return 1.0 / pos
     return 0.0

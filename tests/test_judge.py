@@ -180,8 +180,10 @@ def test_offline_rr_rebuilds_the_submission_list():
     excl = [False, False, False, True, False, False]
     assert offline_rr([], idents, scores, excl, 'A') == 1.0
     assert offline_rr(['X'], idents, scores, excl, 'B') == 1 / 3          # prefix, A, B
-    assert offline_rr(['B'], idents, scores, excl, 'D') == 1 / 3          # B (prefix), A, [B dup, None, C hidden], D
-    assert offline_rr([], idents, scores, excl, 'C') == 0.0               # hidden identity never listed
+    assert offline_rr(['B'], idents, scores, excl, 'D') == 1 / 4          # B (prefix), A, [B dup, None], C, D
+    assert offline_rr([], idents, scores, excl, 'C') == 1 / 3             # the excluded flag is not applied here
+    assert offline_rr(['X', 'X', None], idents, scores, excl, 'A') == 0.5   # prefix is deduplicated too
+    assert offline_rr(['X', 'Y'], idents, scores, excl, 'B', shortlist=3) == 0.0   # raw shortlist cut before dedup
     assert offline_rr([], idents, [1, 2, 3, 4, 5, 6], excl, 'D') == 1.0   # re-scored order
     assert offline_rr([], idents, scores, excl, None) == 0.0
     assert offline_rr([], idents, scores, excl, 'D', k=2) == 0.0
