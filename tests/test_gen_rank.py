@@ -146,3 +146,53 @@ def test_append_denovo_matches_one_pass_pool_gen_frame():
     cols = [c for c in ref.columns if c != '_grp']
     pd.testing.assert_frame_equal(got[cols].reset_index(drop=True), ref[cols].reset_index(drop=True))
     assert gen_rank.stage_c(payload, dn, FakeLTR(), None)          # scores and orders without error
+
+
+class FakeScorer:
+    def __init__(self, fail=False):
+        self.fail, self.calls = fail, []
+
+    def score(self, smiles, group):
+        from casmi.fragscore import FRAG_BASE
+        if self.fail:
+            raise RuntimeError('frag boom')
+        self.calls.append(list(smiles))
+        return pd.DataFrame([[float(len(s))] * len(FRAG_BASE) for s in smiles], columns=FRAG_BASE)
+
+
+class TopN(FakeLTR):
+    features = ['enc_tani']
+
+
+class FragModel(FakeLTR):
+    features = ['enc_tani', 'fs_score_rel']
+
+    def predict(self, frame):
+        return frame['fs_score'].fillna(-1).to_numpy()
+
+
+def test_apply_frag_topn_masks_and_relative():
+    from casmi.fragscore import FRAG_BASE
+    both = gen_rank.pool_gen_frame(head_frame(), pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]}), group(), 500,
+                                   None, time_budget=None)
+    sc = FakeScorer()
+    df = gen_rank.apply_frag(both, group(), {'topn': 2}, TopN(), sc)
+    assert len(sc.calls) == 1 and len(sc.calls[0]) == 2                 # only the top-2 by the first-stage ranker
+    assert df[FRAG_BASE[0]].notna().sum() == 2 and 'fs_score_rel' in df and 'fs_score_rk' in df
+    full = gen_rank.apply_frag(both, group(), {'topn': None}, None, FakeScorer())
+    assert full['fs_score'].notna().all()
+
+
+def test_score_order_uses_frag_and_falls_back_to_topn_ranker():
+    both = gen_rank.pool_gen_frame(head_frame(), pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]}), group(), 500,
+                                   None, time_budget=None)
+    m = FragModel()
+    m.frag, m.topn, m.scorer = {'topn': None}, TopN(), FakeScorer()
+    out = gen_rank.score_order([], both, group(), m)
+    assert len(out[0]) == max(len(s) for s in both['smiles'])           # longest SMILES has the best fake fs_score
+    m.scorer = FakeScorer(fail=True)
+    fb = gen_rank.score_order([], both, group(), m)
+    ref = gen_rank.order_from_scores([], both, TopN().predict(both))
+    assert fb == ref
+    plain = FakeLTR()
+    assert gen_rank.score_order([], both, group(), plain) == gen_rank.order_from_scores([], both, plain.predict(both))

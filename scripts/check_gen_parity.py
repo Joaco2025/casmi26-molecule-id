@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from casmi.analogs import AnalogIndex  # noqa: E402
 from casmi.candidates import CandidateIndex  # noqa: E402
 from casmi.gen_rank import (DN_FEATURES, GEN_FEATURES, generated_rows, load_denovo, order_from_scores,  # noqa: E402
-                             rank_molecule_gen, stage_a, stage_c)
+                             load_gen_model, rank_molecule_gen, score_order, stage_a, stage_c)
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity  # noqa: E402
 from casmi.ranker import RankWeights, analog_neighbours  # noqa: E402
@@ -33,6 +33,34 @@ G = {}
 
 def ids(lst):
     return [identity(s) for s in lst[:25]]
+
+
+def load_frag_ref(directory, variant, seed):
+    """{molecule_id: DataFrame(smiles + FRAG_BASE)} of the training fragment features, or None."""
+    if not directory:
+        return None
+    from casmi.fragscore import FRAG_BASE
+    df = pd.read_parquet(Path(directory) / f'frag_{variant}.parquet')
+    df = df[df['seed'] == seed]
+    return {m: d[['smiles'] + FRAG_BASE].drop_duplicates('smiles').set_index('smiles') for m, d in
+            df.groupby('molecule_id', sort=False)}
+
+
+def frag_check(both, group, mid):
+    """Max |difference| between the inference fragment features (all rows of `both`) and the training ones."""
+    from casmi.fragscore import FRAG_BASE
+    from casmi.gen_rank import frag_scorer
+    ref = G['frag_ref'].get(mid)
+    if ref is None:
+        return None
+    sm = [s for s in both['smiles'] if s in ref.index]
+    if not sm:
+        return None
+    got = frag_scorer(G['model'].frag or {}).score(sm, group)[FRAG_BASE].to_numpy(float)
+    exp = ref.loc[sm, FRAG_BASE].to_numpy(float)
+    both_nan = np.isnan(got) & np.isnan(exp)
+    d = np.where(both_nan, 0.0, np.abs(got - exp))
+    return float(np.nanmax(np.where(np.isnan(d), np.inf, d)))
 
 
 def process(mid):
@@ -51,7 +79,8 @@ def process(mid):
                      ignore_index=True)
     both = add_relative(both.assign(_grp=0), ['_grp'])
     scorer = G['gd'] if dn is not None else G['model']
-    a = order_from_scores(G['first'][mid], both, scorer.predict(both))
+    a = score_order(G['first'][mid], both, g, scorer)
+    frag_diff = frag_check(both, g, mid) if G['frag_ref'] is not None else None
     # inference path
     kw = dict(tau=G['tau'], weights=G['w'], analogs=G['analogs'], exclude_rows=h.exclude_rows.get(mid),
               exclude_ik14=h.exclude_ik14.get(mid), exclude_ident=ex, exclude_lib_ik=h.exclude_lib_ik.get(mid),
@@ -62,7 +91,7 @@ def process(mid):
     else:
         b = rank_molecule_gen(g, G['lib'], G['idx'], G['model'], probs, **kw)
     ia, ib = ids(a), ids(b)
-    return {'molecule_id': mid, 'cls': int(g['cls'].iat[0]), 'same': ia == ib, 'n_gen': len(gen),
+    return {'molecule_id': mid, 'cls': int(g['cls'].iat[0]), 'same': ia == ib, 'n_gen': len(gen), 'frag_diff': frag_diff,
             'first_diff': next((i for i, (x, y) in enumerate(zip(ia, ib)) if x != y), None if len(ia) == len(ib)
                                else min(len(ia), len(ib)))}
 
@@ -93,10 +122,11 @@ def main():
     ap.add_argument('--tag', required=True)
     ap.add_argument('--gd', default=None, help='GD model dir: compare the de novo stages (needs --denovo)')
     ap.add_argument('--denovo', nargs='*', default=None, help='de novo cands parquet(s) of this holdout')
+    ap.add_argument('--frag-ref', default=None, help='dir with frag_<variant>.parquet (training fragment features) to compare')
     args = ap.parse_args()
 
     from casmi.ltr import LTRModel
-    model = LTRModel.load(args.model)
+    model = load_gen_model(args.model)
     seed = seed_of(args.holdout)
     h = Holdout.load(args.holdout)
     rows = pd.read_parquet(Path(args.data) / f'rows_{args.variant}.parquet')
@@ -109,7 +139,7 @@ def main():
     mids = list(groups)
     if args.limit:
         mids = [m for c in (1, 2, 3, 4) for m in [m for m in mids if int(groups[m]['cls'].iat[0]) == c][:args.limit]]
-    G.update(gd=LTRModel.load(args.gd) if args.gd else None, denovo=load_denovo(args.denovo),
+    G.update(gd=load_gen_model(args.gd) if args.gd else None, denovo=load_denovo(args.denovo), frag_ref=load_frag_ref(args.frag_ref, args.variant, seed_of(args.holdout)),
              h=h, groups=groups, rows={m: d.reset_index(drop=True) for m, d in rows.groupby('molecule_id', sort=False)},
              first=first, model=model, k=model.k, seed=seed, enc=load_enc_pred(args.enc_pred), top_n=args.top_n,
              lib=SpectralLibrary.load(args.library, mmap=True), idx=CandidateIndex(args.candidates),
@@ -121,7 +151,8 @@ def main():
     err = df['error'].notna() if 'error' in df else pd.Series(False, index=df.index)
     ok = df[~err]
     res = {'tag': args.tag, 'model': args.model, 'holdout': args.holdout, 'n': len(df), 'errors': int(err.sum()),
-           'n_diff': int((~ok['same']).sum()), 'by_class': {int(c): {'n': len(d), 'n_diff': int((~d['same']).sum())}
+           'n_diff': int((~ok['same']).sum()), 'frag_checked': int(ok['frag_diff'].notna().sum()),
+           'frag_max_abs_diff': float(ok['frag_diff'].max()) if ok['frag_diff'].notna().any() else None, 'by_class': {int(c): {'n': len(d), 'n_diff': int((~d['same']).sum())}
                                                             for c, d in ok.groupby('cls')},
            'first_diffs': ok.loc[~ok['same'], ['molecule_id', 'first_diff']].head(20).to_dict('records'),
            'seconds': time.time() - t0}
@@ -130,7 +161,8 @@ def main():
     Path('reports').mkdir(exist_ok=True)
     Path(f'reports/gen_parity_{args.tag}.json').write_text(json.dumps(res, indent=1, default=str))
     print(json.dumps(res, indent=1, default=str), flush=True)
-    sys.exit(1 if res['n_diff'] or res['errors'] else 0)
+    bad_frag = res['frag_max_abs_diff'] is not None and res['frag_max_abs_diff'] > 1e-9
+    sys.exit(1 if res['n_diff'] or res['errors'] or bad_frag else 0)
 
 
 if __name__ == '__main__':

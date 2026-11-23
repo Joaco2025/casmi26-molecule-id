@@ -8,6 +8,26 @@ import os
 # Safety net: libgomp's OpenMP pool must not be spun up with many threads before make_submission forks its workers.
 os.environ['OMP_NUM_THREADS'] = '1'
 
+
+def _numba_cache_dir():
+    """A writable numba cache dir (the Kaggle dataset with the code is read-only): NUMBA_CACHE_DIR if writable, else
+    /kaggle/working/numba_cache, else a temp dir. Must be set before numba is imported."""
+    import tempfile
+    for d in (os.environ.get('NUMBA_CACHE_DIR'), '/kaggle/working/numba_cache',
+              os.path.join(tempfile.gettempdir(), 'casmi_numba_cache')):
+        if not d:
+            continue
+        try:
+            os.makedirs(d, exist_ok=True)
+        except OSError:
+            continue
+        if os.access(d, os.W_OK):
+            return d
+    return tempfile.mkdtemp(prefix='numba_')
+
+
+os.environ['NUMBA_CACHE_DIR'] = _numba_cache_dir()
+
 import argparse
 import glob
 import json
@@ -218,6 +238,18 @@ def load_enc_probs(path):
     return {m: arr[i] for i, m in enumerate(df['molecule_id'])}
 
 
+def attach_frag(model, directory):
+    """Fragment stage of a model dir (casmi.gen_rank.score_order): .frag = frag.json (None if absent) and .topn = a
+    LazyLTR of <dir>/topn_ranker (the first-stage ranker choosing the rows to fragment; None if absent)."""
+    d = Path(directory)
+    try:
+        model.frag = json.loads((d / 'frag.json').read_text()) if (d / 'frag.json').is_file() else None
+    except ValueError:
+        model.frag = None
+    model.topn = LazyLTR(d / 'topn_ranker') if (d / 'topn_ranker' / 'features.json').is_file() else None
+    return model
+
+
 def read_gen_config(directory):
     """gen.json of an ltr_gen model (generation settings: time_budget, top_n, ...); {} when absent or unreadable."""
     try:
@@ -377,11 +409,12 @@ def setup_ranker(requested, paths, queries, workdir, timeout=1800, weights=None,
                 w = w + [x.replace('WARNING fallback:', 'WARNING: ltr_gen backup') for x in wb]
             model.backup = backup
             model.gen = read_gen_config(paths['ltr_gen'])
+            attach_frag(model, paths['ltr_gen'])
             model.gd, model.denovo_cfg = None, None
             if paths.get('ltr_gen_dn') is not None and paths.get('generator') is not None:
                 _, gd, _, wg = setup_ltr('ltr', paths['ltr_gen_dn'], paths.get('pylib'), weights, tau)
                 if gd is not None:
-                    model.gd, model.denovo_cfg = gd, read_denovo_config(paths['ltr_gen_dn'])
+                    model.gd, model.denovo_cfg = attach_frag(gd, paths['ltr_gen_dn']), read_denovo_config(paths['ltr_gen_dn'])
                 else:
                     w = w + [x.replace('WARNING fallback:', 'WARNING fallback: de novo stage off,') for x in wg]
             elif paths.get('ltr_gen_dn') is not None or paths.get('generator') is not None:
@@ -516,7 +549,9 @@ def main():
         gen_cfg = getattr(ltr, 'gen', {}) or {}
         budget = args.gen_budget if args.gen_budget is not None else float(gen_cfg.get('time_budget', 5.0))
         top_n = int(gen_cfg.get('top_n', 200))
-        print(f'generation: time_budget={budget}s top_n={top_n} backup={"ltr_enc" if ltr.backup else "rule"}', flush=True)
+        print(f'generation: time_budget={budget}s top_n={top_n} backup={"ltr_enc" if ltr.backup else "rule"} '
+              f'frag={"off" if not getattr(ltr, "frag", None) else "top" + str(ltr.frag.get("topn") or "all")} '
+              f'de_novo={"on" if getattr(ltr, "gd", None) is not None else "off"}', flush=True)
 
         def rank(g):
             return rank_molecule_gen(g, lib, idx, ltr, probs_of(g), tau=args.tau, weights=weights, analogs=analogs,

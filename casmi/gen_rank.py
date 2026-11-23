@@ -139,7 +139,7 @@ def ltr_gen_order(first, frame: pd.DataFrame, neigh, group, ltr, enc_probs, excl
     both = pool_gen_frame(frame, neigh, group, ltr.k, enc_probs, exclude_ident, time_budget, top_n, denovo)
     if len(both) == 0:
         return list(first)[:25]
-    return order_from_scores(first, both, ltr.predict(both))
+    return score_order(first, both, group, ltr)
 
 
 def rank_molecule_gen(group, lib, idx, ltr, enc_probs, tau: float = 0.80, weights=None, analogs=None,
@@ -231,7 +231,7 @@ def gd_payload(frame: pd.DataFrame, both: pd.DataFrame, neigh, group, first, k: 
     else:
         head['enc_tani'] = np.zeros(len(head))
     _, _, _, targets, pool_formula = parents_and_targets(head, neigh, skip)
-    cols = ['precursor_mz', 'adduct', 'ionization_mode']
+    cols = ['precursor_mz', 'adduct', 'ionization_mode', 'ms2_mzs', 'ms2_normalized_intensities']
     return {'both': both, 'head': head[['smiles', 'in_pool', 'n_same_formula'] + MOL_COLS].reset_index(drop=True),
             'pool_formula': pool_formula, 'targets': targets, 'neigh': neigh.reset_index(drop=True),
             'first': list(first), 'group': group[[c for c in cols if c in group.columns]].reset_index(drop=True),
@@ -269,7 +269,7 @@ def stage_a(group, lib, idx, ltr, enc_probs, tau: float = 0.80, weights=None, an
         neigh = analog_neighbours(group, analogs, lib, exclude_lib_ik) if analogs is not None else \
             pd.DataFrame({'smiles': pd.Series(dtype=object), 'mcos': pd.Series(dtype=float)})
         both = pool_gen_frame(frame, neigh, group, ltr.k, enc_probs, exclude_ident, time_budget, top_n)
-        order = order_from_scores(first, both, ltr.predict(both)) if len(both) else list(first)[:25]
+        order = score_order(first, both, group, ltr) if len(both) else list(first)[:25]
         lib_max = float(frame['lib_cos'].max()) if len(frame) else 0.0
         payload = None
         if lib_max < gate_lib_cos and len(both):
@@ -289,4 +289,73 @@ def stage_a(group, lib, idx, ltr, enc_probs, tau: float = 0.80, weights=None, an
 def stage_c(payload: dict, denovo: pd.DataFrame, gd, enc_probs, top_n: int = 200) -> list:
     """Order of pool + edit + de novo rows scored by the GD model `gd`."""
     both = append_denovo(payload, denovo, enc_probs, top_n)
-    return order_from_scores(payload['first'], both, gd.predict(both))
+    return score_order(payload['first'], both, payload['group'], gd)
+
+
+# ---------------------------------------------------------------- in-silico fragmentation features (casmi.fragscore)
+
+_SCORERS = {}
+
+
+def frag_scorer(frag_cfg: dict):
+    """One FragScorer per process and configuration (its LRU caches live in the worker)."""
+    import json
+    import os
+    from casmi.fragscore import FragScorer
+    key = (os.getpid(), json.dumps(frag_cfg.get('scorer', {}), sort_keys=True))
+    if key not in _SCORERS:
+        _SCORERS[key] = FragScorer(**frag_cfg.get('scorer', {}))
+    return _SCORERS[key]
+
+
+def apply_frag(both: pd.DataFrame, group, frag_cfg: dict, topn_model=None, scorer=None) -> pd.DataFrame:
+    """`both` + FRAG_BASE features (only on the top frag_cfg['topn'] rows of `topn_model` when both are given, NaN
+    elsewhere) + their within-list *_rel / *_rk (add_frag_relative over the scored list)."""
+    from casmi.fragscore import FRAG_BASE, FRAG_FEATURES, add_frag_relative
+    scorer = scorer if scorer is not None else frag_scorer(frag_cfg)
+    df = both.drop(columns=[c for c in FRAG_FEATURES if c in both.columns]).copy()
+    smiles = df['smiles'].tolist()
+    topn = frag_cfg.get('topn')
+    sel = np.ones(len(df), bool)
+    if topn and topn_model is not None:
+        sc0 = np.asarray(topn_model.predict(both), float)
+        sel = np.zeros(len(df), bool)
+        sel[np.argsort(-sc0, kind='stable')[:int(topn)]] = True
+    vals = np.full((len(df), len(FRAG_BASE)), np.nan)
+    if sel.any():
+        fr = scorer.score([s for s, k in zip(smiles, sel) if k], group)
+        vals[sel] = fr[FRAG_BASE].to_numpy(float)
+    df[FRAG_BASE] = vals
+    return add_frag_relative(df, ['_grp'])
+
+
+def score_order(first, both: pd.DataFrame, group, model) -> list:
+    """Order of `both` by `model`. A model with .frag (its frag.json) first gets the fragment features (top-N by
+    .topn when set); if that step fails the order of the first-stage ranker .topn is returned (else it raises)."""
+    frag = getattr(model, 'frag', None)
+    if not frag:
+        return order_from_scores(first, both, model.predict(both))
+    topn = getattr(model, 'topn', None)
+    try:
+        df = apply_frag(both, group, frag, topn, getattr(model, 'scorer', None))
+        return order_from_scores(first, df, model.predict(df))
+    except Exception as exc:   # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning('fragment stage failed (%s: %s): first-stage order', type(exc).__name__, exc)
+        if topn is not None:
+            return order_from_scores(first, both, topn.predict(both))
+        raise
+
+
+def load_gen_model(directory, loader=None):
+    """LTRModel (or `loader(dir)`) with .frag = frag.json and .topn = <dir>/topn_ranker when present (None else)."""
+    import json
+    from pathlib import Path
+    if loader is None:
+        from casmi.ltr import LTRModel
+        loader = LTRModel.load
+    d = Path(directory)
+    model = loader(d)
+    model.frag = json.loads((d / 'frag.json').read_text()) if (d / 'frag.json').is_file() else None
+    model.topn = loader(d / 'topn_ranker') if (d / 'topn_ranker' / 'features.json').is_file() else None
+    return model

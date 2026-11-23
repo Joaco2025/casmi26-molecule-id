@@ -374,3 +374,24 @@ def test_run_denovo_failure_and_final_orders(tmp_path):
     orders = {'a': ['A1'], 'b': ['B1'], 'c': ['C1']}
     stage_c = {'a': ['X'], 'b': None}           # b failed in stage C -> keeps its stage-A order
     assert infer.final_orders(orders, stage_c) == {'a': ['X'], 'b': ['B1'], 'c': ['C1']}
+
+
+def test_attach_frag_reads_frag_json_and_topn_ranker(tmp_path):
+    import json
+    from types import SimpleNamespace
+    d = tmp_path / 'm'
+    (d / 'topn_ranker').mkdir(parents=True)
+    (d / 'frag.json').write_text(json.dumps({'topn': 100, 'scorer': {'ppm': 15.0}}))
+    (d / 'topn_ranker' / 'features.json').write_text(json.dumps({'features': ['a'], 'k': 500}))
+    m = SimpleNamespace()
+    infer.attach_frag(m, d)
+    assert m.frag['topn'] == 100 and m.topn.features == ['a'] and m.topn.k == 500
+    plain = SimpleNamespace()
+    infer.attach_frag(plain, tmp_path)
+    assert plain.frag is None and plain.topn is None
+
+
+def test_numba_cache_dir_is_set_and_writable():
+    import os
+    d = os.environ.get('NUMBA_CACHE_DIR')
+    assert d and os.access(d, os.W_OK)
