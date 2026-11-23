@@ -35,12 +35,12 @@ step pytorch-lightning pygmtools linsatnet
 step torchdata==0.7.1   # the release paired with torch 2.2; newer ones import torch.utils._import_utils
 # ray is deliberately NOT installed: ms_pred.nn_utils tolerates its absence, and ray 2.60 fails to import tune here
 step msbuddy
-step pydantic pyarrow
+step pydantic "pandas<3" "pyarrow==17.0.0"   # pyarrow 26 does not import next to numpy 1.26
 echo "--- import check"
 PYTHONPATH="$M/src" "$P" - <<'EOF'
 import importlib, sys
 print(sys.version)
-for m in ['torch', 'numpy', 'rdkit', 'dgl', 'torch_scatter', 'pytorch_lightning', 'pygmtools', 'LinSATNet',
+for m in ['torch', 'numpy', 'pandas', 'pyarrow', 'rdkit', 'dgl', 'torch_scatter', 'pytorch_lightning', 'pygmtools', 'LinSATNet',
           'ms_pred', 'ms_pred.common', 'ms_pred.magma.fragmentation', 'ms_pred.iceberg.gen_model',
           'ms_pred.iceberg.inten_model', 'ms_pred.iceberg.joint_model', 'ms_pred.iceberg.iceberg_elucidation',
           'ms_pred.glacier.joint_model', 'ms_pred.glacier.dataset']:
