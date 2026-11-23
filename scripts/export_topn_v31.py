@@ -102,7 +102,9 @@ def process(task):
                           'base_score': sc[order], 'base_rank': np.arange(len(order)),
                           'is_truth': [i == truth and truth is not None for i in idents],
                           'excluded': [i in ex for i in idents],
-                          'is_generated': df['is_generated'].to_numpy()[order].astype(int)})
+                          'is_generated': df['is_generated'].to_numpy()[order].astype(int),
+                          'in_coconut': np.nan_to_num(df['in_coconut'].to_numpy(float)[order]),
+                          'pop': np.nan_to_num(df['pop'].to_numpy(float)[order])})
     mol.update(first=json.dumps(first_id), n_first=len(first), rr_base=E.rr_of(final, truth), n_cands=len(cands),
                rr_offline=offline_rr(first_id, idents, -np.arange(len(order), dtype=float),
                                      cands['excluded'].to_numpy(), truth))
