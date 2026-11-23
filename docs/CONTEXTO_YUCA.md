@@ -1,6 +1,6 @@
 # Contexto para continuar en yuca
 
-Escrito el 2026-11-20 al cerrar la sesión del laptop; actualizado el 2026-11-21 al cerrar la Fase 2 (sección 9). Es la memoria de trabajo del proyecto: léelo completo antes de actuar.
+Escrito el 2026-11-20 al cerrar la sesión del laptop; actualizado el 2026-11-21 al cerrar la Fase 2 (sección 9) y el 2026-11-23 con el estado de la Fase 3 (sección 10, **la más reciente: empieza por ahí**). Es la memoria de trabajo del proyecto: léelo completo antes de actuar.
 
 ## 1. Quién, dónde, qué
 
@@ -35,8 +35,8 @@ Spec: `docs/superpowers/specs/2026-11-19-ruta3-hibrida-design.md`. Un pipeline *
 |---|---|
 | 1 Fundaciones (métrica, librería espectral, pool PubChem∪COCONUT con prior propio, holdout de 3 clases, ranker base, kernel de Kaggle) | **hecha** (plan `docs/superpowers/plans/2026-11-19-fase1-fundaciones.md`, ledger `reports/fase1_ledger.md`) |
 | 2 Encoder de espectros multi-cabeza (fingerprint + InfoNCE) + LightGBM LambdaRank | **hecha** (2026-11-21; criterio de salida CUMPLE en std y honest; plan `docs/superpowers/plans/2026-11-21-fase2-encoder-ranker.md`, ledger `reports/fase2_ledger.md`, sección 9 de este doc) |
-| 3 Juez de isómeros con forward model + red test-test | **siguiente** |
-| 4 Clase 3: FRIGID + análogos con más padres | pendiente |
+| 3 Juez de isómeros con forward model + red test-test | **en curso** (sección 10): hechos el arnés v3/v3.1/v3.2, los candidatos generados (`ltr_gen`), la fragmentación in silico y el barrido de encoders; el forward model no se ha empezado; la red test-test no dio ganancia |
+| 4 Clase 3: FRIGID + análogos con más padres | adelantada en parte dentro de la Fase 3 (generación por ediciones y decoder de novo propio); FRIGID pendiente |
 | 5 Ensamble, presupuesto ≤ 9 h, 2 finales reproducibles | 12-11 a 12-14 |
 
 ## 4. Estado de la Fase 1
@@ -121,9 +121,73 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 - `holdout_v2h_s*` (holdouts honestos, 5 semillas); `ltr_data_2247098` (candidatos+features); `enc_pred_2247113` y `ltr_data_enc_2247113` (+ features del encoder); `encoder_excl.json` (identidades excluidas del entrenamiento del encoder); `encoder/` (mejor época); `ltr_noenc/` (M1) y `ltr_enc/` (M2).
 - Kaggle (**usar este**): `kaggle/assets/v2026-11-21-fase2b` y `runs/2247225/casmi26_submission_v2026-11-21-fase2b.zip` (2.68 GB, código final tras la revisión: paridad 0/4225, job 2247214). El zip anterior `runs/2247205/...fase2.zip` queda obsoleto. **Subido y enviado el 2026-11-22 desde yuca:** dataset `jqnx25/casmi26-ruta3-assets` nueva versión (job 2247511), kernel v5 (job 2247514), submission **58734378 → 0.293** público.
 
-### Siguientes pasos
+### Siguientes pasos (históricos; los vigentes están en la sección 10)
 
-1. **Fase 3** (juez de isómeros + red test-test): escribir el plan con `superpowers:writing-plans`.
+1. **Fase 3** (juez de isómeros + red test-test): en curso, ver la sección 10. No se escribió plan en `docs/superpowers/plans/`; el trabajo está en los informes `reports/fase3_*.md` y `reports/harness_v3.md`.
 2. **Submission de la Fase 2: HECHA** (58734378, 0.293, ver `reports/lb_log.md`). Flujo desde yuca: `jobs/kaggle_cli.slurm datasets version ...` → `jobs/kaggle_kernel_run.slurm <kernel dir>` (push + espera + log) → `sbatch --export=ALL,KAGGLE_SUBMIT_OK=1 jobs/kaggle_cli.slurm competitions submit ... -v <N>` → `jobs/kaggle_wait_submission.slurm <ref>`. Texto anterior: se sube y se envía desde yuca con `jobs/kaggle_cli.slurm` (o desde el laptop) cuando el usuario haya puesto su token. Requiere su **confirmación explícita** (consume 1 de 5 diarias). Cuando haya LB, anotarlo en `reports/lb_log.md` y comparar con la proyección ~0.263.
 3. Preguntas abiertas al usuario (ledger, Task 12): (a) umbral honesto 0.85 apenas esconde nada, considerar 0.6-0.7; (b) ~40 % de la ganancia de c2 viene del atajo `in_coconut` del arnés (c2b no); (c) el encoder llegó a su mejor época en 18/20: entrenar más es un experimento barato; (d) falta la sanidad in-sample del camino de Kaggle (no hay scorer de submissions).
 4. Pendiente de aprobación: añadir los hechos de GPU (driver 6.12.12, ROCm 6.4.3/7.2.2, `gpu:MI210:2` por nodo, torch 2.8.0+rocm6.4 desde pydeps, encoder 20 épocas = 39 min) a `.claude/skills/yuca-hpc-ops/references/entorno-yuca.md`.
+
+## 10. Estado de la Fase 3 (en curso; escrito el 2026-11-23)
+
+**En una línea:** el mejor público sigue siendo **0.293** (Fase 2b, M2). La submission de la Fase 3a (G-nopop) bajó a **0.275** cuando el arnés esperaba +0.022. La mejora de fragmentación (+0.041 local) está integrada en inferencia con paridad 0/845 y **no se ha enviado**.
+
+### Leaderboard (detalle en `reports/lb_log.md`)
+
+| fecha | ref | qué | público |
+|---|---|---|---|
+| 11-20 | 58597662 | Fase 1 | 0.166 |
+| 11-20 | 58636666 | Fase 1.5, análogos | 0.227 |
+| 11-21 | 58662021 | pool completo | 0.250 |
+| 11-22 | 58734378 | Fase 2b, M2 (`ltr_enc`) | **0.293** |
+| 11-22 | 58744287 | Fase 3a, G-nopop (`ltr_gen`), kernel v6 | 0.275 |
+
+### Arnés: qué usar para decidir (`reports/harness_v3.md`)
+
+- **v2** (el de la Fase 2) sobreestima: solo ~30 % de su ganancia llegaba al LB. No usarlo para proyectar.
+- **v3** (`holdout_v3_s0..4`): clase c2′ = productos naturales impopulares sin espectros. Sigue bien los cambios de ranker, ordena mal los cambios de pool.
+- **v3.1** (`holdout_v31_s0..4`): añade c2′′ (solo PubChem). `mrr_lb_est_v31 = 0.13·c1 + 0.35·c2′ + 0.19·c2′′ + 0.33·c3`. Falló el signo con G-nopop (predijo +0.022, el LB dio −0.018; p ≈ 0.02–0.04).
+- **v3.2** (análisis, `scripts/lb_v32.py`, job 2248043): los 5 puntos del LB solo se explican si ~20 % del test se comporta como **c2 popular** (c2pop, la clase 2 de v2) y si c3 pesa poco (~0.03–0.11). Estimador propuesto: **0.14·c1 + 0.17·c2pop + 0.12·c2′ + 0.06·c2′′ + 0.11·c3**. Son 5 pesos con 5 puntos: orientativos.
+- **Reglas de decisión vigentes:**
+  - toda variante reporta c2pop por separado; no se adopta nada que empeore c2pop o c1;
+  - no confiar en ganancias de c3 del arnés mientras no se mida cuánto llega al LB;
+  - ruido del LB: una Δ pareada tiene sd ≈ 0.02; solo |Δ| ≥ 0.04 informa por sí solo.
+- **Exclusiones:** `data/artifacts/encoder_excl_v31.json` (17,178 identidades) deja encoder y generador fuera de muestra en v3.1.
+- **Pendiente:** añadir c2pop a `holdout_v31` como clase del arnés (hoy es un análisis aparte).
+
+### Líneas de trabajo
+
+| línea | resultado local | estado | informe |
+|---|---|---|---|
+| Barrido LTR (20 configs) y features de red test-test | ninguna supera a M2 con IC > 0 | cerrada, sin modelo nuevo | `reports/fase3_ltr_sweep.md` |
+| Candidatos generados por ediciones + LTR (G, G-nopop) | c3 de 0 a ~0.08; G-nopop lb_v31 +0.022 vs M2 | enviado G-nopop: **0.275, peor que M2** | `reports/fase3_ltr_gen.md`, `reports/fase3_c3_reachability.md` |
+| Diagnóstico de la caída | quitar `pop` cuesta −0.085 en c2pop y −0.013 en c1 | **recomendación: G con pop** (`ltr_gen_v1`), menor regret en el peor caso (0.017 vs 0.032 de G-nopop y 0.049 de M2) | `reports/harness_v3.md` §v3.2 |
+| Decoder de novo (GD-nopop) | lb_v31 +0.0065 vs G-nopop2; 29.6 s/molécula; compuerta `lib_cos_max < 0.5` conserva 88 % en ~1.1 h | etapas A/B/C integradas en `infer.py` (commit 233cef4); no enviado | `reports/fase3_ltr_gen.md` §3c |
+| Fragmentación in silico (`casmi/fragscore.py`) | lb_v31 **+0.041 [+0.034, +0.049]** sobre G-nopop (top-100; c2′ +0.046, c2′′ +0.112); 0.19 s/molécula | integrada en `infer.py`/`gen_rank` (commit a714998), paridad 0/845 (3a6ab70); **no enviada** | `reports/fase3_fragscore.md` |
+| Encoder d512L6augreg + ensemble de semillas | val_cos 0.631 → 0.662; ensemble s1+s2 0.682; robusto al precursor medido | s1, s2 listos; s3, s4 entrenando; **falta reentrenar el LTR con sus features y validarlo en el arnés** | `reports/fase3_encoder_sweep.md` |
+
+**Cautela sobre la fragmentación:** los modelos guardados (`data/artifacts/ltr_gen_frag_v1` y `ltr_gen_frag_v1_top100`) están montados sobre **G-nopop**, la variante que perdió en el LB. Antes de enviar, hay que tener la variante con `pop` + fragmentos y medirla con c2pop.
+
+### Inferencia y Kaggle
+
+- **Cascada actual:** `ltr_gen → ltr_enc → ltr → rule`, con etapa de fragmentos opcional (`frag.json` + `topn_ranker`) y etapas de novo opcionales. Cada caída deja `WARNING fallback`.
+- **Tiempo:** el kernel v6 tardó **4,338 s** en Kaggle para las 400 visibles (672 s en yuca): Kaggle es ~6.5× más lento por molécula. Sin comprobar: si en el test oculto el presupuesto de generación se agota y cae a `ltr_enc`; revisar los `WARNING fallback` del log del kernel.
+- **Dataset de Kaggle vigente:** `jqnx25/casmi26-ruta3-assets` versión `v2026-11-22-fase3a` (job 2247938). Para volver al mejor público basta el de la Fase 2b (`v2026-11-21-fase2b`, kernel v5).
+- **Tests:** 362 en verde en la última suite completa registrada (job 2247993).
+
+### Al escribir esto (2026-11-23, madrugada)
+
+- **Jobs en cola de `jcastro`** (lanzados por la sesión anterior; revisar su salida en `logs/` antes de relanzar nada): `enc-augreg-v31-s3` (2248030) y `-s4` (2248031) en GPU; `casmi-enc-pred` (2248046) y `enc-ens-eval` (2248045) esperando a esos dos; `casmi-ltrfrag` (2248039); `casmi-c3-dndec` (2248044, 2248047); `casmi-c3-gentime` (2248042); `casmi-tests` (2248048).
+- **Sin commitear:** cambios en `scripts/train_ltr_frag.py`, `scripts/eval_frag_v31.py`, `reports/fase3_encoder_sweep.md` y `reports/lb_log.md`; nuevo `scripts/c3_denovo_recall.py`; muchos JSON en `reports/` y `reports/fase3_sweep/`.
+- **Forma de trabajo acordada:** sin subagentes desde el 2026-11-23 (trabajo en línea); explotar yuca con muchos jobs en paralelo (tope de CPU del grupo ~500, compartido).
+
+### Siguientes pasos, en orden
+
+1. **Cerrar el arnés v3.2:** c2pop como clase de `holdout_v31` y el estimador de 5 clases en `run_validation.py`, para que cada variante salga con c2pop.
+2. **Variante con `pop` + fragmentos:** entrenar G (con pop) + frag top-100, evaluarla en v3.1 + c2pop frente a M2 y G, repetir la paridad y empaquetar. Es el siguiente candidato a submission (requiere confirmación del usuario).
+3. **Encoder nuevo:** cuando terminen s3/s4, re-extraer features con el ensemble, reentrenar el LTR y medir en el arnés.
+4. **Forward model para isómeros de la Clase 2** (la apuesta grande que queda de la Fase 3): no empezado; necesita plan y GPU.
+5. **Clase 3 / de novo:** no invertir más hasta medir en el LB cuánto de c3 llega (una submission cuya única diferencia sea c3; requiere el OK del usuario).
+6. **Del 12-11 al 12-14:** ensamble, presupuesto de 9 h y las 2 finales reproducibles. La fusión de equipos cierra el 12-07.
+
+Siguen abiertas las preguntas 3 y 4 de la sección 9 (umbral honesto, atajo `in_coconut`, hechos de GPU para la skill).

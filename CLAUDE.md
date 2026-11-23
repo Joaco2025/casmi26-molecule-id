@@ -3,6 +3,12 @@
 - Al iniciar una sesión, lee `docs/CONTEXTO_YUCA.md`: estado, decisiones, números y siguientes pasos.
 - Responde en español.
 - En yuca, carga la skill `yuca-hpc-ops` antes de cualquier acción en el clúster. El usuario allí es `jcastro`, no `owen`.
+- **Autonomía y confirmaciones (decidido por el usuario el 2026-11-23; sustituye a los niveles 1 y 2 de la skill `yuca-hpc-ops` donde difieran):**
+  - **Libre, sin pedir confirmación:** enviar jobs con `sbatch` (también de varias GPUs o largos, respetando el tope de CPU del grupo, ~500 compartido), crear, escribir y editar archivos del proyecto, instalar paquetes en `pydeps` por job, `git add`/`commit`, y `scancel <id>` de un job propio lanzado en la misma sesión. Se sigue el protocolo (linter + `--test-only`) y se reporta lo hecho, pero no se espera aprobación.
+  - **Borrados: NUNCA, ni con confirmación.** Claude no borra nada: ni `rm` de un archivo, ni vaciar directorios, ni sobrescribir resultados o artefactos existentes (se escribe siempre en un directorio nuevo). Lo que sobre se mueve a `_to_delete/` y el usuario lo borra a mano si quiere.
+  - **Trabajo en el login node: NUNCA.** Las reglas de "Login node" de abajo no tienen excepción ni se levantan con esta autonomía.
+  - **Se consulta antes de actuar:** enviar una submission a Kaggle; traer cualquier recurso externo (modelo, pesos, dataset, librería nueva), que además debe cumplir las reglas del reto y quedar en `data/external/SOURCES.md`; y cualquier acción que roce una regla de "Prohibido" o el nivel 3 de la skill: ahí se para y se pregunta, nunca se esquiva.
+  - El guardarraíl (`.claude/settings.json`, `.claude/hooks/`) no se modifica ni se rodea; si bloquea algo legítimo, se le explica al usuario.
 - **Login node:**
   - Nada de Python, pytest ni unzip: todo va por `sbatch` (`jobs/`, cuenta `p082`, partición `cpu`).
   - Antes de enviar, pasa `check_slurm.py` y `sbatch --test-only`.
