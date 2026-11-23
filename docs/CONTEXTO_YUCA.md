@@ -193,3 +193,35 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 6. **Del 12-11 al 12-14:** ensamble, presupuesto de 9 h y las 2 finales reproducibles. La fusión de equipos cierra el 12-07.
 
 Siguen abiertas las preguntas 3 y 4 de la sección 9 (umbral honesto, atajo `in_coconut`, hechos de GPU para la skill).
+
+## 11. Cartera hacia 0.40 (sesión "cartera"; abierta el 2026-11-23)
+
+Tablero y detalle: `reports/fase3_portfolio.md`. Esta sección solo guarda las decisiones.
+
+### Lectura del score de la Fase 3b (popfrag2: 0.301 público, +0.008 sobre M2)
+
+- El arnés v3.1 esperaba +0.055 y llegó ~15 %: **acertó el signo y falló la magnitud**. El v3.2 (con c2 popular) proyectaba algo cercano a M2, que es lo que salió.
+- La ganancia de fragmentos estaba sobre todo en c2″ (+0.11), que en el arnés son estructuras sintéticas de enveda-180. El test son productos naturales de extractos (`reports/intel_competencia.md`: E180X manda esas estructuras al final y gana). **c2″ no representa al test**: no se decide nada por c2″.
+- Decisión: las proyecciones de la cartera se hacen con los pesos v3.2 (0.14·c1 + 0.17·c2pop + 0.12·c2′ + 0.06·c2″ + 0.11·c3) y se informa c2′ y c2 popular por separado; lb_v31 queda como dato secundario.
+
+### Resultados de la cartera (semillas 0–2 de `holdout_v31`; s3 y s4 reservadas)
+
+| pieza | efecto sobre la línea base Gpop-frag100 | con pesos v3.2 |
+|---|---|---|
+| Juez de isómeros J512 (`casmi/judge.py`), fusión z 0.5 | c2′ +0.016, c2″ +0.019, c1 = ; lb_v31 +0.0113 [+0.0075, +0.0152] | ≈ +0.003 |
+| ICEBERG (MassSpecGym) + juez | c2′ +0.022, c2″ +0.030, c1 −0.003 (n.s.); lb_v31 +0.0150 [+0.0102, +0.0199] | ≈ +0.004 |
+| **Selección de candidatos** (`casmi/select.py`: regla 500 ∪ COCONUT ∪ encoder hasta 800), sin reentrenar | c2′ +0.046, c2″ +0.055, c1 = , c3 −0.018 | ≈ +0.007, sin contar c2 popular (sin medir) |
+| Encoders nuevos (cadena B, ensemble s1+s2) | no concluyente (el encoder viejo vio las verdades de v3.1) | — |
+| Librerías MassBank/MoNA | solo ~1 % de identidades nuevas | — |
+
+- **El techo era de recall:** con el corte "500 primeras por la regla", el 29–31 % de las verdades de clase 2 no llegaba al ranker (`scripts/recall_stages.py`). Reentreno con la selección en curso (job 2248137; interruptor `CASMI_SELECT`, apagado por defecto).
+- **Recursos externos aprobados por el usuario el 11-23** y registrados en `data/external/SOURCES.md`: código ms-pred e2fc3a9 + pesos ICEBERG/GLACIER de MassSpecGym (copiados a mano desde Dropbox), DreaMS (Zenodo 10997887), MassBank 2026.11, MoNA. Entorno aparte para ms-pred: `$CASMI_ROOT/mspred-venv-b` (torch 2.2.1 CPU, dgl 2.1.0; `jobs/casmi_mspred_env.slurm`).
+
+### Reordenación tras el 0.301
+
+1. **Prior de producto natural / canal COCONUT primero** (en medición): el linaje público ordena primero dentro de train + COCONUT y trata PubChem como canal secundario. Es la diferencia estructural más grande con nuestro pipeline y el arnés no puede medir cuánto llega: hace falta una submission de diagnóstico (decisión del usuario).
+2. Selección de candidatos reentrenada (apuesta G).
+3. Juez + ICEBERG solo en los rangos 2–25 (composición "leader-safe").
+4. Cerradas o en pausa: librerías externas nuevas, encoders nuevos salvo que la ronda de 4 semillas dé IC > 0, GLACIER (solo [M+H]+).
+
+**Proyección honesta al escribir esto:** 0.301 + ~0.01–0.02 con lo ya medido. No llega a 0.40 sin un cambio de base como el del punto 1.
