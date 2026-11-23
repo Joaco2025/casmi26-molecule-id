@@ -97,6 +97,17 @@ Informe de una página: `reports/fase3_portfolio_informe.md`.
 - **Resultado público (ref 58792113, kernel v8, enviado por orden del usuario): 0.320, nuevo mejor (+0.019 sobre 0.301).** Lo esperado con pesos v3.2 era +0.011 a +0.014 (rango 0.29–0.33): signo acertado, magnitud dentro del ruido. La selección queda adoptada y `ltr_gen_sel_v1_pop_top100` es la nueva línea base.
 - **Sin evaluar al cierre:** GLACIER (job 2248124)
 
+## Ronda 2 sobre la base 0.320 (11-23, tarde)
+
+Reparto de trabajo desde ahora (decisión del usuario): esta sesión prepara zips verificados y experimenta; **los envíos los hace la sesión de envíos**.
+
+| qué | resultado | veredicto |
+|---|---|---|
+| Verdades de c2′ fuera de la ventana de masa (12 %; `scripts/frame_miss.py`, job 2248213) | las 72 son espectros de librería con el precursor a > 10 ppm de la masa real (mediana 121 ppm) | artefacto del arnés; en el test (timsTOF, < 5 ppm) no ocurre. **Cerrado, nada que arreglar** |
+| GLACIER (MassSpecGym, solo [M+H]+; jobs 2248124 + 2248211), top-50 sobre la base antigua | lb_v31 +0.0074 [+0.0049, +0.0100]; con ICEBERG +0.0096 [+0.0063, +0.0132]; c1 = | señal real pero pequeña y parcial; 3.6 h de CPU para el top-50. En pausa |
+| Cadena B con ensemble de 4 semillas (2248103 + 2248212), sin selección | B4-G-frag100: c1 0.948 / c2′ 0.385 / c2″ 0.441 / c3 0.074, igual que el encoder viejo (0.950 / 0.385 / 0.447 / 0.086) | empata estando fuera de muestra (el viejo vio las verdades de v3.1). Segunda ronda sin IC > 0 como re-ranker: **familia cerrada como features**; queda viva solo como canal de selección (en medición, job 2248218) |
+| Techo del modelo nuevo (`scripts/topn_recall.py` sobre 2248170) | c2′: top-1 0.365, top-5 0.603, top-25 0.755, top-100 0.808; re-ranker perfecto del top-50: 0.734 (hoy 0.440) | **el cuello de botella pasa a ser el orden dentro del top-5/top-10**. Si basta reordenar el top-10, ICEBERG cabe en CPU en Kaggle (~2 h). En medición: fusiones restringidas al top-10 y top-5 |
+
 ## Diagnóstico preparado: COCONUT primero sobre la base 0.320 (11-23)
 
 **Decisión que resuelve:** ¿las verdades de clase 2 del test son, en su mayoría, miembros de COCONUT? Si lo son, el pool de trabajo puede ser el de productos naturales (~30 candidatos por ventana en vez de miles) y entonces ICEBERG y el juez caben en CPU sobre todos los candidatos. El arnés no puede contestarlo: sus c2″ son sintéticos de enveda-180.
