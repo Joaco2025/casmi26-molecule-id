@@ -247,6 +247,8 @@ def attach_frag(model, directory):
     except ValueError:
         model.frag = None
     model.topn = LazyLTR(d / 'topn_ranker') if (d / 'topn_ranker' / 'features.json').is_file() else None
+    from casmi.gen_rank import read_judge_config   # rdkit/pandas only
+    model.judge = read_judge_config(d)
     return model
 
 
@@ -565,7 +567,8 @@ def main():
         if select is not None:   # rows the model was trained on (casmi.select); the forked workers inherit it
             import casmi.gen_rank as _gen_rank
             _gen_rank.SELECT = select
-        print(f'candidate selection: {select if select is not None else "rule order"}', flush=True)
+        print(f'candidate selection: {select if select is not None else "rule order"}; judge stage: '
+              f'{getattr(ltr, "judge", None) or "off"}', flush=True)
         print(f'generation: time_budget={budget}s top_n={top_n} backup={"ltr_enc" if ltr.backup else "rule"} '
               f'frag={"off" if not getattr(ltr, "frag", None) else "top" + str(ltr.frag.get("topn") or "all")} '
               f'de_novo={"on" if getattr(ltr, "gd", None) is not None else "off"}', flush=True)

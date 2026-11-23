@@ -187,3 +187,19 @@ def test_offline_rr_rebuilds_the_submission_list():
     assert offline_rr([], idents, [1, 2, 3, 4, 5, 6], excl, 'D') == 1.0   # re-scored order
     assert offline_rr([], idents, scores, excl, None) == 0.0
     assert offline_rr([], idents, scores, excl, 'D', k=2) == 0.0
+
+
+def test_judge_stage_fused_scores_only_moves_the_top_rows():
+    from casmi.judge_stage import fused_scores
+    scores = np.array([5.0, 4.0, 3.0, 2.0, 1.0])
+    rule = np.arange(5.0)
+    out = fused_scores(scores, rule, [0.0, 0.0, 10.0], top=3, lam=5.0)       # the judge prefers the 3rd row
+    assert np.argsort(-out).tolist() == [2, 0, 1, 3, 4]
+    assert out[3] == 2.0 and out[4] == 1.0 and out[:3].min() > 2.0            # tail untouched and below the head
+    same = fused_scores(scores, rule, [1.0, 1.0, 1.0], top=3, lam=5.0)        # a flat judge keeps the order
+    assert np.argsort(-same).tolist() == [0, 1, 2, 3, 4]
+    nan = fused_scores(scores, rule, [np.nan, np.nan, np.nan], top=3, lam=1.0)
+    assert np.argsort(-nan).tolist() == [0, 1, 2, 3, 4]
+    ties = fused_scores(np.array([1.0, 1.0, 1.0]), np.array([2.0, 0.0, 1.0]), [0.0, 0.0, 9.0], top=2, lam=1.0)
+    assert ties[0] < min(ties[1], ties[2])           # head = the two rows with the best rule_rank (rows 1 and 2)
+    assert fused_scores(np.array([3.0]), np.array([0.0]), [1.0], top=5, lam=1.0).tolist() == [3.0]

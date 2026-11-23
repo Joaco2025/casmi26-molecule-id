@@ -34,7 +34,7 @@ def zscore(x):
     return np.where(ok, out, 0.0)
 
 
-def fused_scores(base_rank, base_score, signals, lams, top: int) -> np.ndarray:
+def fused_scores(base_rank, base_score, signals, lams, top: int, lock_first: bool = False) -> np.ndarray:
     """Scores over a molecule's rows (any order): rows with base_rank < top get z(base) + sum lam * z(signal); the
     others stay below them in base order."""
     base_rank = np.asarray(base_rank)
@@ -44,6 +44,8 @@ def fused_scores(base_rank, base_score, signals, lams, top: int) -> np.ndarray:
         f = zscore(np.asarray(base_score, float)[head])
         for sig, lam in zip(signals, lams):
             f = f + lam * zscore(np.asarray(sig, float)[head])
+        if lock_first:   # leader-safe: the base rank 1 stays first, the signals only re-order ranks 2..top
+            f = np.where(base_rank[head] == 0, f.max() + 1.0, f)
         out[head] = f
     return out
 
@@ -55,6 +57,7 @@ def main():
     ap.add_argument('--lams', nargs='+', type=float, default=[0.25, 0.5, 1.0, 2.0])
     ap.add_argument('--combos', nargs='*', default=[], help='e.g. "ice:1+judge:0.5"')
     ap.add_argument('--top', type=int, default=50)
+    ap.add_argument('--lock-first', action='store_true', help='the base rank 1 never moves (leader-safe)')
     ap.add_argument('--n-boot', type=int, default=2000)
     ap.add_argument('--tag', required=True)
     args = ap.parse_args()
@@ -97,7 +100,7 @@ def main():
                 rr[c][key] = offline_rr(first, [], [], [], m.truth)
                 continue
             sc = fused_scores(g['base_rank'].to_numpy(), g['base_score'].to_numpy(), [g[s].to_numpy() for s in sigs],
-                              lams, args.top)
+                              lams, args.top, args.lock_first)
             rr[c][key] = offline_rr(first, g['ident'].tolist(), sc, g['excluded'].to_numpy(), m.truth)
     check = float(np.mean([abs(rr['base'][f'{m.seed}:{m.molecule_id}'] - m.rr_base) > 1e-9
                            for m in mols.itertuples(index=False)]))

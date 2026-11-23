@@ -339,22 +339,54 @@ def apply_frag(both: pd.DataFrame, group, frag_cfg: dict, topn_model=None, score
     return add_frag_relative(df, ['_grp'])
 
 
+def _with_judge(df, group, scores, model):
+    """Scores after the optional isomer-judge stage (model.judge = its judge.json, casmi.judge_stage); any failure
+    keeps the ranker scores, so a molecule never fails because of the judge."""
+    cfg = getattr(model, "judge", None)
+    if not cfg:
+        return scores
+    try:
+        from casmi.judge_stage import apply_judge
+        return apply_judge(df, group, scores, cfg)
+    except Exception as exc:   # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning("judge stage failed (%s: %s): ranker order", type(exc).__name__, exc)
+        return scores
+
+
 def score_order(first, both: pd.DataFrame, group, model) -> list:
     """Order of `both` by `model`. A model with .frag (its frag.json) first gets the fragment features (top-N by
     .topn when set); if that step fails the order of the first-stage ranker .topn is returned (else it raises)."""
     frag = getattr(model, 'frag', None)
     if not frag:
-        return order_from_scores(first, both, model.predict(both))
+        return order_from_scores(first, both, _with_judge(both, group, model.predict(both), model))
     topn = getattr(model, 'topn', None)
     try:
         df = apply_frag(both, group, frag, topn, getattr(model, 'scorer', None))
-        return order_from_scores(first, df, model.predict(df))
+        return order_from_scores(first, df, _with_judge(df, group, model.predict(df), model))
     except Exception as exc:   # noqa: BLE001
         import logging
         logging.getLogger(__name__).warning('fragment stage failed (%s: %s): first-stage order', type(exc).__name__, exc)
         if topn is not None:
             return order_from_scores(first, both, topn.predict(both))
         raise
+
+
+def read_judge_config(directory):
+    """judge.json of a model dir ({"dir", "top", "lam"}; "dir" relative to the model dir) with "dir" made absolute,
+    or None when the model has no judge stage (file absent, unreadable, or its judge weights missing)."""
+    import json
+    from pathlib import Path
+    d = Path(directory)
+    try:
+        cfg = json.loads((d / "judge.json").read_text())
+        jd = Path(cfg["dir"])
+        jd = jd if jd.is_absolute() else d / jd
+        if not (jd / "judge.pt").is_file():
+            return None
+        return {**cfg, "dir": str(jd)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def load_gen_model(directory, loader=None):
@@ -368,4 +400,5 @@ def load_gen_model(directory, loader=None):
     model = loader(d)
     model.frag = json.loads((d / 'frag.json').read_text()) if (d / 'frag.json').is_file() else None
     model.topn = loader(d / 'topn_ranker') if (d / 'topn_ranker' / 'features.json').is_file() else None
+    model.judge = read_judge_config(d)
     return model
