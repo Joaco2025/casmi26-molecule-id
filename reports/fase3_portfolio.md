@@ -95,4 +95,23 @@ Informe de una página: `reports/fase3_portfolio_informe.md`.
 - **Zip:** `runs/2248189/casmi26_submission_v2026-11-23-fase3c-selG.zip`. Paridad arnés ↔ `rank_molecule_gen` exacta en c1/c2′/c2″ (job 2248179); `infer.py --local` con `candidate selection: (500, 800, True)`, sin WARNING y `submission valid` (job 2248182). **Sin enviar.**
 - **Proyección:** 0.301 + 0.011 a 0.014 ≈ **0.31**. No llega a 0.40.
 - **Resultado público (ref 58792113, kernel v8, enviado por orden del usuario): 0.320, nuevo mejor (+0.019 sobre 0.301).** Lo esperado con pesos v3.2 era +0.011 a +0.014 (rango 0.29–0.33): signo acertado, magnitud dentro del ruido. La selección queda adoptada y `ltr_gen_sel_v1_pop_top100` es la nueva línea base.
-- **Sin evaluar al cierre:** GLACIER (job 2248124) y cadena B de 4 semillas (2248103).
+- **Sin evaluar al cierre:** GLACIER (job 2248124)
+
+## Diagnóstico preparado: COCONUT primero sobre la base 0.320 (11-23)
+
+**Decisión que resuelve:** ¿las verdades de clase 2 del test son, en su mayoría, miembros de COCONUT? Si lo son, el pool de trabajo puede ser el de productos naturales (~30 candidatos por ventana en vez de miles) y entonces ICEBERG y el juez caben en CPU sobre todos los candidatos. El arnés no puede contestarlo: sus c2″ son sintéticos de enveda-180.
+
+Único cambio frente a la submission de 0.320 (`prior.json` del modelo; por defecto apagado): en el orden final, los miembros de COCONUT van por encima de todos los demás; cada grupo conserva el orden del ranker.
+
+| variante (por la función real de inferencia, semillas 0–2) | c1 | c2′ | c2″ | c3 | pesos v3.2 sin c2pop |
+|---|---|---|---|---|---|
+| base nueva selG (0.320 público) | 0.9455 | 0.440 | 0.519 | 0.090 | — |
+| **COCONUT primero** (`ltr_gen_sel_v1_pop_top100_cocofirst`, job 2248203) | +0.000 | +0.052 [+0.039, +0.067] | −0.456 | −0.073 [−0.089, −0.059] | −0.029 [−0.032, −0.026] |
+| COCONUT + generados primero (`..._cocogen`, job 2248206) | +0.000 | +0.022 [+0.011, +0.033] | −0.513 | +0.017 [+0.011, +0.024] | −0.026 [−0.029, −0.024] |
+
+**Qué se espera y cómo leerlo** (ruido de una Δ pareada: sd ≈ 0.02):
+
+- Si el test tiene una parte apreciable de verdades solo-PubChem (lo que suponen los pesos v3.2): **≈ 0.29**, es decir −0.03.
+- Si casi todas las verdades de clase 2 son miembros de COCONUT: **≥ 0.32**, entre +0.00 y +0.02 (c2′ +0.052 por su peso real, menos lo poco que aporte c3).
+- La separación entre las dos hipótesis es de ~0.04 (2 sd): informativa, no concluyente. Un resultado ≤ 0.29 cierra la vía del pool de productos naturales; uno ≥ 0.32 la abre.
+- Se propone la primera variante (la pregunta más limpia sobre la clase 2); su coste conocido es relegar los candidatos generados (c3 −0.073 en el arnés, con peso real desconocido). y cadena B de 4 semillas (2248103).
