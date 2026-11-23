@@ -81,3 +81,17 @@ Además, en c2′ el 12 % de las verdades no está en la ventana de masa (sin in
 - La línea base (pop + fragmentos) sacó **0.301** (+0.008 sobre M2) cuando lb_v31 esperaba +0.055: llegó ~15 %. Las ganancias en c2″ no se trasladan; c2″ deja de contar para decidir.
 - Con pesos v3.2, lo medido hasta aquí proyecta **0.301 + ~0.015–0.02 ≈ 0.32**, sin contar c2 popular. **No llega a 0.40.**
 - Cuenta aproximada del LB: 0.301 ≈ 0.135 (clase 1) + resto. Si la clase 2 real se comporta como c2′ (MRR ~0.4) y pesa ~40 %, el resto del test (~45 %) nos da casi cero. El linaje público (0.505) tiene que estar sacando bastante de moléculas que para nosotros son inalcanzables: generación desde análogos (el Engine 1 público) y un orden mejor entre productos naturales. Esa es la brecha, y ningún re-ranker de nuestro top la cierra.
+
+## Cierre de la ronda (11-23): zip candidato `fase3c-selG`
+
+Informe de una página: `reports/fase3_portfolio_informe.md`.
+
+| fecha | combinación | qué es | c1 | c2pop | c2′ | c2″ | c3 | Δ vs línea base [IC95] | coste | veredicto |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 11-23 | **selG-frag100: selección 500/800/COCONUT + reentreno K=800** (cadena 2248137; modelo `data/artifacts/ltr_gen_sel_v1_pop_top100`), semillas 0–2 | G con pop + fragmentos top-100, entrenado y aplicado sobre la selección | 0.9455 (−0.004 [−0.012, +0.000]) | 0.5945 en v2h OOF (antes ~0.595; no pareado) | 0.440 (+0.056 [+0.036, +0.076]) | 0.519 (+0.072) | 0.091 (+0.005) | lb_v31 +0.034 [+0.026, +0.043]; **pesos v3.2 sin c2pop: +0.0109 [+0.0078, +0.0138]** | mismo tiempo que la base: 586 s vs 582 s para las 400 visibles en 4 CPU | **adoptado como candidato** |
+| 11-23 | ídem en **semillas reservadas 3–4** por la función real de inferencia (jobs 2248180 / 2248181) | confirmación | 0.9447 (−0.004 [−0.014, +0.003]) | — | 0.464 (+0.064 [+0.036, +0.093]) | 0.553 (+0.096) | 0.095 (+0.009) | lb_v31 +0.043 [+0.032, +0.056]; **pesos v3.2: +0.0138 [+0.0098, +0.0182]** | — | **confirmado**. La bajada de c1 es casi una sola molécula repetida entre semillas |
+| 11-23 | selG-frag100 + juez J512 0.5 (fusión `r5_selG_judge`) | juez sobre el modelo reentrenado | 0.9429 (−0.003 [−0.007, −0.000]) | sin medir | 0.462 (+0.022) | 0.550 (+0.031) | 0.094 | lb_v31 +0.014 [+0.010, +0.019] sobre selG | +95 min de kernel | **no adoptado**: baja c1. Con rank 1 bloqueado (`r5_selG_judge_lock`): c1 −0.001, c2′ +0.009 → no compensa |
+
+- **Zip:** `runs/2248189/casmi26_submission_v2026-11-23-fase3c-selG.zip`. Paridad arnés ↔ `rank_molecule_gen` exacta en c1/c2′/c2″ (job 2248179); `infer.py --local` con `candidate selection: (500, 800, True)`, sin WARNING y `submission valid` (job 2248182). **Sin enviar.**
+- **Proyección:** 0.301 + 0.011 a 0.014 ≈ **0.31**. No llega a 0.40.
+- **Sin evaluar al cierre:** GLACIER (job 2248124) y cadena B de 4 semillas (2248103).

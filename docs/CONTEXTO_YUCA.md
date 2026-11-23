@@ -225,3 +225,12 @@ Tablero y detalle: `reports/fase3_portfolio.md`. Esta sección solo guarda las d
 4. Cerradas o en pausa: librerías externas nuevas, encoders nuevos salvo que la ronda de 4 semillas dé IC > 0, GLACIER (solo [M+H]+).
 
 **Proyección honesta al escribir esto:** 0.301 + ~0.01–0.02 con lo ya medido. No llega a 0.40 sin un cambio de base como el del punto 1.
+
+### Cierre de la ronda (2026-11-23, 11:05)
+
+- **Zip candidato, sin enviar:** `runs/2248189/casmi26_submission_v2026-11-23-fase3c-selG.zip` (assets `kaggle/assets/v2026-11-23-fase3c-selG`, modelo `data/artifacts/ltr_gen_sel_v1_pop_top100`). Es la línea base con la selección de candidatos y reentrenada sobre ella (K = 800). El modelo lleva `select.json`; `infer.py` lo lee y activa `casmi.gen_rank.SELECT`. Sin ese archivo, todo se comporta como antes.
+- **Medido:** c2′ +0.056 [+0.036, +0.076] en las semillas 0–2 y +0.064 [+0.036, +0.093] en las reservadas 3–4; c1 −0.004 (n.s., casi una sola molécula); c2 popular igual en v2h OOF (no pareado). Con pesos v3.2 sin c2 popular: +0.011 a +0.014, IC > 0. Proyección ≈ 0.31.
+- **Verificado:** paridad arnés ↔ `rank_molecule_gen`, `infer.py --local` válido y sin WARNING, mismo tiempo que la línea base (586 s vs 582 s en yuca para las 400 visibles).
+- **No adoptado:** juez (baja c1; con rank 1 bloqueado aporta poco) e ICEBERG (no cabe en CPU en el kernel). Quedan integrados como etapas opcionales apagadas (`judge.json` del modelo; `scripts/iceberg_score.py`).
+- **Informe:** `reports/fase3_portfolio_informe.md`, con lo que haría falta para acercarse a 0.40 (submissions de diagnóstico para clase 3 y para el canal de productos naturales, kernel con GPU).
+- **Pendiente de leer:** GLACIER (job 2248124) y cadena B de 4 semillas (2248103).
