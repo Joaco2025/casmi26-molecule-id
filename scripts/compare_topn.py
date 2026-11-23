@@ -44,6 +44,13 @@ def main():
         v = bc[c]
         print(f'| {c} | {len(ks)} | {np.mean([ra[k] for k in ks]):.4f} | {np.mean([rb[k] for k in ks]):.4f} | '
               f'{v["diff"]:+.4f} [{v["lo"]:+.4f}, {v["hi"]:+.4f}] | {(d > 1e-9).sum()} / {(d < -1e-9).sum()} |')
+    if 'lib_cos_max' in m:   # the class-1 molecules that got worse: how good was their best library match?
+        w1 = m[(m['cls'] == 1) & (m['rr_base_b'] < m['rr_base_a'] - 1e-9)]
+        print('c1 worse (seed, rr a -> b, lib_cos_max): ' + '; '.join(
+            f'{r.seed} {r.rr_base_a:.2f}->{r.rr_base_b:.2f} {r.lib_cos_max:.2f}' for r in w1.itertuples()))
+        b1 = m[(m['cls'] == 1) & (m['rr_base_b'] > m['rr_base_a'] + 1e-9)]
+        print('c1 better: ' + '; '.join(f'{r.seed} {r.rr_base_a:.2f}->{r.rr_base_b:.2f} {r.lib_cos_max:.2f}'
+                                        for r in b1.itertuples()))
     for name, w in (('lb_v31', LB_WEIGHTS_V31), ('v3.2 weights without c2pop', W_V32)):
         r = class_weighted_bootstrap(ra, rb, cls_of, w, n=args.n_boot, clusters=cluster)
         print(f'{name}: {r["diff"]:+.4f} [{r["lo"]:+.4f}, {r["hi"]:+.4f}]')
