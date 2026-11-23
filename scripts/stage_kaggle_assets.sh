@@ -43,7 +43,8 @@ if [ -n "$LTR_GEN" ]; then
   [ -s "$LTR_GEN/model.txt" ] && [ -s "$LTR_GEN/gen.json" ] || { echo "ERROR: $LTR_GEN lacks model.txt/gen.json" >&2; exit 1; }
   [ -d "$A/ltr_enc" ] || { echo "ERROR: ltr_gen needs encoder/ + ltr_enc/ (its features and per-molecule backup)" >&2; exit 1; }
   mkdir -p "$A/ltr_gen"
-  for f in "$LTR_GEN"/*; do ln "$f" "$A/ltr_gen/" 2>/dev/null || cp "$f" "$A/ltr_gen/"; done
+  cp -rl "$LTR_GEN"/. "$A/ltr_gen/" 2>/dev/null || cp -r "$LTR_GEN"/. "$A/ltr_gen/"   # includes topn_ranker/ (frag models)
+  [ ! -s "$LTR_GEN/frag.json" ] || [ -s "$A/ltr_gen/topn_ranker/model.txt" ] || { echo "ERROR: frag model without topn_ranker/" >&2; exit 1; }
 fi
 # lightgbm 4.7.0 is py3-none (works on Kaggle's py3.13) and imports narwhals: copy both so infer.py can use pylib/
 PYDEPS=${CASMI_ROOT:-$HOME/casmi26}/pydeps
