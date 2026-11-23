@@ -74,7 +74,11 @@ def process(task):
     first, frame = candidate_frame(g, G['lib'], G['idx'], G['tau'], h.exclude_rows.get(mid), h.exclude_ik14.get(mid),
                                    G['w'], G['analogs'], h.exclude_lib_ik.get(mid))
     neigh = analog_neighbours(g, G['analogs'], G['lib'], h.exclude_lib_ik.get(mid))
-    both = pool_gen_frame(frame, neigh, g, G['k'], probs, ex, G['budget'], G['top_n'])
+    k = G['k']
+    if G.get('select'):   # wider candidate selection (casmi.select): the model then scores the selected rows
+        from casmi.select import select_rows
+        frame, k = select_rows(frame, probs, *G['select'])
+    both = pool_gen_frame(frame, neigh, g, k, probs, ex, G['budget'], G['top_n'])
     mol = {'seed': seed, 'molecule_id': mid, 'cls': int(g['cls'].iat[0]), 'truth': truth,
            'lib_cos_max': float(frame['lib_cos'].max()) if len(frame) else 0.0}
     spec = g[[c for c in SPEC_COLS if c in g.columns]].copy()
@@ -119,6 +123,7 @@ def main():
     ap.add_argument('--enc-pred', nargs='+', required=True)
     ap.add_argument('--model', required=True, help='name=dir (LTRModel; frag top-N models carry topn_ranker/)')
     ap.add_argument('--n', type=int, default=100)
+    ap.add_argument('--select', default=None, help='n_rule,n_total,coco (e.g. 500,800,1): casmi.select.select_rows')
     ap.add_argument('--library', default='data/artifacts/library')
     ap.add_argument('--candidates', default='data/artifacts/candidates.parquet')
     ap.add_argument('--analogs', default='data/artifacts/analogs_val')
@@ -154,6 +159,7 @@ def main():
              lib=SpectralLibrary.load(args.library, mmap=True), idx=CandidateIndex(args.candidates),
              analogs=AnalogIndex.load(args.analogs, mmap=True), w=RankWeights.parse(args.weights), tau=args.tau,
              budget=args.time_budget, top_n=args.top_n,
+             select=(lambda s: (int(s[0]), int(s[1]), bool(int(s[2]))))(args.select.split(',')) if args.select else None,
              scorer=dict(max_cuts=3, ppm=15.0, abs_tol=0.002, cache_size=5000))
     print(f'{len(tasks)} molecules, model={name} ({d}) n={args.n}', flush=True)
     t0, mols, cands, specs = time.time(), [], [], []
