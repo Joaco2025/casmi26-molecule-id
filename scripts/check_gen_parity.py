@@ -161,7 +161,7 @@ def main():
     Path('reports').mkdir(exist_ok=True)
     Path(f'reports/gen_parity_{args.tag}.json').write_text(json.dumps(res, indent=1, default=str))
     print(json.dumps(res, indent=1, default=str), flush=True)
-    bad_frag = res['frag_max_abs_diff'] is not None and res['frag_max_abs_diff'] > 1e-9
+    bad_frag = res['frag_max_abs_diff'] is not None and res['frag_max_abs_diff'] > 1e-5   # training parquet: float32
     sys.exit(1 if res['n_diff'] or res['errors'] or bad_frag else 0)
 
 
