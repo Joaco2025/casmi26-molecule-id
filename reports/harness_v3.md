@@ -110,3 +110,86 @@ Bootstrap por clúster: regla `analog=0` vs `analog=100` en c2′ da −0.168 [�
   - los pesos se recalibrarán cuando llegue un LB con c3 > 0.
 
 **Exclusiones para el encoder / generador:** `data/artifacts/encoder_excl_v31.json` (job 2247499) cubre las verdades de v2, v3 y v3.1 (todas las clases) más los vecinos ≥ 0.85 de las verdades que no son c1: 17,178 identidades (5,911 verdades y 11,267 vecinos). Con esa exclusión, los modelos quedan fuera de muestra en v3.1.
+
+## v3.2: dos puntos nuevos del LB y el caso G-nopop (2026-11-23)
+
+**Datos:**
+
+- LB fase2b (M2) = **0.293**; fase3a (G-nopop, `ltr_gen_v1_g_nopop`) = **0.275**.
+- v3.1 predecía 0.319 y 0.342: G-nopop debía ganar +0.022 [+0.014, +0.030] y en el LB perdió **−0.018**.
+- Análisis: `scripts/lb_v32.py` (job 2248043, `reports/lb_v32.json`). Usa los rr por molécula de `reports/ltr_gen_v3_v31_three_rows.parquet` (job 2247525) y de la regla en v3.1 (job 2247486).
+
+### 1. Ruido del LB público
+
+Bootstrap de 125 moléculas con la mezcla de clases del estimador, remuestreando por clase las diferencias por molécula del arnés (20,000 réplicas).
+
+| comparación | mezcla | Δ esperado | sd de la Δ pareada | P(Δ observado ≤ −0.018) |
+|---|---|---|---|---|
+| G-nopop − M2 | v3.1 (0.13 / 0.35 / 0.19 / 0.33) | +0.022 | **0.020** | **0.018** |
+| G-nopop − M2 | diagnóstico (0.14 / 0.27 / 0 / 0.59) | +0.047 | 0.019 | 0.0002 |
+| G-nopop − M2 | más c1 (0.25 / 0.30 / 0.20 / 0.25) | +0.014 | 0.018 | 0.039 |
+| M2 − regla | v3.1 | +0.069 | 0.020 | — |
+| G-nopop − G | v3.1 | +0.006 | 0.016 | — |
+
+- **Ruido de una Δ pareada:** sd ≈ 0.02. Una submission sola tiene sd ≈ 0.038.
+- **Conclusión:** el −0.018 **no es compatible con un +0.02 real** (p ≈ 0.02–0.04 según la mezcla). Lo más probable es que el arnés v3.1 sobrestime a G-nopop. Además, el M2 real (+0.043 sobre la regla, frente a +0.069 predicho) también queda por debajo, aunque dentro de ~1.3 sd.
+
+### 2. Reajuste con 5 puntos (pesos ≥ 0, suma ≤ 1)
+
+| modelo | λ (ridge a priori) | pesos | MAE in-sample | **MAE LOO** | orden de los 5 | M2 − G-nopop predicho |
+|---|---|---|---|---|---|---|
+| A: c1, c2′, c2′′, c3 | 0 | 0.149 / 0.276 / 0.135 / **0.00** | 0.008 | 0.030 | sí | +0.003 |
+| A | 0.03 | 0.142 / 0.294 / 0.121 / 0.256 | 0.013 | 0.023 | no | −0.018 |
+| A | 0.1 | 0.132 / 0.315 / 0.136 / 0.302 | 0.014 | 0.021 | no | −0.021 |
+| **B: c1, c2pop, c2′, c2′′, c3** | **0** | **0.137 / 0.210 / 0.057 / 0.057 / 0.034** | 0.000 | **0.005** | **sí** | **+0.018** |
+| B | 0.003 | 0.136 / 0.166 / 0.115 / 0.064 / 0.106 | 0.003 | 0.012 | sí | +0.008 |
+| B | 0.01 | 0.135 / 0.119 / 0.177 / 0.074 / 0.179 | 0.006 | 0.015 | no | −0.002 |
+
+- **c2pop** es la clase 2 de v2: verdades **populares**, con espectros públicos.
+- Los c2pop de cada configuración salen del std de v2. Para G-nopop se usó M2 − 0.085, el hueco OOF honest.
+- **A (solo clases impopulares) no explica los 5 puntos.** Para que M2 > G-nopop, el ajuste tiene que anular c3, y aun así el LOO es 0.02–0.03.
+- **B explica los 5 puntos con LOO 0.005.** Predicciones LOO: 0.171 / 0.214 / 0.247 / 0.292 / 0.272 frente a 0.166 / 0.227 / 0.250 / 0.293 / 0.275.
+- **Lectura de B:**
+  - una parte apreciable del test (~20 %) se comporta como **c2 popular**, donde quitar `pop` cuesta (G-nopop −0.085 en v2);
+  - el aporte de c3 en el LB es pequeño (peso ~0.03–0.11).
+- Son 5 pesos con 5 puntos y un ruido de ~0.02 por punto: los pesos son orientativos y el LOO, aunque bajo, es frágil.
+
+### 3. Por qué pierde G-nopop: diagnóstico por clase en v3.1
+
+| clase | M2 | G | G-nopop | G-nopop − M2 | peores / mejores frente a M2 | pierde el top-1 | la verdad está entre los generados |
+|---|---|---|---|---|---|---|---|
+| c1 | 0.950 | 0.949 | 0.936 | **−0.013** | 2.5 % / 0 % | 1.9 % | 6.9 % |
+| c2′ (impopular) | 0.364 | 0.343 | 0.370 | +0.006 | 16.7 % / 18.2 % | 6.3 % | 4.7 % |
+| c2′′ (solo PubChem) | 0.361 | 0.342 | 0.337 | **−0.024** | 19.6 % / 12.1 % | 6.9 % | 0.2 % |
+| c3 | 0 | 0.083 | 0.080 | +0.080 | 0 % / 20 % | — | 31 % |
+| c2pop (v2, OOF honest) | 0.588 | 0.568 | 0.503 | **−0.085** | — | — | — |
+
+- **Pop ausente en un test con más estructuras populares** (la causa principal): G-nopop pierde −0.085 en c2pop frente a −0.020 de G. Es lo único que el ajuste B necesita para reproducir el −0.018.
+- **c1 −0.013:** G-nopop nunca mejora a M2 en c1 y empeora en el 2.5 % de las moléculas. La causa es la falta de `pop`/`rule_score` en el desempate, no los generados (G, con pop, no pierde: −0.001).
+- **Desplazamiento por generados:** en c2′ y c2′′ hay ~17–20 % de moléculas peores, compensado en c2′ (18 % mejores) pero no en c2′′ (12 %).
+- **c3:** la ganancia (+0.08) es real en el arnés, pero en el LB solo llega una fracción f3 desconocida. B sugiere que es poca.
+- **Sin comprobar:** en el test oculto (masas hasta 1159, pools mayores), el presupuesto de tiempo de la generación puede agotarse y caer al orden ltr_enc. Kaggle tardó 4338 s en las 400 visibles. Conviene revisar los logs `WARNING fallback`/budget del kernel.
+
+**Escenarios:** 213 mezclas, con c1 0.10–0.20, c2pop 0–0.30, c2′ 0.15–0.35, c2′′ 0.10–0.20, c3 = resto, y transferencia de c3 f3 ∈ {0, 0.5, 1}.
+
+| c2pop | f3 | G-nopop − M2 | G − M2 | G − G-nopop |
+|---|---|---|---|---|
+| 0 | 0 / 0.5 / 1 | −0.004 / +0.014 / +0.032 | −0.008 / +0.011 / +0.029 | −0.004 / −0.003 / −0.003 |
+| 0.1 | 0 / 0.5 / 1 | −0.013 / +0.002 / +0.016 | −0.010 / +0.004 / +0.019 | +0.002 / +0.003 / +0.004 |
+| 0.2 | 0 / 0.5 / 1 | −0.021 / −0.011 / −0.001 | −0.012 / −0.002 / +0.009 | +0.009 / +0.009 / +0.010 |
+| 0.3 | 0 / 0.5 / 1 | −0.029 / −0.023 / −0.017 | −0.014 / −0.007 / −0.001 | +0.016 / +0.016 / +0.016 |
+
+Regret máximo en el peor escenario: **G 0.017**, G-nopop 0.032, M2 0.049.
+
+### Recomendaciones
+
+1. **Variante robusta: G (con pop)** (`ltr_gen_v1`, o su reentreno con el dataset corregido).
+   - Le gana a G-nopop siempre que c2pop ≥ 0.1, que es lo que sugiere el ajuste B.
+   - Cuando c2pop = 0 solo pierde 0.003–0.004.
+   - Tiene el menor regret en el peor escenario.
+   - Si se quiere una mezcla: G con un peso de `pop` intermedio, o fusión RRF G + G-nopop. Habría que evaluarla en v3.1 **más c2pop**.
+2. **Arnés de decisión v3.2:** añadir c2pop (la clase 2 de v2, verdades populares) a `holdout_v31` y estimar con los pesos B regularizados: **0.14·c1 + 0.17·c2pop + 0.12·c2′ + 0.06·c2′′ + 0.11·c3** (λ = 0.003, LOO 0.012).
+   - Toda variante debe reportar c2pop por separado.
+   - Ningún cambio se decide si empeora c2pop o c1.
+3. **No confiar en ganancias de c3 del arnés para el LB** mientras f3 no esté medido. Para medirlo sirve una submission cuya única diferencia sea c3; requiere el OK del usuario.
+4. **Ruido:** con 125 moléculas, una Δ pareada tiene sd ≈ 0.02. Solo |Δ| ≥ 0.04 en el LB es informativo por sí solo.
