@@ -56,7 +56,7 @@ def prepare(args):
         by_adduct = {}
         for sp in sg[key].itertuples(index=False):
             adduct = ADDUCT_MAP.get(sp.adduct, sp.adduct)
-            if adduct in common.ion2mass:
+            if adduct in common.ion2mass and (not args.adducts or adduct in args.adducts):
                 by_adduct.setdefault(adduct, set()).update(spectrum_ces(sp))
         for ai, (adduct, ces) in enumerate(sorted(by_adduct.items())):
             if not ces:
@@ -147,6 +147,8 @@ def main():
     p.add_argument('--top', type=int, default=50)
     p.add_argument('--limit', type=int, default=0)
     p.add_argument('--instrument', default='QTOF')
+    p.add_argument('--adducts', nargs='*', default=['[M+H]+'],
+                   help='adducts the checkpoint declares (the MassSpecGym GLACIER weights: [M+H]+ only)')
     s = sub.add_parser('score')
     s.add_argument('--topn', required=True)
     s.add_argument('--dir', required=True)
