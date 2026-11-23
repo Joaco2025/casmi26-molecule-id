@@ -42,7 +42,7 @@ def _formula(smiles):
     return CalcMolFormula(mol) if mol is not None else None
 
 
-def molecule_rows(group, holdout, mid, lib, idx, weights, analogs, tau, k_max):
+def molecule_rows(group, holdout, mid, lib, idx, weights, analogs, tau, k_max, select=None, enc_probs=None):
     """(rows, summary) for one molecule. rows: first `k_max` of the rule-ordered frame + label / in_first;
     rows.attrs['fps'] is their (n, 32) packed Morgan array (row-aligned). summary: truth_rank (0-based in the FULL
     frame, -1 if absent), truth_in_first, n_frame, first (list)."""
@@ -50,6 +50,9 @@ def molecule_rows(group, holdout, mid, lib, idx, weights, analogs, tau, k_max):
     cls = int(group['cls'].iat[0])
     first, frame = candidate_frame(group, lib, idx, tau, holdout.exclude_rows.get(mid), holdout.exclude_ik14.get(mid),
                                    weights, analogs, holdout.exclude_lib_ik.get(mid))
+    if select:   # casmi.select: the selected rows go first, so the first k rows are what the LTR will score
+        from casmi.select import select_rows
+        frame, _ = select_rows(frame, enc_probs, *select)
     truth_ident, truth_formula = identity(truth), _formula(truth)
     label = np.zeros(len(frame), np.int8)
     if truth_ident is not None:   # identity only where the truth can live: same formula, or outside the mass pool
@@ -108,7 +111,8 @@ def _work(mid):
     try:
         group = _STATE['groups'][mid]
         rows, summ = molecule_rows(group, _STATE['holdout'], mid, _STATE['lib'], _STATE['idx'], _STATE['weights'],
-                                   _STATE['analogs'], _STATE['tau'], _STATE['k_max'])
+                                   _STATE['analogs'], _STATE['tau'], _STATE['k_max'], _STATE.get('select'),
+                                   (_STATE.get('enc') or {}).get((_STATE.get('seed'), mid)))
         return rows, rows.attrs['fps'], summ
     except Exception as exc:   # reported by run(), which fails the whole variant: a silent drop would bias recall
         log.warning('molecule %s failed: %r', mid, exc)
@@ -122,7 +126,7 @@ class BuildError(RuntimeError):
 EARLY_ABORT = 20   # abort when the first this-many molecules of a holdout all failed (systematic bug)
 
 
-def collect(holdout_paths, variant, lib, idx, weights, analogs, tau, k_max, workers):
+def collect(holdout_paths, variant, lib, idx, weights, analogs, tau, k_max, workers, select=None, enc=None):
     """Run every molecule of every holdout; returns (rows list, fps list, molecule summaries) or raises BuildError
     listing the failed (seed, molecule_id) with the first exception."""
     all_rows, all_fps, all_mols, failed = [], [], [], []
@@ -130,7 +134,7 @@ def collect(holdout_paths, variant, lib, idx, weights, analogs, tau, k_max, work
         h, seed, t0 = Holdout.load(path), seed_of(path), time.time()
         groups = {m: g for m, g in h.queries.groupby('molecule_id', sort=False)}
         _STATE.update(groups=groups, holdout=h, lib=lib, idx=idx, weights=weights, analogs=analogs, tau=tau,
-                      k_max=k_max)
+                      k_max=k_max, select=select, enc=enc, seed=seed)
         ids, results = list(groups), []
         try:
             if workers > 1:
@@ -228,6 +232,8 @@ def main():
     ap.add_argument('--weights', default='pop=1,coconut=0,lib=2,analog=100')
     ap.add_argument('--tau', type=float, default=0.8)
     ap.add_argument('--k-max', type=int, default=1000)
+    ap.add_argument('--select', default=None, help='n_rule,n_total,coco: casmi.select.select_rows before the k-max cut')
+    ap.add_argument('--select-enc-pred', nargs='+', help='encoder predictions used by --select')
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
@@ -240,6 +246,12 @@ def main():
     if not args.holdouts or not args.variant_tag:
         ap.error('--holdouts and --variant-tag are required (unless --enc-pred)')
     weights = RankWeights.parse(args.weights)
+    select = None
+    if args.select:
+        if not args.select_enc_pred:
+            ap.error("--select requires --select-enc-pred")
+        a, b, c = args.select.split(",")
+        select = (int(a), int(b), bool(int(c)))
     if args.analogs is None and weights.analog != 0:
         ap.error('a nonzero analog weight requires --analogs')
     out = Path(args.out)
@@ -250,7 +262,8 @@ def main():
 
     try:
         all_rows, all_fps, all_mols = collect(args.holdouts, args.variant_tag, lib, idx, weights, analogs, args.tau,
-                                              args.k_max, args.workers)
+                                              args.k_max, args.workers, select,
+                                              load_enc_pred(args.select_enc_pred) if select else None)
     except BuildError as exc:
         print(f'ERROR: {exc}', file=sys.stderr, flush=True)
         sys.exit(1)

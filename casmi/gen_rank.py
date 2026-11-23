@@ -4,6 +4,8 @@
 the exact layout of the training rows (scripts/build_ltr_dataset_gen.py uses this function); `ltr_gen_order` scores
 pool + generated rows with an LTRModel and returns the submission order. Never imports lightgbm at module level.
 """
+import os
+
 import numpy as np
 import pandas as pd
 from rdkit import Chem
@@ -17,6 +19,11 @@ from casmi.ranker import molecule_mass
 GEN_FEATURES = ['is_generated', 'gen_depth', 'gen_parent_tani', 'gen_parent_rank', 'gen_parent_kind', 'gen_score',
                 'gen_rank']
 DN_FEATURES = ['gen_source', 'dn_lp']   # second generated source (de novo decoder); edits: gen_source 0
+# Candidate selection of the model in use (casmi.select.select_rows args: n_rule, n_total, coco) or None for the
+# plain rule-order cut. Set from the environment (CASMI_SELECT="500,800,1") or assigned by the loader of a model
+# whose directory carries select.json; it must match the selection the model's training rows were built with.
+SELECT = (lambda s: (int(s[0]), int(s[1]), bool(int(s[2]))) if len(s) == 3 else None)(
+    os.environ.get('CASMI_SELECT', '').split(','))
 MOL_COLS = ['nb_n', 'nb_mcos_max', 'nb_mcos_mean', 'n_pool', 'is_pos', 'n_spectra', 'adduct_code']
 POOL_ONLY_NAN = ['pop', 'log_nsid', 'log_npmid', 'in_coconut', 'rule_score']
 N_RULE, N_ENC, N_ANALOG, N_FORMULAS = 10, 5, 10, 3
@@ -106,6 +113,9 @@ def pool_gen_frame(frame: pd.DataFrame, neigh, group, k: int, enc_probs, exclude
     `exclude_ident` dropped, harness only) + the generated rows, with the *_rel columns over the whole set.
     attrs['n_gen'] = generated rows. A generated candidate with an excluded identity stays (not from the pool)."""
     from casmi.ltr import add_relative, encoder_features   # lazy: lightgbm only inside the worker
+    if SELECT is not None:   # models trained on a casmi.select selection: same rows first, then the usual k cut
+        from casmi.select import select_rows
+        frame, _ = select_rows(frame, enc_probs, *SELECT)
     head = frame.iloc[:k].copy()
     if enc_probs is not None and len(head):
         fps = frame.attrs['fps']
