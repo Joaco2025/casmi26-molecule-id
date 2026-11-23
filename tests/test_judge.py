@@ -168,3 +168,20 @@ def test_train_judge_helpers_and_tiny_fit(tmp_path):
     assert res['best']['val_top1'] == 1.0          # learns that the explained base peak marks the truth
     model, cfg2 = load_judge(tmp_path / 'out' / 'best')
     assert cfg2 == cfg and (tmp_path / 'out' / 'last' / 'judge.pt').exists()
+
+
+def test_offline_rr_rebuilds_the_submission_list():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    from export_topn_v31 import offline_rr
+    idents = ['A', 'B', None, 'C', 'B', 'D']
+    scores = [5.0, 4.0, 3.5, 3.0, 2.0, 1.0]
+    excl = [False, False, False, True, False, False]
+    assert offline_rr([], idents, scores, excl, 'A') == 1.0
+    assert offline_rr(['X'], idents, scores, excl, 'B') == 1 / 3          # prefix, A, B
+    assert offline_rr(['B'], idents, scores, excl, 'D') == 1 / 3          # B (prefix), A, [B dup, None, C hidden], D
+    assert offline_rr([], idents, scores, excl, 'C') == 0.0               # hidden identity never listed
+    assert offline_rr([], idents, [1, 2, 3, 4, 5, 6], excl, 'D') == 1.0   # re-scored order
+    assert offline_rr([], idents, scores, excl, None) == 0.0
+    assert offline_rr([], idents, scores, excl, 'D', k=2) == 0.0

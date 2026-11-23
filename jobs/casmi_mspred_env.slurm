@@ -12,7 +12,7 @@
 
 # Separate CPU environment for ms-pred (ICEBERG / GLACIER; resource E1, approved 2026-11-23), so the project's
 # reproducible .venv and pydeps are not touched: $ROOT/mspred-venv (created only if absent).
-# torch 2.2.2 (CPU) + dgl 2.1.0 from PyPI: data.dgl.ai (the wheels ms-pred pins for torch 2.6) is unreachable from
+# torch 2.2.1 (CPU; the newest torch the PyPI dgl 2.1.0 wheel ships libgraphbolt for) + dgl 2.1.0 from PyPI: data.dgl.ai (the wheels ms-pred pins for torch 2.6) is unreachable from
 # yuca, and the PyPI dgl wheel only ships its C++ libraries for torch <= 2.2. TLS is verified with the system bundle.
 set -euo pipefail
 ROOT=${CASMI_ROOT:-$HOME/casmi26}
@@ -26,12 +26,13 @@ if [ ! -x "$V/bin/python" ]; then "$ROOT/code/.venv/bin/python" -m venv "$V"; fi
 P="$V/bin/python"
 "$P" -m pip --version
 step() { echo "--- pip install $*"; "$P" -m pip install -q "$@" || echo "FAILED: pip install $*"; }
-step torch==2.2.2 --index-url https://download.pytorch.org/whl/cpu
+step torch==2.2.1 --index-url https://download.pytorch.org/whl/cpu
 step "numpy<2" pandas scipy scikit-learn pyyaml tqdm h5py omegaconf einops pathos platformdirs matplotlib seaborn \
   cython pubchempy "rdkit==2025.3.*" lightgbm joblib multiprocess
 step dgl==2.1.0
 step torch-scatter -f https://data.pyg.org/whl/torch-2.2.0+cpu.html
-step pytorch-lightning "torchdata<0.10" pygmtools linsatnet
+step pytorch-lightning pygmtools linsatnet
+step torchdata==0.7.1   # the release paired with torch 2.2; newer ones import torch.utils._import_utils
 step "ray[tune]"
 step msbuddy
 echo "--- import check"
