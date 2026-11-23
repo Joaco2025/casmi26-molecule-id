@@ -41,6 +41,6 @@ done
 "$K" kernels output "$KERNEL_ID" -p "$OUT" || echo "output download failed" >&2
 ls -la "$OUT"
 echo "--- checks in the kernel log"
-grep -h -o -E 'ranker=[^ "\\]*( lightgbm=[^ "\\]*)?( encoder=[^ "\\]*)?|weights=RankWeights\([^)]*\)( analogs=[a-z]+)?|submission valid|WARNING[^"\\]{0,160}|analogs DISABLED' "$OUT"/*.log 2>/dev/null | sort | uniq -c || true
+grep -h -o -E 'ranker=[^ "\\]*( lightgbm=[^ "\\]*)?( encoder=[^ "\\]*)?|weights=RankWeights\([^)]*\)( analogs=[a-z]+)?|submission valid|rows=[0-9]+ seconds=[0-9]+[^"\\]{0,60}|generation: [^"\\]{0,80}|frag[a-z_]*[:=][^"\\]{0,80}|WARNING[^"\\]{0,160}|analogs DISABLED' "$OUT"/*.log 2>/dev/null | sort | uniq -c || true
 [ -f "$OUT/submission.csv" ] && echo "submission.csv: $(wc -l < "$OUT/submission.csv") lines"
 echo "fin=$(date -Is)"
