@@ -130,7 +130,7 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 
 ## 10. Estado de la Fase 3 (en curso; escrito el 2026-11-23)
 
-**En una línea:** el mejor público sigue siendo **0.293** (Fase 2b, M2). La submission de la Fase 3a (G-nopop) bajó a **0.275** cuando el arnés esperaba +0.022. La mejora de fragmentación (+0.041 local) está integrada en inferencia con paridad 0/845 y **no se ha enviado**.
+**En una línea:** el mejor público es ahora **0.301** (Fase 3b, G-frag-top100 con pop, 58780886, 2026-11-23; +0.008 sobre M2, dentro del ruido). Antes: **0.293** (Fase 2b, M2). La submission de la Fase 3a (G-nopop) bajó a **0.275** cuando el arnés esperaba +0.022. La mejora de fragmentación (+0.041 local) está integrada en inferencia con paridad 0/845; su variante con pop es la que dio 0.301.
 
 ### Leaderboard (detalle en `reports/lb_log.md`)
 
@@ -141,6 +141,7 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 | 11-21 | 58662021 | pool completo | 0.250 |
 | 11-22 | 58734378 | Fase 2b, M2 (`ltr_enc`) | **0.293** |
 | 11-22 | 58744287 | Fase 3a, G-nopop (`ltr_gen`), kernel v6 | 0.275 |
+| 11-23 | 58780886 | Fase 3b, G-frag-top100 **con pop** (`ltr_gen_frag_v2_pop_top100`), kernel v7, enviado por orden del usuario | **0.301** |
 
 ### Arnés: qué usar para decidir (`reports/harness_v3.md`)
 
@@ -172,7 +173,7 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 
 - **Cascada actual:** `ltr_gen → ltr_enc → ltr → rule`, con etapa de fragmentos opcional (`frag.json` + `topn_ranker`) y etapas de novo opcionales. Cada caída deja `WARNING fallback`.
 - **Tiempo:** el kernel v6 tardó **4,338 s** en Kaggle para las 400 visibles (672 s en yuca): Kaggle es ~6.5× más lento por molécula. Sin comprobar: si en el test oculto el presupuesto de generación se agota y cae a `ltr_enc`; revisar los `WARNING fallback` del log del kernel.
-- **Dataset de Kaggle vigente:** `jqnx25/casmi26-ruta3-assets` versión `v2026-11-22-fase3a` (job 2247938). Para volver al mejor público basta el de la Fase 2b (`v2026-11-21-fase2b`, kernel v5).
+- **Dataset de Kaggle vigente:** `jqnx25/casmi26-ruta3-assets` versión `v2026-11-23-fase3b-popfrag2` (job 2248087, subida job 2248112), kernel v7: 3,012 s para las 400 visibles en Kaggle, `ranker=ltr_gen`, `frag=top100`, sin `WARNING fallback`; puntuar el oculto tardó ~1 h 50 min. Para volver al mejor público basta el de la Fase 2b (`v2026-11-21-fase2b`, kernel v5).
 - **Tests:** 362 en verde en la última suite completa registrada (job 2247993).
 
 ### Al escribir esto (2026-11-23, madrugada)
