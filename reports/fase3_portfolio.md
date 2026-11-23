@@ -42,3 +42,16 @@ Aritmética del objetivo con el estimador v3.2 (0.14·c1 + 0.17·c2pop + 0.12·c
 | 11-23 | B: ranker reentrenado con ensemble s1+s2 (job 2248102, semillas 0–2) | B-G-frag100 | 0.948 | sin medir | 0.379 | 0.441 | 0.064 | lb_v31 0.3606 vs 0.3716 de la base en las mismas semillas (**−0.011**, comparación no pareada) | 1.1 h × 64 CPU | **no concluyente**: el encoder viejo vio las verdades c2′/c3 de v3.1 al entrenar y el nuevo no, así que el arnés favorece al viejo. Ronda 2 con 4 semillas (2248103); si tampoco gana, se cierra |
 
 Nota operativa: la lista final solo mira las primeras 60 entradas (prefijo de librería + candidatos; `SHORTLIST` en `casmi/ranker.py`), así que reordenar más allá del top-60 no tiene efecto.
+| 11-23 | base + ICEBERG (MassSpecGym), fusión z λ=0.5 (jobs 2248121 + 2248128; top-50, semillas 0–2) | similitud de entropía entre el espectro predicho y el observado | 0.949 (−0.000) | sin medir | 0.391 (+0.006 [+0.001, +0.012]) | 0.462 (+0.015 [+0.005, +0.026]) | 0.090 (+0.003) | +0.0061 [+0.0032, +0.0091] | 0.78 s/predicción en un núcleo; solo cubre el 59 % de las filas (45 % de los espectros: faltan energía de colisión o aducto soportado) | IC > 0 pero pequeño. Como señal sola pone la verdad en mediana 3 de 50 (el juez: 6) |
+| 11-23 | **base + ICEBERG 0.5 + juez J512 0.5** (job 2248128) | las dos señales sumadas en z | 0.947 (−0.003 [−0.008, +0.001]) | sin medir | 0.407 (+0.022 [+0.010, +0.033]) | 0.477 (+0.030 [+0.018, +0.043]) | 0.093 (+0.006) | **+0.0150 [+0.0102, +0.0199]** | suma de ambos | mejor combinación hasta ahora; c1 baja dentro del ruido, vigilar. Proyección ≈ línea base + 0.015 |
+
+## Hallazgo: el techo es de recall, no solo de orden (job de diagnóstico `scripts/topn_recall.py`, semillas 0–2)
+
+| clase | MRR base | verdad en top-1 | top-25 | top-100 | **fuera del top-100** | MRR de un re-ranker perfecto del top-50 |
+|---|---|---|---|---|---|---|
+| c1 | 0.950 | 0.981 | 1.000 | 1.000 | 0.000 | 0.953 |
+| c2′ | 0.385 | 0.322 | 0.648 | 0.692 | **0.308** | 0.612 |
+| c2″ | 0.447 | 0.412 | 0.625 | 0.640 | **0.360** | 0.579 |
+| c3 | 0.086 | 0.052 | 0.237 | 0.303 | 0.697 | 0.234 |
+
+Lectura: los re-rankers (juez, ICEBERG, GLACIER) pelean por, como mucho, +0.23 en c2′ y +0.13 en c2″; un tercio de las moléculas de clase 2 ni llega a la lista que el ranker ordena. **Nueva apuesta G (prioridad alta): recall de candidatos** — elegir las filas que ve el LTR con algo mejor que "las 500 primeras por la regla" (unión con la similitud del encoder sobre toda la ventana de masa, miembros de COCONUT, K mayor). Diagnóstico por etapas en curso (job 2248130, `scripts/recall_stages.py`).
