@@ -55,3 +55,21 @@ Nota operativa: la lista final solo mira las primeras 60 entradas (prefijo de li
 | c3 | 0.086 | 0.052 | 0.237 | 0.303 | 0.697 | 0.234 |
 
 Lectura: los re-rankers (juez, ICEBERG, GLACIER) pelean por, como mucho, +0.23 en c2′ y +0.13 en c2″; un tercio de las moléculas de clase 2 ni llega a la lista que el ranker ordena. **Nueva apuesta G (prioridad alta): recall de candidatos** — elegir las filas que ve el LTR con algo mejor que "las 500 primeras por la regla" (unión con la similitud del encoder sobre toda la ventana de masa, miembros de COCONUT, K mayor). Diagnóstico por etapas en curso (job 2248130, `scripts/recall_stages.py`).
+
+### Diagnóstico por etapas (job 2248130, `scripts/recall_stages.py`, semillas 0–2)
+
+La ventana de masa tiene una mediana de 5–9 mil candidatos y el LTR solo veía las 500 primeras filas por la regla (popularidad + análogos).
+
+| forma de elegir las filas | filas (mediana) | c1 | c2′ | c2″ |
+|---|---|---|---|---|
+| regla 500 (lo que había) | 500 | 1.000 | 0.710 | 0.688 |
+| regla 1000 / 2000 | 1000 / 2000 | 1.000 | 0.755 / 0.815 | 0.745 / 0.820 |
+| encoder 500 | 500 | 0.895 | 0.737 | 0.873 |
+| regla 500 + encoder 500 | ~750 | 1.000 | 0.802 | 0.902 |
+| **regla 500 + encoder 500 + COCONUT** | ~750 | 1.000 | **0.875** | **0.902** |
+
+Además, en c2′ el 12 % de las verdades no está en la ventana de masa (sin investigar todavía).
+
+| fecha | combinación | qué es | c1 | c2pop | c2′ | c2″ | c3 | Δ lb_v31 vs base [IC95] | coste | veredicto |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 11-23 | **G0: línea base + selección 500/800/COCONUT, sin reentrenar** (jobs 2248132–34; `casmi/select.py`) | el mismo modelo puntúa regla-500 ∪ COCONUT ∪ encoder hasta 800 filas | 0.950 (=) | sin medir | **0.431 (+0.046)** | **0.502 (+0.055)** | 0.068 (−0.018) | ≈ **+0.021** (sin IC todavía; +0.027 sin contar c3) | despreciable: los fingerprints de la ventana ya se calculan | **mayor ganancia de la cartera**. Sin COCONUT: 0.424 / 0.506, así que no depende del sesgo del arnés. Con 1000 filas: igual que 800. Reentreno con la misma selección y K=800 en curso (cadena 2248137). Falta c2 popular y entender la caída de c3 |
