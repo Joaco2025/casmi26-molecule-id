@@ -94,4 +94,5 @@ Informe de una página: `reports/fase3_portfolio_informe.md`.
 
 - **Zip:** `runs/2248189/casmi26_submission_v2026-11-23-fase3c-selG.zip`. Paridad arnés ↔ `rank_molecule_gen` exacta en c1/c2′/c2″ (job 2248179); `infer.py --local` con `candidate selection: (500, 800, True)`, sin WARNING y `submission valid` (job 2248182). **Sin enviar.**
 - **Proyección:** 0.301 + 0.011 a 0.014 ≈ **0.31**. No llega a 0.40.
+- **Resultado público (ref 58792113, kernel v8, enviado por orden del usuario): 0.320, nuevo mejor (+0.019 sobre 0.301).** Lo esperado con pesos v3.2 era +0.011 a +0.014 (rango 0.29–0.33): signo acertado, magnitud dentro del ruido. La selección queda adoptada y `ltr_gen_sel_v1_pop_top100` es la nueva línea base.
 - **Sin evaluar al cierre:** GLACIER (job 2248124) y cadena B de 4 semillas (2248103).
