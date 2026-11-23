@@ -132,3 +132,39 @@ def test_list_metrics_truth_is_candidate_zero_and_ties_are_pessimistic():
     m = list_metrics(scores, valid)
     assert m['n'] == 3 and m['top1'] == pytest.approx(1 / 3)
     assert m['mrr'] == pytest.approx((1.0 + 0.5 + 0.5) / 3)
+
+
+def test_train_judge_helpers_and_tiny_fit(tmp_path):
+    torch = pytest.importorskip('torch')
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import train_judge as tj
+    from casmi.judge import JudgeConfig, load_judge
+
+    fp = np.zeros((2, 3, 32), np.uint64)
+    fp[0, 1, 0] = 5
+    bits = tj.unpack_fp(fp, 2048)
+    assert bits.shape == (2, 3, 2048) and bits[0, 1, :3].tolist() == [1, 0, 1] and bits.sum() == 2
+    sc = np.array([[[1.0, 3.0], [3.0, 5.0], [100.0, 100.0]]])
+    assert tj.mean_over_spectra(sc, np.array([2])).tolist() == [[2.0, 4.0]]
+
+    class Lib:   # 24 spectra: peak 0 explained only by the truth of its list; identical fingerprints (nothing to memorize)
+        mz = np.tile(np.array([[50.0, 80.0, 0, 0]], np.float32), (24, 1))
+        it = np.tile(np.array([[1.0, 0.5, 0, 0]], np.float32), (24, 1))
+        npk = np.full(24, 2, np.int16)
+        meta = pd.DataFrame({'struct_mass': np.full(24, 100.0), 'adduct': ['[M+H]+'] * 24, 'mode': ['positive'] * 24})
+
+    rng = np.random.default_rng(0)
+    n, c = 24, 4
+    ann = np.full((n, 1, c, 64), UNEXPLAINED, np.uint8)
+    ann[:, 0, 0, 0] = 0
+    d = {'is_val': np.array([False] * 16 + [True] * 8), 'rows': np.arange(n)[:, None], 'n_spec': np.ones(n, np.int16),
+         'n_cand': np.full(n, c, np.int16), 'n_same': np.full(n, c - 1, np.int16),
+         'fp': np.zeros((n, c, 32), np.uint64), 'ann': ann}
+    cfg = JudgeConfig(d_model=32, n_layers=1, n_heads=4, d_ff=64, cand_hidden=32, dropout=0.0)
+    res = tj.fit(d, Lib, cfg, tmp_path / 'out', epochs=30, batch=4, lr=3e-3, device='cpu', warmup=1, log_every=0)
+    assert res['baseline']['base_top1'] == 1.0
+    assert res['best']['val_top1'] == 1.0          # learns that the explained base peak marks the truth
+    model, cfg2 = load_judge(tmp_path / 'out' / 'best')
+    assert cfg2 == cfg and (tmp_path / 'out' / 'last' / 'judge.pt').exists()
