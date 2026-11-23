@@ -13,7 +13,7 @@
 # Harness v3.1 go/no-go of the isomer judge (scripts/eval_judge_v31.py): top-N of each base LTR re-scored by the judge.
 # Env: MODELS="G=data/artifacts/ltr_gen_v1 ..." (required), JUDGES="J1=runs/X/judge/best ..." (required), TAG
 # (required; reports/judge_v31_${TAG}.* must not exist), EP (encoder predictions of the v3.1 queries, default the
-# production encoder's, job 2247525), EXTRA_ARGS (e.g. "--limit 3", "--judge-top 50").
+# production encoder's, job 2247525), SEEDS (default "0 1 2": s3 and s4 are the reserved confirmation seeds), EXTRA_ARGS (e.g. "--limit 3", "--judge-top 50").
 set -euo pipefail
 ROOT=${CASMI_ROOT:-$HOME/casmi26}
 cd "$ROOT/code"
@@ -23,10 +23,11 @@ export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THRE
 export NUMBA_CACHE_DIR="$ROOT/runs/$SLURM_JOB_ID/numba_cache"
 mkdir -p "$NUMBA_CACHE_DIR"
 H=""
-for s in 0 1 2 3 4; do H="$H data/artifacts/holdout_v31_s${s}"; done
+E=""
+for s in ${SEEDS:-0 1 2}; do H="$H data/artifacts/holdout_v31_s${s}"; E="$E $EP/s${s}.parquet"; done
 echo "job=$SLURM_JOB_ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) models=$MODELS judges=$JUDGES tag=$TAG"
 # shellcheck disable=SC2086
 .venv/bin/python scripts/eval_judge_v31.py --holdouts $H \
-  --enc-pred "$EP"/s0.parquet "$EP"/s1.parquet "$EP"/s2.parquet "$EP"/s3.parquet "$EP"/s4.parquet \
+  --enc-pred $E \
   --models $MODELS --judge $JUDGES --workers "${SLURM_CPUS_PER_TASK:-8}" --tag "$TAG" ${EXTRA_ARGS:-}
 echo "fin=$(date -Is)"
