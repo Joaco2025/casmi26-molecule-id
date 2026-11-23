@@ -359,17 +359,42 @@ def score_order(first, both: pd.DataFrame, group, model) -> list:
     .topn when set); if that step fails the order of the first-stage ranker .topn is returned (else it raises)."""
     frag = getattr(model, 'frag', None)
     if not frag:
-        return order_from_scores(first, both, _with_judge(both, group, model.predict(both), model))
+        return order_from_scores(first, both, _with_prior(both, _with_judge(both, group, model.predict(both), model), model))
     topn = getattr(model, 'topn', None)
     try:
         df = apply_frag(both, group, frag, topn, getattr(model, 'scorer', None))
-        return order_from_scores(first, df, _with_judge(df, group, model.predict(df), model))
+        return order_from_scores(first, df, _with_prior(df, _with_judge(df, group, model.predict(df), model), model))
     except Exception as exc:   # noqa: BLE001
         import logging
         logging.getLogger(__name__).warning('fragment stage failed (%s: %s): first-stage order', type(exc).__name__, exc)
         if topn is not None:
             return order_from_scores(first, both, topn.predict(both))
         raise
+
+
+def _with_prior(df, scores, model):
+    """Scores after the optional structural prior of the model (model.prior = its prior.json). "coconut_first":
+    every COCONUT member of the scored rows goes above every non-member, each group keeping its ranker order (a
+    natural-product channel first, the rest of the pool after it). Generated rows are not members."""
+    cfg = getattr(model, "prior", None)
+    if not cfg or not cfg.get("coconut_first"):
+        return scores
+    s = np.asarray(scores, float)
+    member = np.nan_to_num(df["in_coconut"].to_numpy(float)) > 0
+    if cfg.get("generated_with_members") and "is_generated" in df:   # generated candidates stay in the first group
+        member = member | (np.nan_to_num(df["is_generated"].to_numpy(float)) > 0)
+    return np.where(member, s + (s.max() - s.min() + 1.0), s)
+
+
+def read_prior_config(directory):
+    """prior.json of a model dir, or None when absent or unreadable (no structural prior: unchanged behaviour)."""
+    import json
+    from pathlib import Path
+    try:
+        cfg = json.loads((Path(directory) / "prior.json").read_text())
+        return cfg if isinstance(cfg, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def read_judge_config(directory):
@@ -401,4 +426,5 @@ def load_gen_model(directory, loader=None):
     model.frag = json.loads((d / 'frag.json').read_text()) if (d / 'frag.json').is_file() else None
     model.topn = loader(d / 'topn_ranker') if (d / 'topn_ranker' / 'features.json').is_file() else None
     model.judge = read_judge_config(d)
+    model.prior = read_prior_config(d)
     return model

@@ -196,3 +196,38 @@ def test_score_order_uses_frag_and_falls_back_to_topn_ranker():
     assert fb == ref
     plain = FakeLTR()
     assert gen_rank.score_order([], both, group(), plain) == gen_rank.order_from_scores([], both, plain.predict(both))
+
+
+def test_with_prior_coconut_first_keeps_the_order_inside_each_group(tmp_path):
+    import json
+    import types
+
+    import numpy as np
+    import pandas as pd
+
+    from casmi.gen_rank import _with_prior, read_prior_config
+    df = pd.DataFrame({'in_coconut': [0.0, 1.0, np.nan, 1.0, 0.0]})
+    scores = np.array([5.0, 1.0, 4.0, 2.0, 3.0])
+    off = types.SimpleNamespace(prior=None)
+    assert _with_prior(df, scores, off) is scores
+    on = types.SimpleNamespace(prior={'coconut_first': True})
+    out = _with_prior(df, scores, on)
+    assert np.argsort(-out).tolist() == [3, 1, 0, 2, 4]      # members (3, 1) first, then the rest in ranker order
+    assert read_prior_config(tmp_path) is None
+    (tmp_path / 'prior.json').write_text(json.dumps({'coconut_first': True}))
+    assert read_prior_config(tmp_path) == {'coconut_first': True}
+
+
+def test_with_prior_generated_rows_can_stay_with_the_members():
+    import types
+
+    import numpy as np
+    import pandas as pd
+
+    from casmi.gen_rank import _with_prior
+    df = pd.DataFrame({'in_coconut': [0.0, 1.0, np.nan, 0.0], 'is_generated': [0, 0, 1, 0]})
+    scores = np.array([5.0, 1.0, 4.0, 3.0])
+    plain = _with_prior(df, scores, types.SimpleNamespace(prior={'coconut_first': True}))
+    assert np.argsort(-plain).tolist() == [1, 0, 2, 3]
+    both = _with_prior(df, scores, types.SimpleNamespace(prior={'coconut_first': True, 'generated_with_members': True}))
+    assert np.argsort(-both).tolist() == [2, 1, 0, 3]        # generated row 2 and member 1 first, by ranker score
