@@ -7,7 +7,7 @@ Abierto el 2026-11-23 (sesión "cartera"). Objetivo: un zip reproducible cuya pr
 | qué | público | local | estado |
 |---|---|---|---|
 | Fase 2b, M2 (`ltr_enc`), zip `runs/2247225/casmi26_submission_v2026-11-21-fase2b.zip` | **0.293** (mejor público) | c1 0.950 / c2′ 0.364 / c2″ 0.361 / c3 0 / c2pop 0.588; lb_v31 0.319 | enviado (58734378) |
-| Zip de la sesión "entregable" (G con pop + fragmentos top-100, arnés v3.2) | pendiente | pendiente (jobs 2248050/51 → 2248052) | **aún no existe** al abrir este tablero |
+| Zip de la sesión "entregable": G con pop + fragmentos top-100 (`ltr_gen_frag_v2_pop_top100`), `runs/2248087/casmi26_submission_v2026-11-23-fase3b-popfrag2.zip` | **sin enviar** al 11-23 05:30 | c1 0.949 / c2′ 0.391 / c2″ 0.451 / c3 0.086; lb_v31 0.3745 (5 semillas, job 2248052), +0.055 sobre M2; en c2 popular (v2h) ≈ G, que queda −0.02 bajo M2 | **línea base de esta cartera**; proyección ≈ 0.293 + 0.055 ≈ 0.35 con pesos v3.1 (menos con v3.2, que da poco peso a c3 y c2″) |
 
 Aritmética del objetivo con el estimador v3.2 (0.14·c1 + 0.17·c2pop + 0.12·c2′ + 0.06·c2″ + 0.11·c3, orientativo): M2 da ≈ 0.30. Llegar a 0.40 pide, a la vez, c2pop 0.59 → ~0.80, c2′ 0.36 → ~0.60, c2″ 0.36 → ~0.60 y c3 0 → ~0.10. Ninguna pieza sola lo da; hace falta un juez de isómeros fuerte en las tres c2 y, probablemente, forward models externos (petición E1–E3 al usuario, sin respuesta todavía).
 
@@ -34,3 +34,7 @@ Aritmética del objetivo con el estimador v3.2 (0.14·c1 + 0.17·c2pop + 0.12·c
 | fecha | combinación | qué es | c1 | c2pop | c2′ | c2″ | c3 | Δ lb_v31 vs base [IC95] | coste | veredicto |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 11-23 | juez smoke (2.8k listas, d256L4, 12 épocas; job 2248063) | solo valida el entrenador | — | — | — | — | — | — (val listas: MRR 0.82 vs 0.79 de la base sin entrenar) | 2.5 min GPU | no es candidato |
+| 11-23 | juez J256 (d256L4, 238k listas, 12 épocas; job 2248088) | validación en listas de librería (verdad + 23 isómeros) | — | — | — | — | — | — (MRR 0.873 / top-1 0.79 vs 0.742 / 0.61 de la puntuación de fragmentos sin entrenar; sobreajusta desde la época 5) | 1.8 h GPU | pasa a arnés (job 2248101) |
+| 11-23 | juez J512 (d512L6 iniciado con encoder s1; job 2248089) | ídem | — | — | — | — | — | — (MRR 0.873 / top-1 0.796: el tamaño y el encoder no añaden) | 3 h GPU | pasa a arnés (job 2248101) |
+| 11-23 | B con ensemble s1+s2 (cadena 2248068), OOF v2h honest | G-frag-top100 reentrenado con features del encoder nuevo | 0.918 | 0.569 (c2 v2h) | — | — | 0.073 | lb_est 0.4618 vs ≈0.457 con el encoder viejo (+0.005; c2b +0.010): pequeño | 1.1 h × 64 CPU | pendiente v3.1 (job 2248102); relanzada con 4 semillas (2248103) |
+| 11-23 | E3: MassBank 2026.11 + MoNA experimental (job 2248080) | cobertura frente a la librería actual (273,681 identidades) | — | — | — | — | — | solo 343 + 2,611 identidades nuevas (~1 %) | 10 min | **prioridad baja**: la librería de train ya las contiene casi todas |
