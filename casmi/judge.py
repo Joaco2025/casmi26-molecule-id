@@ -126,6 +126,6 @@ def predict_scores(model: IsomerJudge, tok: dict, fp: np.ndarray, ann: np.ndarra
         for s in range(0, b, batch):
             t = {k: torch.as_tensor(np.asarray(v[s:s + batch])).to(device) for k, v in tok.items()}
             f = fp[s:s + batch] if fp.ndim == 3 else np.broadcast_to(fp, (len(t['prec']),) + fp.shape)
-            out.append(score_lists(model, t, torch.as_tensor(np.ascontiguousarray(f)).to(device),
+            out.append(score_lists(model, t, torch.as_tensor(np.array(f)).to(device),
                                    torch.as_tensor(np.asarray(ann[s:s + batch])).to(device)).float().cpu().numpy())
     return np.concatenate(out, 0) if out else np.zeros((0, 0), np.float32)
