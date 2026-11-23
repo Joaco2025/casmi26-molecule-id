@@ -395,3 +395,13 @@ def test_numba_cache_dir_is_set_and_writable():
     import os
     d = os.environ.get('NUMBA_CACHE_DIR')
     assert d and os.access(d, os.W_OK)
+
+
+def test_read_select_config_parses_the_training_selection(tmp_path):
+    assert infer.read_select_config(tmp_path) is None                       # no file: plain rule-order window
+    (tmp_path / 'select.json').write_text('{"select": "500,800,1", "k": 800}')
+    assert infer.read_select_config(tmp_path) == (500, 800, True)
+    (tmp_path / 'select.json').write_text('{"select": "300,600,0"}')
+    assert infer.read_select_config(tmp_path) == (300, 600, False)
+    (tmp_path / 'select.json').write_text('not json')
+    assert infer.read_select_config(tmp_path) is None

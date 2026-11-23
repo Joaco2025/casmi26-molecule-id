@@ -258,6 +258,16 @@ def read_gen_config(directory):
         return {}
 
 
+def read_select_config(directory):
+    """select.json of an ltr_gen model trained on a casmi.select selection: (n_rule, n_total, coco), or None when the
+    model scores the plain rule-order window (file absent or unreadable)."""
+    try:
+        a, b, c = json.loads((Path(directory) / "select.json").read_text())["select"].split(",")
+        return int(a), int(b), bool(int(c))
+    except (OSError, ValueError, KeyError, AttributeError):
+        return None
+
+
 DENOVO_DEFAULTS = {'gate_lib_cos': 0.5, 'beam': 32, 'n_return': 25, 'budget_s': 5400, 'top_n': 200}
 
 
@@ -409,6 +419,7 @@ def setup_ranker(requested, paths, queries, workdir, timeout=1800, weights=None,
                 w = w + [x.replace('WARNING fallback:', 'WARNING: ltr_gen backup') for x in wb]
             model.backup = backup
             model.gen = read_gen_config(paths['ltr_gen'])
+            model.select = read_select_config(paths['ltr_gen'])
             attach_frag(model, paths['ltr_gen'])
             model.gd, model.denovo_cfg = None, None
             if paths.get('ltr_gen_dn') is not None and paths.get('generator') is not None:
@@ -550,6 +561,11 @@ def main():
         gen_cfg = getattr(ltr, 'gen', {}) or {}
         budget = args.gen_budget if args.gen_budget is not None else float(gen_cfg.get('time_budget', 5.0))
         top_n = int(gen_cfg.get('top_n', 200))
+        select = getattr(ltr, 'select', None)
+        if select is not None:   # rows the model was trained on (casmi.select); the forked workers inherit it
+            import casmi.gen_rank as _gen_rank
+            _gen_rank.SELECT = select
+        print(f'candidate selection: {select if select is not None else "rule order"}', flush=True)
         print(f'generation: time_budget={budget}s top_n={top_n} backup={"ltr_enc" if ltr.backup else "rule"} '
               f'frag={"off" if not getattr(ltr, "frag", None) else "top" + str(ltr.frag.get("topn") or "all")} '
               f'de_novo={"on" if getattr(ltr, "gd", None) is not None else "off"}', flush=True)
