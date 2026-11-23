@@ -315,3 +315,100 @@ El de novo cuesta 29.6 s por molécula en un hilo. Para las 1,200 moléculas son
 - La integración del de novo en `infer.py` (torch en un subproceso, como el encoder) **no está hecha**; sería el siguiente paso.
 
 **Recomendación inmediata para la submission:** `ltr_gen_v2_g_nopop` (G-nopop2) sustituye a `ltr_gen_v1_g_nopop`. Es la misma configuración, entrenada con el dataset corregido, y da +0.003 en lb_v31 (n.s.). Antes de enviarlo hay que repetir la paridad con ese modelo; `infer.py` no cambia. El de novo queda para cuando esté gen-L.
+
+## Fase 3d — fragmentos y de novo en `infer.py`; gen-S frente a gen-L (2026-11-23)
+
+### Etapa de fragmentos (commit a714998)
+
+**Mecanismo.** `casmi.gen_rank.score_order` no depende del modelo:
+- Si el dir del modelo trae `frag.json`, aplica topn_ranker (`<dir>/topn_ranker`) → `FragScorer` (uno por proceso) sobre el top-N → `add_frag_relative` → modelo.
+- Si el paso de fragmentos falla, usa el orden del topn_ranker.
+- Sin `frag.json`, usa el modelo tal cual.
+
+Funciona igual para G con pop + frag que para G-nopop + frag.
+
+**Entorno.** `infer.py` fija un `NUMBA_CACHE_DIR` escribible antes de cualquier import: `/kaggle/working/numba_cache`, o un directorio temporal si no se puede. numba ya estaba en Kaggle: lo usa `casmi/analogs.py` desde la fase 2.
+
+**Paridad** con `ltr_gen_frag_v1_top100` sobre v2h_s0 (job 2248041):
+- ranking: 0/845 moléculas difieren;
+- features de fragmentos frente a las de entrenamiento (`runs/2247968/frag`): diferencia máxima 9.5e-7 (float32).
+
+**Timing** en 4 CPU (job 2248042), frente a 2,688 s sin frag:
+
+| conjunto | moléculas | tiempo | proyección a 1,200 moléculas |
+|---|---|---|---|
+| test visible | 400 | 583 s | — |
+| v3_s0 | 645 | 1,470 s | 2,734 s |
+
+### De novo (GD) en tres etapas (commits 233cef4, 7081e11)
+
+| etapa | dónde corre | qué hace |
+|---|---|---|
+| A | workers | orden del modelo `ltr_gen` (con frag si lo trae). Si la molécula pasa la compuerta (`lib_cos_max < gate`), guarda un payload: pool + filas de edición, head y fórmulas objetivo |
+| B | subproceso `scripts/denovo_infer.py` (torch nunca entra al padre) | decodifica las fórmulas de las moléculas con compuerta, con presupuesto total `budget_s` |
+| C | workers | `append_denovo` + `score_order` con el modelo GD; si ese dir trae `frag.json`, también compone con frag |
+
+**Respaldos:**
+- una molécula sin candidatos, o con fallo en C, conserva el orden de A;
+- si B falla o se agota el tiempo, todas conservan el orden de A.
+
+**Configuración:**
+- `denovo.json` en el dir del modelo GD: `gate_lib_cos`, `beam`, `n_return`, `budget_s`, `top_n`;
+- desde la línea de comandos: `--denovo-budget` y `--denovo-gate`.
+
+**Paridad** del camino GD (etapas A + C frente al dataset de entrenamiento, filas de novo de gen-S, job 2248072): 0/845.
+
+### gen-S frente a gen-L
+
+**Recall de la verdad** entre los candidatos de novo de v3.1 (n_return 25, mismas fórmulas objetivo; `reports/c3_denovo_recall_v31*.json`):
+
+| decoder | c3 | c2′ | c2″ | c1 | s/mol (1 hilo) |
+|---|---|---|---|---|---|
+| gen-S, beam 32 | 0.137 | 0.055 | 0.034 | 0.261 | 7.2 |
+| **gen-L, beam 16** | **0.168** | 0.063 | 0.056 | 0.338 | 10.9 |
+| gen-L, beam 32 | 0.138 | 0.057 | 0.054 | 0.256 | 12.8 |
+
+**GD reentrenado con cada decoder**, con las filas de denovo_infer en v2h, comparado en v3.1 con la compuerta `lib_cos_max < 0.5` (`reports/c3_denovo_gate_v31_g{S,L}.json`):
+
+| GD | lb_v31 vs su G-nopop [IC95] | c3 | de novo h (1,200 mol, 4 CPU, yuca) |
+|---|---|---|---|
+| **gen-S** (`ltr_gen_v3_gd_nopop`) | **+0.0056 [+0.0013, +0.0100]** | 0.099 | 0.27 |
+| gen-L (`ltr_gen_v4_gd_nopop`) | +0.0016 [−0.0036, +0.0070] | 0.101 | 0.41 |
+
+Sin compuerta: gen-S +0.0077 [+0.003, +0.013]; gen-L −0.0004, porque pierde 0.017 en c2′.
+
+**Decisión: gen-S, beam 32, n_return 25.** gen-L encuentra más verdades, pero su GD no gana en lb_v31 y cuesta un 50 % más de tiempo.
+
+### Timing de GD en 4 CPU
+
+**Compuerta en real.** Sin las exclusiones del arnés, la compuerta casi no se activa en consultas cuya estructura tiene espectros en la librería:
+- test visible: 0/400 (es una copia de enveda-180);
+- holdout_v3_s0: 44/645.
+
+En el oculto, c2/c3 no tienen espectros públicos, así que la fracción con compuerta debería parecerse a la del arnés: 45–60 %.
+
+**Cota superior: de novo en todas las moléculas** (`--denovo-gate 1.01`):
+
+| decoder | job | conjunto | total | etapa B | proyección a 1,200 moléculas |
+|---|---|---|---|---|---|
+| gen-S | 2248097 | v3_s0 | 2,238 s | 670 s | **4,163 s** |
+| gen-S | 2248097 | test visible | 865 s | — | 2,595 s |
+| gen-L | 2248094 | v3_s0 | 2,707 s | 1,150 s | 5,036 s |
+
+Con gen-S, la proyección de 4,163 s se compara con 2,734 s sin de novo, y la etapa C suma 137 s. Con una compuerta al 50 %: ~3,450 s.
+
+**Factor Kaggle/yuca.** El kernel v6 midió ~6.5× (`reports/fase3_fragscore.md`). Aplicado aquí:
+- G + frag: ≈ 5 h en Kaggle;
+- el de novo con compuerta añade ≈ 1.3 h, que `budget_s` acota.
+
+Recomiendo `budget_s` = 3,600 en Kaggle; si se agota, las moléculas restantes conservan el orden de A.
+
+### Assets (nombres de dir para el stage script)
+
+| dir en el dataset | contenido | origen |
+|---|---|---|
+| `ltr_gen/` | modelo de la etapa A (con frag) | `data/artifacts/ltr_gen_frag_v1_top100` |
+| `ltr_gen_dn/` | modelo GD + `denovo.json` | `ltr_gen_frag_v2_gd_top100` del otro agente, cuando esté, más el `denovo.json` de `ltr_gen_v3_gd_nopop` |
+| `generator/` | decoder gen-S | `data/artifacts/generator_gS` (= `runs/2247479/model`, 91 MB) |
+
+**No combinar `ltr_gen/` con frag con un `ltr_gen_dn/` sin frag.** En las moléculas con compuerta, el GD sin frag sustituiría el orden con frag y perdería la ganancia de fragmentos (+0.04). Hasta que exista GD-frag hay que empaquetar solo `ltr_gen/`: sin `ltr_gen_dn/` ni `generator/`, la etapa de novo se apaga sola con un aviso.
