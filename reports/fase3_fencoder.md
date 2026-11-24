@@ -60,6 +60,7 @@ Lectura, sin maquillar:
 | 11-23 | Entrenamiento B (job 2248273): d512L6augreg iniciado con `encoder_augreg_v31_s1`, 20 épocas, lr 2e-4 | val_cos 0.683 con fórmula / 0.658 sin fórmula (s1 de partida: 0.662; ensemble de 4: 0.692). No decide nada | 1.7 h × 1 GPU | modelo de la ronda 1: `runs/2248273/fenc/best` |
 | 11-23 | **Medida (a), selector, modelo B** (job 2248297, semillas 0–2, toda la ventana) | ver tabla "Medida (a)" | 16 min de predicción + 8 min × 64 CPU | **sin ganancia**: iguala dentro de la fórmula y empeora entre fórmulas |
 | 11-24 | **Medida (a), selector, modelo A** (entrenamiento 2248272: 4.6 h × 1 GPU; job 2248323) | c2′: recall de la selección 0.872 frente a 0.873; top-500 propio 0.560 frente a 0.728; top-10 dentro de la fórmula 0.317 frente a 0.337 | 16 min de predicción + 9 min × 64 CPU | **sin ganancia**; peor que B entre fórmulas |
+| 11-24 | **Medida (b), feature del ranker, modelo A** (cadenas 2248324, 2248325; evaluación 2248326) | c2′ −0.007 [−0.019, +0.005] sustituido y −0.008 [−0.018, +0.002] añadido, frente a la base justa; v3.2 −0.0013 y −0.0008 (IC cruzan 0) | 2 × 1.1 h + 24 min × 64 CPU | **sin ganancia**; cierra la ronda 1 |
 | 11-23 | **Medida (b), feature del ranker, modelo B** (cadenas 2248298 "añadido" y 2248299 "sustituido"; evaluación 2248301, semillas 0–2) | ver tabla "Medida (b)" | 2 × 1.7 h + 55 min × 64 CPU | **empate**: ningún IC > 0 frente a la base ni frente a la base justa |
 
 ## Ronda 1 — medida (b): ¿mejora el ranker reentrenado? (modelo B, job 2248301)
@@ -142,3 +143,29 @@ Entrenamiento A (job 2248272): 50 épocas desde cero, 4.6 h × 1 GPU; mejor épo
 | c3 | **fencoder A** | 0.065 | 0.047 | 394 | 81 | 0.018 | +0.000 [−0.005, +0.005] |
 
 Lectura: **A no es mejor que B.** Depender más de la fórmula agrava el problema entre fórmulas (c2′: rango mediano 185 frente a 31 del ensemble; top-500 propio 0.56 frente a 0.73) y dentro de la fórmula c2′ queda igual o algo peor (0.317 frente a 0.337, n.s.). Lo único a favor es c1 dentro de la fórmula (+0.015, y +0.024 [−0.003, +0.054] mezclado con el ensemble), sin IC > 0. Como selector queda descartado con los dos modelos.
+
+## Ronda 1 — medida (b) con el modelo A (cadenas 2248324 "añadido" y 2248325 "sustituido"; evaluación 2248326)
+
+| variante | c1 | c2′ | c2″ | c3 |
+|---|---|---|---|---|
+| base (0.320) | 0.9455 | 0.4399 | 0.5165 | 0.0916 |
+| base justa (ens4) | 0.9489 | 0.4426 | 0.5151 | 0.0832 |
+| A sustituido | 0.9481 | 0.4358 | 0.4964 | 0.0896 |
+| A añadido | 0.9491 | 0.4348 | 0.5077 | 0.0878 |
+
+| variante | referencia | c1 | c2′ | c2″ | c3 | pesos v3.2 (sin c2 popular) |
+|---|---|---|---|---|---|---|
+| A sustituido | base | +0.003 [−0.003, +0.011] | −0.004 [−0.017, +0.008] | −0.020 [−0.041, +0.001] | −0.002 [−0.009, +0.006] | −0.0016 [−0.0039, +0.0008] |
+| A añadido | base | +0.004 [−0.001, +0.011] | −0.005 [−0.018, +0.007] | −0.009 [−0.029, +0.011] | −0.004 [−0.012, +0.004] | −0.0011 [−0.0032, +0.0012] |
+| A sustituido | base justa | −0.001 [−0.003, +0.001] | −0.007 [−0.019, +0.005] | **−0.019 [−0.037, −0.001]** | +0.006 [−0.001, +0.014] | −0.0013 [−0.0034, +0.0007] |
+| A añadido | base justa | +0.000 [−0.001, +0.001] | −0.008 [−0.018, +0.002] | −0.007 [−0.020, +0.005] | +0.005 [−0.001, +0.011] | −0.0008 [−0.0024, +0.0008] |
+
+Fuera de fold en holdout_v2 (honesta, G-frag-top100), c1 / c2 popular: 0.9177 / 0.6163 (A sustituido), 0.9138 / 0.6135 (A añadido); base justa 0.9166 / 0.6125.
+
+## Cierre de la ronda 1 (11-24)
+
+- **Qué se midió:** dos fencoders d512L6augreg (B: iniciado en augreg s1, 1.7 h de GPU; A: desde cero, 4.6 h de GPU), como selector (a) y como feature del ranker reentrenado, sustituyendo o añadiendo (b), en v3.1 semillas 0–2, contra la base 0.320 y contra la base justa.
+- **Resultado:** ningún IC > 0 en c1, c2′ ni en la proyección v3.2, en ninguna de las 6 comparaciones. c2′ va de −0.001 a −0.008 (todos los IC cruzan 0). c2 popular fuera de fold se mueve ±0.005. Con A, c2″ empeora (−0.019 [−0.037, −0.001] sustituyendo).
+- **Por qué:** conocer la fórmula mejora val_cos pero no el orden de los isómeros dentro de la fórmula (top-10 0.317–0.335 frente a 0.337 del ensemble), y entre fórmulas lo empeora.
+- **Coste total:** 6.3 h de GPU, ~9 h × 64 CPU.
+- **Veredicto:** ronda 1 sin ganancia. Ronda 2 (última): ensemble de 4 fencoders tipo B frente al ensemble de 4 augreg.
