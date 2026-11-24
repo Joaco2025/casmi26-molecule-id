@@ -7,7 +7,7 @@ Proyecto integrador de **Reconocimiento de Patrones**: participación en la comp
 |---|---|
 | Mejor puntuación pública | **0.321** (MRR@25, ref 58834990, 2026-11-24) |
 | Lugar en la tabla pública | _por completar el día de la entrega_ (captura en `leaderboard/`) |
-| Usuarios de Kaggle | `jqnx25` — _por completar con el resto del equipo_ |
+| Usuarios de Kaggle | `jqnx25` (Joaquín Castro) · _usuario de Gabriel Cons Valenzuela por completar_ |
 | Licencia | MIT (`LICENSE`) |
 
 Mapa del repositorio (estructura pedida por el curso):
@@ -200,7 +200,8 @@ Historial completo de los 9 envíos en `reports/lb_log.md` y la tabla de la secc
 
 | integrante | usuario de Kaggle | qué hizo |
 |---|---|---|
-| _por completar_ | `jqnx25` | _por completar_ |
+| Joaquín Castro | `jqnx25` | pipeline completo (fases 1–3): librería, pool de candidatos, arnés de validación, ranker LTR, encoder, envíos |
+| Gabriel Cons Valenzuela | _por completar_ | _por completar_ |
 
 **Uso de IA.** Usamos Claude Code (Anthropic) de forma intensiva como asistente de programación y de análisis:
 escribir código y pruebas (TDD), preparar y lanzar jobs de SLURM en el clúster, resumir el foro y los notebooks
