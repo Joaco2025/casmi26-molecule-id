@@ -209,7 +209,7 @@ def test_parent_never_loads_lightgbm_and_forked_workers_predict(tmp_path):
     script = tmp_path / 'fork_check.py'
     script.write_text(_FORK_SCRIPT)
     res = subprocess.run([sys.executable, str(script), str(_SPEC.origin), str(tmp_path / 'ltr'),
-                          str(Path(__file__).resolve().parents[1])],
+                          str(Path(__file__).resolve().parents[1] / 'src')],
                          capture_output=True, text=True, timeout=180, cwd=Path(__file__).resolve().parents[1])
     assert res.returncode == 0 and 'ok' in res.stdout, res.stderr[-2000:]
 
@@ -339,7 +339,7 @@ def test_gen_rank_import_does_not_load_lightgbm_or_torch():
     code = ('import sys\nimport casmi.gen_rank\n'
             'assert "lightgbm" not in sys.modules and "torch" not in sys.modules\nprint("ok")\n')
     res = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
-                         cwd=Path(__file__).resolve().parents[1])
+                         cwd=Path(__file__).resolve().parents[1] / 'src')
     assert res.returncode == 0 and 'ok' in res.stdout, res.stderr[-1000:]
 
 
