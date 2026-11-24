@@ -125,3 +125,21 @@ def test_ltr_feature_patch_is_reversible():
     finally:
         undo()
     assert L.ENC_FEATURES == before and L._REL_SOURCES == rel_before
+
+
+class _Shifted(_Stub):
+    def forward(self, **kw):
+        return super().forward(**kw) + 2.0
+
+
+def test_predict_ensemble_averages_the_probabilities_of_the_models():
+    from predict_fenc import predict_ensemble, predict_pairs
+    pairs = pd.DataFrame({'molecule_id': ['a', 'a', 'b'], 'formula': ['C8H10N4O2', '', 'C8H10N4O2']})
+    i1, p1 = predict_pairs(_Stub(), _queries(), pairs)
+    i2, p2 = predict_pairs(_Shifted(), _queries(), pairs)
+    index, probs = predict_ensemble([_Stub(), _Shifted()], _queries(), pairs)
+    assert index.equals(i1) and probs.dtype == np.float16
+    assert probs == pytest.approx((p1.astype(float) + p2.astype(float)) / 2, abs=2e-3)
+    assert not np.allclose(p1, p2, atol=1e-2)
+    one, same = predict_ensemble([_Stub()], _queries(), pairs)
+    assert np.array_equal(same, p1) and one.equals(i1)

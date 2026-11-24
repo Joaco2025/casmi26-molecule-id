@@ -42,7 +42,7 @@ for M in $MODELS; do
   name=${M%%=*}; dir=${M#*=}
   [ -s "$dir/fencoder.pt" ] || { echo "no fencoder in $dir" >&2; exit 1; }
   # shellcheck disable=SC2086
-  .venv/bin/python scripts/predict_fenc.py --model "$dir" --holdouts $H --pairs "$PAIRS" --out "$SCR/pred_$name"
+  .venv/bin/python scripts/predict_fenc.py --model ${dir//,/ } --holdouts $H --pairs "$PAIRS" --out "$SCR/pred_$name"
   F="$F $name=$SCR/pred_$name"
 done
 mkdir -p "$SCR/plain"

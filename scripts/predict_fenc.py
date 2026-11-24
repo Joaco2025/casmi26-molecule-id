@@ -51,6 +51,17 @@ def predict_pairs(model, queries: pd.DataFrame, pairs: pd.DataFrame, device='cpu
     return index, (total / np.maximum(counts, 1)[:, None]).astype(np.float16)
 
 
+def predict_ensemble(models, queries: pd.DataFrame, pairs: pd.DataFrame, device='cpu', batch=512):
+    """predict_pairs with the probabilities averaged over `models` (one model: identical to predict_pairs)."""
+    ann, index, total = Annotator(), None, None
+    for m in models:
+        index, probs = predict_pairs(m, queries, pairs, device, batch, ann)
+        if len(models) == 1:
+            return index, probs
+        total = probs.astype(np.float32) if total is None else total + probs
+    return index, (total / len(models)).astype(np.float16)
+
+
 def with_formula_free(pairs: pd.DataFrame) -> pd.DataFrame:
     """Distinct (molecule_id, formula) of `pairs` plus one '' row per molecule, grouped by molecule."""
     p = pairs[['molecule_id', 'formula']].copy()
@@ -62,7 +73,7 @@ def with_formula_free(pairs: pd.DataFrame) -> pd.DataFrame:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--model', required=True, help='fencoder dir (fencoder.pt + fencoder.json)')
+    ap.add_argument('--model', nargs='+', required=True, help='fencoder dir(s) (fencoder.pt + fencoder.json); several = averaged')
     ap.add_argument('--holdouts', nargs='+', required=True)
     ap.add_argument('--pairs', required=True, help='parquet with seed, molecule_id, formula')
     ap.add_argument('--out', required=True)
@@ -71,12 +82,12 @@ def main():
     args = ap.parse_args()
     from casmi.fencoder import load_fencoder
     from casmi.validation import seed_of
-    model, _ = load_fencoder(args.model, args.device)
+    models = [load_fencoder(m, args.device)[0] for m in args.model]
     pairs = pd.read_parquet(args.pairs, columns=['seed', 'molecule_id', 'formula'])
     for h in args.holdouts:
         seed, t0 = seed_of(h), time.time()
-        index, probs = predict_pairs(model, pd.read_parquet(Path(h) / 'queries.parquet'),
-                                     with_formula_free(pairs[pairs['seed'] == seed]), args.device, args.batch)
+        index, probs = predict_ensemble(models, pd.read_parquet(Path(h) / 'queries.parquet'),
+                                        with_formula_free(pairs[pairs['seed'] == seed]), args.device, args.batch)
         save_pairs(Path(args.out) / f's{seed}', index, probs)
         print(f'{h}: {index["molecule_id"].nunique()} molecules, {len(index)} pairs, '
               f'{int(index["n_spectra"].sum())} forward passes in {time.time() - t0:.0f}s', flush=True)

@@ -41,7 +41,7 @@ for M in ${FENC_MODELS:-}; do
   name=${M%%=*}; dir=${M#*=}
   : "${PAIRS:?set PAIRS}"
   # shellcheck disable=SC2086
-  .venv/bin/python scripts/predict_fenc.py --model "$dir" --holdouts $H --pairs "$PAIRS" --out "$SCR/pred_$name"
+  .venv/bin/python scripts/predict_fenc.py --model ${dir//,/ } --holdouts $H --pairs "$PAIRS" --out "$SCR/pred_$name"
   V=${V//FENC:$name/fenc:$SCR/pred_$name}
 done
 echo "predictions done $(date -Is)"

@@ -38,7 +38,7 @@ echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short
 GEN="$BASE/gen_std $BASE/gen_honest"
 ARGS=""
 if [ -n "${FENC_MODEL:-}" ]; then
-  [ -s "$FENC_MODEL/fencoder.pt" ] || { echo "no fencoder in $FENC_MODEL" >&2; exit 1; }
+  for d in ${FENC_MODEL//,/ }; do [ -s "$d/fencoder.pt" ] || { echo "no fencoder in $d" >&2; exit 1; }; done
   export OMP_NUM_THREADS=1
   # shellcheck disable=SC2086
   .venv/bin/python scripts/fenc_ltr_dataset.py --data "$BASE/ltr_data_enc" --gen $GEN --k "$K" --workers "$N" \
@@ -47,7 +47,7 @@ if [ -n "${FENC_MODEL:-}" ]; then
   H=""
   for s in 0 1 2 3 4; do H="$H data/artifacts/holdout_v2_s${s}"; done
   # shellcheck disable=SC2086
-  .venv/bin/python scripts/predict_fenc.py --model "$FENC_MODEL" --holdouts $H --pairs "$SCR/pairs_v2.parquet" \
+  .venv/bin/python scripts/predict_fenc.py --model ${FENC_MODEL//,/ } --holdouts $H --pairs "$SCR/pairs_v2.parquet" \
     --out "$SCR/pred_v2"
   ARGS="--fenc $SCR/pred_v2"
   echo "fenc predictions done $(date -Is)"
