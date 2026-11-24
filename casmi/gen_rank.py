@@ -354,16 +354,47 @@ def _with_judge(df, group, scores, model):
         return scores
 
 
+def _gated_first(first, df, scores, model) -> list:
+    """Library prefix after the optional gate of the model (prior.json "prefix"). Without it (or "always") the
+    prefix is unchanged. "agree": the prefix is kept only when the ranker's own best row is one of its structures
+    (for a molecule without a public spectrum every library hit is a wrong structure, and then the ranker usually
+    disagrees); "none": no prefix; a number t: only the prefix structures whose scored row has lib_cos >= t (a
+    structure without a scored row is kept). Never raises: any failure returns the prefix as it is."""
+    first = list(first)
+    pol = (getattr(model, "prior", None) or {}).get("prefix")
+    if pol is None or pol == "always" or not first or len(df) == 0:
+        return first
+    if pol == "none":
+        return []
+    try:
+        s = np.asarray(scores, float)
+        ids = [identity(x) for x in first]
+        if pol == "agree":
+            order = np.lexsort((df["rule_rank"].to_numpy(float), -s))   # the tie-break of casmi.ltr.rerank
+            return first if identity(df["smiles"].iat[int(order[0])]) in set(ids) else []
+        t = float(pol)
+        lc = np.nan_to_num(df["lib_cos"].to_numpy(float))
+        seen = {}
+        for i in np.flatnonzero(lc > 0):
+            key = identity(df["smiles"].iat[int(i)])
+            seen[key] = max(seen.get(key, 0.0), float(lc[i]))
+        return [x for x, key in zip(first, ids) if seen.get(key, 1.0) >= t]
+    except Exception:   # noqa: BLE001 - a gate must never cost a molecule
+        return first
+
+
 def score_order(first, both: pd.DataFrame, group, model) -> list:
     """Order of `both` by `model`. A model with .frag (its frag.json) first gets the fragment features (top-N by
     .topn when set); if that step fails the order of the first-stage ranker .topn is returned (else it raises)."""
     frag = getattr(model, 'frag', None)
     if not frag:
-        return order_from_scores(first, both, _with_prior(both, _with_judge(both, group, model.predict(both), model), model))
+        sc = _with_prior(both, _with_judge(both, group, model.predict(both), model), model)
+        return order_from_scores(_gated_first(first, both, sc, model), both, sc)
     topn = getattr(model, 'topn', None)
     try:
         df = apply_frag(both, group, frag, topn, getattr(model, 'scorer', None))
-        return order_from_scores(first, df, _with_prior(df, _with_judge(df, group, model.predict(df), model), model))
+        sc = _with_prior(df, _with_judge(df, group, model.predict(df), model), model)
+        return order_from_scores(_gated_first(first, df, sc, model), df, sc)
     except Exception as exc:   # noqa: BLE001
         import logging
         logging.getLogger(__name__).warning('fragment stage failed (%s: %s): first-stage order', type(exc).__name__, exc)

@@ -249,3 +249,35 @@ def test_with_prior_generated_boost_is_a_z_fusion():
     flat = pd.DataFrame({'in_coconut': [0.0, 0.0], 'is_generated': [0, 0]})
     s2 = np.array([2.0, 1.0])
     assert _with_prior(flat, s2, types.SimpleNamespace(prior={'generated_boost': 0.5})) is s2   # nothing generated
+
+
+def test_gated_first_default_keeps_the_library_prefix():
+    import types
+
+    from casmi.gen_rank import _gated_first
+    df = pd.DataFrame({'smiles': ['CCO', 'CCN'], 'rule_rank': [0.0, 1.0], 'lib_cos': [0.0, 0.9]})
+    for prior in (None, {}, {'prefix': 'always'}, {'coconut_first': True}):
+        assert _gated_first(['CCN'], df, [2.0, 1.0], types.SimpleNamespace(prior=prior)) == ['CCN']
+
+
+def test_gated_first_agree_keeps_the_prefix_only_when_the_ranker_top1_is_in_it():
+    import types
+
+    from casmi.gen_rank import _gated_first
+    df = pd.DataFrame({'smiles': ['CCO', 'CCN'], 'rule_rank': [0.0, 1.0], 'lib_cos': [0.0, 0.9]})
+    m = types.SimpleNamespace(prior={'prefix': 'agree'})
+    assert _gated_first(['CCN'], df, [2.0, 1.0], m) == []          # ranker prefers CCO: the hit is not trusted
+    assert _gated_first(['CCN'], df, [1.0, 2.0], m) == ['CCN']     # ranker agrees with the library hit
+    assert _gated_first(['OCC'], df, [2.0, 1.0], m) == ['OCC']     # same identity, other spelling
+    assert _gated_first([], df, [2.0, 1.0], m) == []
+    assert _gated_first(['CCN'], df.iloc[0:0], [], m) == ['CCN']   # nothing scored: prefix untouched
+
+
+def test_gated_first_none_and_threshold():
+    import types
+
+    from casmi.gen_rank import _gated_first
+    df = pd.DataFrame({'smiles': ['CCO', 'CCN', 'CCC'], 'rule_rank': [0.0, 1.0, 2.0], 'lib_cos': [0.0, 0.92, 0.84]})
+    assert _gated_first(['CCN', 'CCC'], df, [3.0, 2.0, 1.0], types.SimpleNamespace(prior={'prefix': 'none'})) == []
+    assert _gated_first(['CCN', 'CCC'], df, [3.0, 2.0, 1.0], types.SimpleNamespace(prior={'prefix': 0.9})) == ['CCN']
+    assert _gated_first(['CCN', 'CCS'], df, [3.0, 2.0, 1.0], types.SimpleNamespace(prior={'prefix': 0.9})) == ['CCN', 'CCS']
