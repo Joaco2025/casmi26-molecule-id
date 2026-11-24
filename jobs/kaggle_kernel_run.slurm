@@ -30,7 +30,8 @@ if [ -z "${KERNEL_ID:-}" ]; then
 fi
 sleep 30
 while true; do
-  st=$("$K" kernels status "$KERNEL_ID" 2>&1 || true)
+  # timeout: one status call hung for 4 h (job 2248219) after the kernel had completed.
+  st=$(timeout 180 "$K" kernels status "$KERNEL_ID" 2>&1 || true)
   echo "$(date -Is) $st"
   case "${st,,}" in
     *complete*) break ;;
