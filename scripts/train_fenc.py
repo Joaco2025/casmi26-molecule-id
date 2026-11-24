@@ -23,7 +23,7 @@ import pandas as pd
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'src'))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 from casmi.fencoder import MODEL_KEYS, FEncoderConfig, FormulaEncoder, save_fencoder  # noqa: E402

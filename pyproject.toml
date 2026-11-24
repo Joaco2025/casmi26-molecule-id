@@ -3,18 +3,26 @@ name = "casmi"
 version = "0.1.0"
 description = "Reproducible pipeline for Enveda CASMI 2026 (MS/MS -> structure)"
 license = { text = "MIT" }
-requires-python = ">=3.10"
+requires-python = ">=3.12,<3.13"
 dependencies = [
-    "numpy",
-    "pandas",
-    "pyarrow",
-    "duckdb",
-    "numba",
+    "numpy==2.5.5",
+    "pandas==3.1.1",
+    "pyarrow==26.0.1",
+    "duckdb==2.0.0",
+    "numba==0.68.1",
+    "llvmlite==0.50.0",
     "rdkit==2026.3.3",
+    "scipy==1.18.1",
+    "lightgbm==4.7.0",
+    "narwhals==2.27.1",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+# El encoder se entrenó con torch 2.8.0+rocm6.4 (GPU AMD MI210); en CPU/CUDA usar la rueda equivalente de torch 2.8.0.
+gpu = ["torch==2.8.0"]
+dev = ["pytest==9.2.0"]
+# Libretas y descarga de datos.
+libretas = ["jupyterlab", "matplotlib", "kaggle==2.2.5"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -22,7 +30,8 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["casmi"]
+package-dir = {"" = "src"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["src", "."]

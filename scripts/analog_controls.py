@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.analogs import AnalogIndex, analog_score  # noqa: E402
 from casmi.candidates import CandidateIndex  # noqa: E402

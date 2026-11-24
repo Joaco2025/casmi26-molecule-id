@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.ltr import ENC_FEATURES, GROUP_COLS, LTR_PARAMS, REL_FEATURES, LTRModel, add_relative, group_kfold, predict_scores, rerank, train_lambdarank  # noqa: E402
 from casmi.netfeat import NET_FEATURES  # noqa: E402

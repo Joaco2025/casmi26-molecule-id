@@ -26,7 +26,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 K = 25
 HIDDEN_TEST = {'mass_range': [157.0, 1159.0], 'mass_median': 348.0, 'spectra_per_molecule': [1, 16],

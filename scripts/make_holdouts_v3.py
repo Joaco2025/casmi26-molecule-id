@@ -22,7 +22,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.chem import ADDUCT_DELTA  # noqa: E402
 from casmi.fingerprints import morgan_packed, tanimoto_one_to_many  # noqa: E402

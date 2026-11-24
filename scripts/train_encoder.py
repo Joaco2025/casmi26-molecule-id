@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.encoder import EncoderConfig, SpectrumEncoder, save_encoder  # noqa: E402
 from casmi.encoder_data import encoder_rows, library_tokens  # noqa: E402

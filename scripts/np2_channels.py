@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 CHANNELS = {'base_score': 1, 'enc_cos': 1, 'enc_tani': 1, 'analog_score': 1, 'nb_tani_max': 1, 'fs_score': 1,
             'fs_int': 1, 'pop': 1, 'gen_score': 1, 'abs_mass_err': -1}

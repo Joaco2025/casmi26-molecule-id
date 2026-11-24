@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.validation import Holdout, honest_variant, np_class2_variant, seed_of  # noqa: E402

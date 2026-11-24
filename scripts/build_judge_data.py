@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.encoder_data import N_PEAKS, encoder_rows, split_of  # noqa: E402
 from casmi.fingerprints import morgan_packed, tanimoto_one_to_many  # noqa: E402

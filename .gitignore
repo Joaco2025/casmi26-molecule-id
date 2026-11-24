@@ -25,3 +25,8 @@ kaggle/assets/v*/
 logs/
 vendor/
 dist/
+
+# entrega del curso
+submission.csv
+data/*.zip.descargado
+.ipynb_checkpoints/

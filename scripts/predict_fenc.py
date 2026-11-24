@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.encoder_data import ADDUCT_VOCAB, query_tokens  # noqa: E402
 from casmi.fencoder_data import Annotator, formula_tokens  # noqa: E402

@@ -17,7 +17,7 @@ CANDIDATES=${CANDIDATES:-data/artifacts/candidates.parquet}   # e.g. CANDIDATES=
 [ -s "$CANDIDATES" ] || { echo "ERROR: candidate pool $CANDIDATES not found" >&2; exit 1; }
 if [ -e "$A" ]; then echo "ERROR: $A already exists; pick another VERSION (this script never deletes)" >&2; exit 1; fi
 mkdir -p "$A/code" "$A/library"
-rsync -a --exclude '__pycache__' --exclude '*.pyc' casmi scripts "$A/code/"
+rsync -a --exclude '__pycache__' --exclude '*.pyc' src/casmi scripts "$A/code/"
 cp data/external/SOURCES.md "$A/SOURCES.md"
 cp kaggle/assets/dataset-metadata.json "$A/"
 for f in data/artifacts/library/*; do ln "$f" "$A/library/" 2>/dev/null || cp "$f" "$A/library/"; done

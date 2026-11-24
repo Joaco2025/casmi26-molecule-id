@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'src'))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 from casmi.fragscore import FRAG_BASE, FRAG_FEATURES, FRAG_REL_SOURCES, add_frag_relative  # noqa: E402

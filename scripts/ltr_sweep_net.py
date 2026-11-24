@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.metric import identity  # noqa: E402
 from casmi.netfeat import NET_BASE, query_set_features, spectral_network, top_prefix  # noqa: E402

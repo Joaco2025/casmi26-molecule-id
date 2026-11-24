@@ -14,7 +14,7 @@ import pandas as pd
 from rdkit import Chem
 from rdkit.Chem.rdMolDescriptors import CalcMolFormula
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.candidates import CandidateIndex  # noqa: E402
 from casmi.chem import formula_mass  # noqa: E402

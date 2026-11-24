@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.fencoder_data import ADDUCT_ATOMS, Annotator, explained_fraction, formula_key, parse_formula  # noqa: E402
 from casmi.spectra import clean_peaks  # noqa: E402

@@ -506,7 +506,7 @@ def main():
     args, _ = ap.parse_known_args()
 
     if args.local:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
         assets = Path(args.assets)
         paths = dict(library=assets / 'library',
                      candidates=Path(args.candidates) if args.candidates else assets / 'candidates.parquet',

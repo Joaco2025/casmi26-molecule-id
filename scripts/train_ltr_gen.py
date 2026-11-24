@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from casmi.generate import merge_tail  # noqa: E402
 from casmi.lbstats import LB_EST, LB_V3, class_weighted_bootstrap, weighted_score  # noqa: E402
