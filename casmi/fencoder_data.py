@@ -221,3 +221,12 @@ def formula_tokens(tok: dict, formulas, adducts, annotator: Annotator = None) ->
         out['nalt'][i, idx] = np.minimum(r['nalt'], 255).astype(np.uint8)
         out['expl_frac'][i] = explained_fraction(it[i][m], r['expl'])
     return out
+
+
+def library_formula_tokens(lib, rows, annotator: Annotator = None, n_peaks: int = 64) -> dict:
+    """`formula_tokens` of library rows, each annotated with its own (true) formula and adduct: the training input."""
+    from casmi.encoder_data import library_tokens
+    rows = np.asarray(rows, np.int64)
+    meta = lib.meta.iloc[rows]
+    return formula_tokens(library_tokens(lib, rows, n_peaks), meta['formula'].tolist(), meta['adduct'].tolist(),
+                          annotator)
