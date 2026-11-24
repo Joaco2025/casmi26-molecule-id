@@ -130,7 +130,7 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 
 ## 10. Estado de la Fase 3 (en curso; escrito el 2026-11-23)
 
-**En una línea:** el mejor público es ahora **0.301** (Fase 3b, G-frag-top100 con pop, 58780886, 2026-11-23; +0.008 sobre M2, dentro del ruido). Antes: **0.293** (Fase 2b, M2). La submission de la Fase 3a (G-nopop) bajó a **0.275** cuando el arnés esperaba +0.022. La mejora de fragmentación (+0.041 local) está integrada en inferencia con paridad 0/845; su variante con pop es la que dio 0.301.
+**En una línea:** el mejor público es **0.320** (Fase 3c selG, 58792113). El diagnóstico COCONUT primero (58804671) dio 0.310: −0.010, entre las dos hipótesis. Antes: 0.301 (Fase 3b, G-frag-top100 con pop, 58780886). Antes: **0.293** (Fase 2b, M2). La submission de la Fase 3a (G-nopop) bajó a **0.275** cuando el arnés esperaba +0.022. La mejora de fragmentación (+0.041 local) está integrada en inferencia con paridad 0/845; su variante con pop es la que dio 0.301.
 
 ### Leaderboard (detalle en `reports/lb_log.md`)
 
@@ -142,6 +142,8 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 | 11-22 | 58734378 | Fase 2b, M2 (`ltr_enc`) | **0.293** |
 | 11-22 | 58744287 | Fase 3a, G-nopop (`ltr_gen`), kernel v6 | 0.275 |
 | 11-23 | 58780886 | Fase 3b, G-frag-top100 **con pop** (`ltr_gen_frag_v2_pop_top100`), kernel v7, enviado por orden del usuario | **0.301** |
+| 11-23 | 58792113 | Fase 3c, selG (selección ampliada + reentreno), kernel v8 | **0.320** |
+| 11-24 | 58804671 | **Diagnóstico** COCONUT primero sobre selG, kernel v9 | 0.310 |
 
 ### Arnés: qué usar para decidir (`reports/harness_v3.md`)
 
@@ -241,6 +243,8 @@ Tablero y detalle: `reports/fase3_portfolio.md`. Esta sección solo guarda las d
 | zip | modelo | qué es | estado | qué se espera |
 |---|---|---|---|---|
 | `runs/2248209/casmi26_submission_v2026-11-23-fase3d-cocofirst.zip` (assets `kaggle/assets/v2026-11-23-fase3d-cocofirst`) | `data/artifacts/ltr_gen_sel_v1_pop_top100_cocofirst` | **Submission de diagnóstico, aprobada por el usuario ("va")**. Único cambio frente a la de 0.320 (58792113): en el orden final los miembros de COCONUT van por encima de los demás (`prior.json` del modelo: `{"coconut_first": true}`) | verificado: `infer.py --local` con `candidate selection: (500, 800, True); … prior: {'coconut_first': True}`, `submission valid`, 607 s para las 400 visibles en 4 CPU (job 2248210); arnés por la función real (job 2248203): c1 +0.000, c2′ +0.052 [+0.039, +0.067], c2″ −0.456, c3 −0.073; tests 53 en verde (2248202). **Sin enviar** | resuelve si las verdades de clase 2 del test son miembros de COCONUT: **≈ 0.29** si hay una parte apreciable solo-PubChem (pesos v3.2: −0.029); **≥ 0.32** si casi todas son miembros. No es candidato a final. Detalle en `reports/fase3_portfolio.md` ("Diagnóstico preparado") |
+
+- **Resultado del diagnóstico COCONUT primero (sesión de envíos, 2026-11-24 01:33 UTC):** ref 58804671, kernel v9 (2,089 s en Kaggle, log limpio) → **0.310**, −0.010 frente a la base 0.320. Queda entre las dos hipótesis (≈ 0.29 si hay muchas verdades solo-PubChem; ≥ 0.32 si casi todas son COCONUT) y dentro del ruido (sd ≈ 0.02) de ambas. Lectura: poner COCONUT primero de forma dura no mejora; parece haber una parte de verdades de clase 2 fuera de COCONUT, pero menor de lo que suponen los pesos v3.2 (que esperaban −0.029). No abre la vía del pool de productos naturales como pool único, pero tampoco la cierra del todo: un prior COCONUT suave (no lexicográfico) sigue siendo plausible. Detalle en `reports/lb_log.md`.
 
 - **Siguientes apuestas (requieren el OK del usuario por ser submissions o recursos nuevos):** diagnóstico de clase 3 (una submission cuya única diferencia sea la generación), canal de productos naturales como pool principal (LOTUS/NPAtlas serían recursos externos nuevos), y kernel con GPU para ICEBERG y el juez. Sin submission: juez con rank 1 bloqueado sobre la base nueva y más recall (el 12 % de c2′ que no está en la ventana de masa).
 - **Pendiente de leer:** GLACIER (job 2248124) y cadena B de 4 semillas (2248103).
