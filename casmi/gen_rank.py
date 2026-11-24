@@ -377,7 +377,14 @@ def _with_prior(df, scores, model):
     every COCONUT member of the scored rows goes above every non-member, each group keeping its ranker order (a
     natural-product channel first, the rest of the pool after it). Generated rows are not members."""
     cfg = getattr(model, "prior", None)
-    if not cfg or not cfg.get("coconut_first"):
+    if not cfg:
+        return scores
+    if cfg.get("generated_boost") and "is_generated" in df:   # z(ranker) + lam * z(is_generated) over the scored rows
+        s = np.asarray(scores, float)
+        g = (np.nan_to_num(df["is_generated"].to_numpy(float)) > 0).astype(float)
+        if s.std() > 0 and g.std() > 0:
+            scores = (s - s.mean()) / s.std() + float(cfg["generated_boost"]) * (g - g.mean()) / g.std()
+    if not cfg.get("coconut_first"):
         return scores
     s = np.asarray(scores, float)
     member = np.nan_to_num(df["in_coconut"].to_numpy(float)) > 0

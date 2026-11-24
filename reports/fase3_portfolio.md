@@ -120,6 +120,16 @@ Reparto de trabajo desde ahora (decisión del usuario): esta sesión prepara zip
 - **Decisión:** no se prepara el zip "COCONUT primero + juez/ICEBERG sobre miembros" (su c2′ 0.523 dependía de un resultado ≥ 0.32). **La vía del pool único de productos naturales queda cerrada**; como prior suave la llevan las otras sesiones (`reports/intel_competencia.md`, idea 1).
 - **Estado de la cartera al cierre del 11-23:** mejor público 0.320 (selección de candidatos). Re-rankers (juez, ICEBERG, GLACIER), encoders nuevos y pool de productos naturales: medidos y cerrados o en pausa; ninguno proyecta más de +0.01 con pesos v3.2. **Proyección honesta: ~0.32–0.33 con lo que hay; 0.40 no es alcanzable reordenando los candidatos actuales.**
 
+## Clase 3 sobre la base 0.320 (11-23, noche)
+
+| qué | resultado | veredicto |
+|---|---|---|
+| Embudo de c3 (`scripts/c3_funnel.py`, exportación de 800 filas 2248243) | la verdad llega a generarse en el **32.7 %** de las moléculas. Entre solo los generados es la primera en el 15.3 % de la clase (top-5: 21.7 %); en la lista completa, en el 5.2 % (top-5: 16.0 %). Techos de MRR: generados primero 0.160, verdad primera entre los generados 0.137, oráculo sobre lo puntuado 0.279 (hoy 0.090) | el 67 % no tiene nada que ordenar (cobertura), y lo que hay se pierde al mezclarse con filas del pool |
+| Refuerzo global a los generados, `prior.json` `{"generated_boost": 0.35}` (fusión `r9_gen_boost`; por la función real, job 2248288) | c3 +0.042 [+0.032, +0.052], **c2′ −0.041 [−0.052, −0.031]**, c2″ −0.036, c1 −0.001; pesos v3.2: −0.003. Con 0.1: c3 +0.014, c2′ −0.007 | intercambio casi uno a uno con la clase 2. **No se adopta ni se empaqueta como diagnóstico**: entre "c3 pesa poco" y "c3 pesa mucho" el público cambiaría ~0.01, menos que el ruido |
+| ¿Se hunde el pipeline en moléculas grandes? (`scripts/mass_bins.py`) | no: c2′ 0.44–0.58 por encima de 500 Da (38–61 moléculas por tramo); lo peor es < 300 Da (0.28). Por aducto: [M+Na]+ 0.29 y [M+NH4]+ 0.34 frente a 0.48 de [M+H]+; con 1 espectro 0.26 frente a 0.42–0.44 con 4–5 | la masa no explica la brecha con el público. Los aductos de sodio y amonio son un punto débil conocido, sin medir cuánto pesan en el test |
+
+**Lectura.** Los scores públicos con y sin generación (0.293 sin ella; 0.275, 0.301 y 0.320 con ella) ya indicaban que c3 pesa poco (≤ ~0.11 en el ajuste v3.2). Con cobertura del 33 % y un intercambio uno a uno con la clase 2, la clase 3 no ofrece un salto con el generador de ediciones; haría falta a la vez un detector de clase 3 fiable y bastante más cobertura. **Familia en pausa.**
+
 ## Diagnóstico preparado: COCONUT primero sobre la base 0.320 (11-23)
 
 **Decisión que resuelve:** ¿las verdades de clase 2 del test son, en su mayoría, miembros de COCONUT? Si lo son, el pool de trabajo puede ser el de productos naturales (~30 candidatos por ventana en vez de miles) y entonces ICEBERG y el juez caben en CPU sobre todos los candidatos. El arnés no puede contestarlo: sus c2″ son sintéticos de enveda-180.

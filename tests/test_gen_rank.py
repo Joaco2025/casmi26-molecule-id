@@ -231,3 +231,21 @@ def test_with_prior_generated_rows_can_stay_with_the_members():
     assert np.argsort(-plain).tolist() == [1, 0, 2, 3]
     both = _with_prior(df, scores, types.SimpleNamespace(prior={'coconut_first': True, 'generated_with_members': True}))
     assert np.argsort(-both).tolist() == [2, 1, 0, 3]        # generated row 2 and member 1 first, by ranker score
+
+
+def test_with_prior_generated_boost_is_a_z_fusion():
+    import types
+
+    import numpy as np
+    import pandas as pd
+
+    from casmi.gen_rank import _with_prior
+    df = pd.DataFrame({'in_coconut': [1.0, 0.0, np.nan, np.nan], 'is_generated': [0, 0, 1, 1]})
+    scores = np.array([4.0, 3.0, 2.9, 1.0])
+    small = _with_prior(df, scores, types.SimpleNamespace(prior={'generated_boost': 0.01}))
+    assert np.argsort(-small).tolist() == [0, 1, 2, 3]            # a tiny boost keeps the ranker order
+    big = _with_prior(df, scores, types.SimpleNamespace(prior={'generated_boost': 0.5}))
+    assert np.argsort(-big).tolist()[0] in (0, 2) and np.argsort(-big).tolist().index(2) < 2   # row 2 overtakes row 1
+    flat = pd.DataFrame({'in_coconut': [0.0, 0.0], 'is_generated': [0, 0]})
+    s2 = np.array([2.0, 1.0])
+    assert _with_prior(flat, s2, types.SimpleNamespace(prior={'generated_boost': 0.5})) is s2   # nothing generated
