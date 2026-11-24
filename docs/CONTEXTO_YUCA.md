@@ -130,7 +130,7 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 
 ## 10. Estado de la Fase 3 (en curso; escrito el 2026-11-23)
 
-**En una línea:** el mejor público es **0.320** (Fase 3c selG, 58792113). El diagnóstico COCONUT primero (58804671) dio 0.310: −0.010, entre las dos hipótesis. Antes: 0.301 (Fase 3b, G-frag-top100 con pop, 58780886). Antes: **0.293** (Fase 2b, M2). La submission de la Fase 3a (G-nopop) bajó a **0.275** cuando el arnés esperaba +0.022. La mejora de fragmentación (+0.041 local) está integrada en inferencia con paridad 0/845; su variante con pop es la que dio 0.301.
+**En una línea:** el mejor público es **0.321** (Fase 3e, selG sin prefijo de librería, 58834990, 2026-11-24): +0.001 sobre selG (0.320, 58792113), cuando se esperaba +0.015 a +0.03. El diagnóstico COCONUT primero (58804671) dio 0.310: −0.010, entre las dos hipótesis. Antes: 0.301 (Fase 3b, G-frag-top100 con pop, 58780886). Antes: **0.293** (Fase 2b, M2). La submission de la Fase 3a (G-nopop) bajó a **0.275** cuando el arnés esperaba +0.022. La mejora de fragmentación (+0.041 local) está integrada en inferencia con paridad 0/845; su variante con pop es la que dio 0.301.
 
 ### Leaderboard (detalle en `reports/lb_log.md`)
 
@@ -144,6 +144,7 @@ Copia en `docs/context/memory/`: preferencias y hechos guardados durante la sesi
 | 11-23 | 58780886 | Fase 3b, G-frag-top100 **con pop** (`ltr_gen_frag_v2_pop_top100`), kernel v7, enviado por orden del usuario | **0.301** |
 | 11-23 | 58792113 | Fase 3c, selG (selección ampliada + reentreno), kernel v8 | **0.320** |
 | 11-24 | 58804671 | **Diagnóstico** COCONUT primero sobre selG, kernel v9 | 0.310 |
+| 11-24 | 58834990 | Fase 3e, selG sin prefijo forzado de librería (`prefix: none`), kernel v10 | **0.321** |
 
 ### Arnés: qué usar para decidir (`reports/harness_v3.md`)
 
