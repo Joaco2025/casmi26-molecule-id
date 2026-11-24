@@ -1,6 +1,7 @@
 # CASMI 2026 (Enveda, Kaggle) — instrucciones del proyecto
 
 - Al iniciar una sesión, lee `docs/CONTEXTO_YUCA.md`: estado, decisiones, números y siguientes pasos.
+- **Proyecto integrador de la clase (2026-11-24):** este proyecto es el proyecto final de Reconocimiento de Patrones; los requisitos están en `docs/PROYECTO_INTEGRADOR.md` (entrega el 2026-11-30). **Ese archivo solo lo modifica la sesión de Claude `9f6b2609-ab69-4d36-95d3-bbd5a889e703` (chat "proyecto integrador"), por decisión del usuario.** Cualquier otra sesión lo lee pero no lo edita, mueve ni renombra; si cree que hay que cambiarlo, se lo dice al usuario.
 - Responde en español.
 - En yuca, carga la skill `yuca-hpc-ops` antes de cualquier acción en el clúster. El usuario allí es `jcastro`, no `owen`.
 - **Autonomía y confirmaciones (decidido por el usuario el 2026-11-23; sustituye a los niveles 1 y 2 de la skill `yuca-hpc-ops` donde difieran):**
