@@ -67,3 +67,49 @@ def fenc_features(cand_fps: np.ndarray, fkeys, keys: dict, probs: np.ndarray, ex
         if known:
             out['fenc_expl'][rows], out['fenc_known'][rows] = float(expl[j]), 1
     return out
+
+
+# ---------------------------------------------------------------------------------- the encoder columns of the LTR
+FENC_LTR_FEATURES = ['fenc_cos', 'fenc_tani', 'fenc_expl', 'fenc_cos_rel', 'fenc_tani_rel']
+_FENC_REL = {'fenc_cos': 'fenc_cos_rel', 'fenc_tani': 'fenc_tani_rel'}
+
+
+def candidate_features(cand_fps: np.ndarray, fkeys, plain=None, fenc=None, mode: str = 'replace') -> dict:
+    """Encoder columns of one molecule's candidate rows for an LTR experiment.
+    `plain` = a plain encoder's probabilities (n_bits,) -> enc_cos / enc_tani.
+    `fenc`  = FencPred.of(molecule) (or None: zeros) -> mode 'replace': enc_cos / enc_tani hold the formula-conditioned
+              similarities (same feature names, so the unmodified training scripts run); mode 'add': fenc_cos,
+              fenc_tani, fenc_expl next to whatever enc_* the rows have (or `plain`, when given)."""
+    from casmi.ltr import encoder_features
+    if mode not in ('replace', 'add'):
+        raise ValueError(mode)
+    n, out = len(cand_fps), {}
+    if plain is not None:
+        f = encoder_features(cand_fps, plain)
+        out['enc_cos'], out['enc_tani'] = f['enc_cos'], f['enc_tani']
+    if mode == 'replace' and plain is not None:
+        return out
+    f = fenc_features(cand_fps, fkeys, *fenc) if fenc is not None else \
+        {'fenc_cos': np.zeros(n), 'fenc_tani': np.zeros(n), 'fenc_expl': np.zeros(n)}
+    if mode == 'replace':
+        return {'enc_cos': f['fenc_cos'], 'enc_tani': f['fenc_tani']}
+    out.update({c: f[c] for c in ('fenc_cos', 'fenc_tani', 'fenc_expl')})
+    return out
+
+
+def patch_ltr_features():
+    """Make casmi.ltr (and every script that imported its lists) treat FENC_LTR_FEATURES as encoder features, in THIS
+    process only: nothing on disk changes. Idempotent; returns a function that undoes it."""
+    import casmi.ltr as ltr
+    added = [f for f in FENC_LTR_FEATURES if f not in ltr.ENC_FEATURES]
+    ltr.ENC_FEATURES.extend(added)
+    new_rel = {k: v for k, v in _FENC_REL.items() if k not in ltr._REL_SOURCES}
+    ltr._REL_SOURCES.update(new_rel)
+
+    def undo():
+        for f in added:
+            if f in ltr.ENC_FEATURES:
+                ltr.ENC_FEATURES.remove(f)
+        for k in new_rel:
+            ltr._REL_SOURCES.pop(k, None)
+    return undo
