@@ -59,6 +59,38 @@ Lectura, sin maquillar:
 | 11-23 | **Base justa**: ranker de la base reentrenado con el ensemble augreg s1–s4 en `enc_*`, mismas filas (job 2248283) y evaluado sobre las filas de la base (job 2248296, semillas 0–2) | base 0.9455 / 0.4399 / 0.5165 / 0.0916 (c1 / c2′ / c2″ / c3; reproduce el tablero de la cartera); base justa c1 +0.003 [−0.001, +0.011], c2′ +0.004 [−0.009, +0.016], c2″ −0.001, c3 −0.008 [−0.015, −0.002]; pesos v3.2 −0.0001 [−0.0022, +0.0022]. OOF v2h: c1 0.9166, c2 popular 0.6125 | 52 min + 7 min × 64 CPU | empate, como ya vio la cartera: es la referencia contra la que se mide el encoder nuevo |
 | 11-23 | Entrenamiento B (job 2248273): d512L6augreg iniciado con `encoder_augreg_v31_s1`, 20 épocas, lr 2e-4 | val_cos 0.683 con fórmula / 0.658 sin fórmula (s1 de partida: 0.662; ensemble de 4: 0.692). No decide nada | 1.7 h × 1 GPU | modelo de la ronda 1: `runs/2248273/fenc/best` |
 | 11-23 | **Medida (a), selector, modelo B** (job 2248297, semillas 0–2, toda la ventana) | ver tabla "Medida (a)" | 16 min de predicción + 8 min × 64 CPU | **sin ganancia**: iguala dentro de la fórmula y empeora entre fórmulas |
+| 11-23 | **Medida (b), feature del ranker, modelo B** (cadenas 2248298 "añadido" y 2248299 "sustituido"; evaluación 2248301, semillas 0–2) | ver tabla "Medida (b)" | 2 × 1.7 h + 55 min × 64 CPU | **empate**: ningún IC > 0 frente a la base ni frente a la base justa |
+
+## Ronda 1 — medida (b): ¿mejora el ranker reentrenado? (modelo B, job 2248301)
+
+Mismas filas que la base; solo cambia el encoder detrás de las columnas. "Sustituido" = `enc_*` vienen del fencoder; "añadido" = `enc_*` del ensemble augreg más `fenc_cos / fenc_tani / fenc_expl`.
+
+MRR en v3.1, semillas 0–2:
+
+| variante | c1 | c2′ | c2″ | c3 |
+|---|---|---|---|---|
+| base (0.320) | 0.9455 | 0.4399 | 0.5165 | 0.0916 |
+| base justa (ens4) | 0.9489 | 0.4426 | 0.5151 | 0.0832 |
+| B sustituido | 0.9429 | 0.4387 | 0.5105 | 0.0947 |
+| B añadido | 0.9492 | 0.4384 | 0.5163 | 0.0860 |
+
+Δ pareado [IC95]:
+
+| variante | referencia | c1 | c2′ | c2″ | c3 | pesos v3.2 (sin c2 popular) |
+|---|---|---|---|---|---|---|
+| B sustituido | base | −0.003 [−0.014, +0.009] | −0.001 [−0.015, +0.013] | −0.006 [−0.026, +0.014] | +0.003 [−0.005, +0.012] | −0.0005 [−0.0033, +0.0023] |
+| B añadido | base | +0.004 [−0.000, +0.011] | −0.002 [−0.015, +0.011] | −0.000 [−0.020, +0.020] | −0.006 [−0.013, +0.001] | −0.0003 [−0.0025, +0.0021] |
+| B sustituido | base justa | **−0.006 [−0.015, −0.001]** | −0.004 [−0.017, +0.009] | −0.005 [−0.020, +0.011] | +0.012 [+0.004, +0.021] | −0.0003 [−0.0027, +0.0019] |
+| B añadido | base justa | +0.000 [−0.001, +0.001] | −0.004 [−0.017, +0.008] | +0.001 [−0.011, +0.014] | +0.003 [−0.001, +0.007] | −0.0001 [−0.0020, +0.0016] |
+
+Fuera de fold en holdout_v2 (variante honesta, G-frag-top100): c1 / c2 popular = 0.9166 / 0.6125 (base justa), 0.9137 / 0.6078 (B sustituido), 0.9139 / 0.6141 (B añadido).
+
+Lectura:
+
+- **Empate en todo lo que decide.** c2′ −0.004 [−0.017, +0.008] frente a la base justa; la proyección v3.2 se mueve en la cuarta cifra.
+- **Sustituir empeora c1** frente a la base justa (IC < 0) y baja c2 popular fuera de fold (−0.005): no se adoptaría aunque c3 suba +0.012 (eso es recuperar lo que la base justa pierde en c3, no una ganancia sobre la base).
+- **Añadir no aporta**: las columnas `fenc_*` no entran entre las 12 features con más ganancia del ranker, que sigue apoyándose en `enc_cos_rel` del ensemble.
+- Coherente con la medida (a): dentro de la fórmula el fencoder ordena igual que el ensemble, así que el ranker no tiene información nueva.
 
 ## Ronda 1 — medida (a): ¿elige mejor los candidatos? (modelo B, job 2248297)
 
