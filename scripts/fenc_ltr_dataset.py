@@ -32,6 +32,7 @@ from fenc_formulas import _smiles_formula  # noqa: E402
 
 VARIANTS = ('std', 'honest')
 GROUP = ['variant', 'seed', 'molecule_id']
+ENC_COLS = ['enc_cos', 'enc_tani', 'fenc_cos', 'fenc_tani', 'fenc_expl']
 
 
 def _key_of(smi):
@@ -158,8 +159,8 @@ def main():
         gm = gen_paths[v].with_name(f'gen_molecules_{v}.parquet')
         if gm.exists():
             shutil.copy2(gm, out / f'gen_{v}' / gm.name)
-        changed = [c for c in new.columns if c not in rows.columns or not np.array_equal(
-            new[c].to_numpy(), rows[c].to_numpy(), equal_nan=True)] if len(rows) else []
+        changed = [c for c in ENC_COLS if c in new.columns and (c not in rows.columns or not np.array_equal(
+            new[c].to_numpy(float), rows[c].to_numpy(float), equal_nan=True))]
         m = head_mask(rows, args.k)
         desc = ', '.join(f'{c} pool {new.loc[m, c].mean():.4f} / gen {gnew[c].mean():.4f}' for c in changed)
         print(f'{v}: {len(new)} pool rows ({int(m.sum())} rewritten), {len(gnew)} generated rows; changed columns: '
