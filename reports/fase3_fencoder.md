@@ -59,6 +59,7 @@ Lectura, sin maquillar:
 | 11-23 | **Base justa**: ranker de la base reentrenado con el ensemble augreg s1–s4 en `enc_*`, mismas filas (job 2248283) y evaluado sobre las filas de la base (job 2248296, semillas 0–2) | base 0.9455 / 0.4399 / 0.5165 / 0.0916 (c1 / c2′ / c2″ / c3; reproduce el tablero de la cartera); base justa c1 +0.003 [−0.001, +0.011], c2′ +0.004 [−0.009, +0.016], c2″ −0.001, c3 −0.008 [−0.015, −0.002]; pesos v3.2 −0.0001 [−0.0022, +0.0022]. OOF v2h: c1 0.9166, c2 popular 0.6125 | 52 min + 7 min × 64 CPU | empate, como ya vio la cartera: es la referencia contra la que se mide el encoder nuevo |
 | 11-23 | Entrenamiento B (job 2248273): d512L6augreg iniciado con `encoder_augreg_v31_s1`, 20 épocas, lr 2e-4 | val_cos 0.683 con fórmula / 0.658 sin fórmula (s1 de partida: 0.662; ensemble de 4: 0.692). No decide nada | 1.7 h × 1 GPU | modelo de la ronda 1: `runs/2248273/fenc/best` |
 | 11-23 | **Medida (a), selector, modelo B** (job 2248297, semillas 0–2, toda la ventana) | ver tabla "Medida (a)" | 16 min de predicción + 8 min × 64 CPU | **sin ganancia**: iguala dentro de la fórmula y empeora entre fórmulas |
+| 11-24 | **Medida (a), selector, modelo A** (entrenamiento 2248272: 4.6 h × 1 GPU; job 2248323) | c2′: recall de la selección 0.872 frente a 0.873; top-500 propio 0.560 frente a 0.728; top-10 dentro de la fórmula 0.317 frente a 0.337 | 16 min de predicción + 9 min × 64 CPU | **sin ganancia**; peor que B entre fórmulas |
 | 11-23 | **Medida (b), feature del ranker, modelo B** (cadenas 2248298 "añadido" y 2248299 "sustituido"; evaluación 2248301, semillas 0–2) | ver tabla "Medida (b)" | 2 × 1.7 h + 55 min × 64 CPU | **empate**: ningún IC > 0 frente a la base ni frente a la base justa |
 
 ## Ronda 1 — medida (b): ¿mejora el ranker reentrenado? (modelo B, job 2248301)
@@ -121,3 +122,23 @@ Lectura:
 - **Entre fórmulas es peor**, como temía la crítica del plan: por sí solo deja la verdad de c2′ en el top-500 el 59 % de las veces frente al 73 % del ensemble (rango mediano 71 frente a 31). Bajo una fórmula equivocada el modelo predice un fingerprint coherente con esa fórmula y sus candidatos suben. Multiplicar por la intensidad anotada lo arregla poco (0.62).
 - **Dentro de la fórmula empata**: top-10 0.335 frente a 0.337 del ensemble de 4 y 0.323 de un modelo solo (+0.012, dentro del ruido). Conocer la fórmula sube val_cos (0.658 → 0.683) pero no separa mejor los isómeros, que es lo único que importaba.
 - Cautela: B parte de un encoder ya convergido sin fórmula; el modelo A (desde cero, job 2248272) depende más de la fórmula (val_cos 0.672 con / 0.619 sin en la época 10) y se mide igual cuando termine.
+
+## Ronda 1 — medida (a) con el modelo A (desde cero, job 2248323)
+
+Entrenamiento A (job 2248272): 50 épocas desde cero, 4.6 h × 1 GPU; mejor época 41, val_cos 0.683 con fórmula / 0.641 sin fórmula (igual que B con fórmula; depende más de ella). Modelo: `runs/2248272/fenc/best`.
+
+| clase | scorer | recall de la selección | top-500 propio | rango de la verdad (mediana) | rango dentro de su fórmula (mediana) | top-10 dentro de su fórmula | Δ top-10 dentro de fórmula vs ens4 [IC95] |
+|---|---|---|---|---|---|---|---|
+| c1 | augreg ens4 | 1.000 | 0.946 | 3 | 3 | 0.673 | — |
+| c1 | **fencoder A** | 1.000 | 0.891 | 4 | 3 | 0.688 | +0.015 [−0.026, +0.056] |
+| c1 | fencoder A + ens4 | 1.000 | 0.944 | 3 | 3 | 0.698 | +0.024 [−0.003, +0.054] |
+| c2′ | augreg ens4 | 0.873 | 0.728 | 31 | 22 | 0.337 | — |
+| c2′ | **fencoder A** | 0.872 | **0.560** | 185 | 26 | 0.317 | −0.020 [−0.047, +0.007] |
+| c2′ | fencoder A + ens4 | 0.873 | 0.683 | 42 | 23 | 0.327 | −0.010 [−0.032, +0.010] |
+| c2′ | fencoder A sin fórmula | 0.875 | 0.693 | 54 | 31 | 0.295 | −0.042 [−0.065, −0.018] |
+| c2″ | augreg ens4 | 0.882 | 0.857 | 6 | 4 | 0.597 | — |
+| c2″ | **fencoder A** | 0.822 (−0.060 [−0.083, −0.039]) | 0.735 | 48 | 5 | 0.567 | −0.030 [−0.062, +0.002] |
+| c3 | augreg ens4 | 0.068 | 0.065 | 84 | 80 | 0.018 | — |
+| c3 | **fencoder A** | 0.065 | 0.047 | 394 | 81 | 0.018 | +0.000 [−0.005, +0.005] |
+
+Lectura: **A no es mejor que B.** Depender más de la fórmula agrava el problema entre fórmulas (c2′: rango mediano 185 frente a 31 del ensemble; top-500 propio 0.56 frente a 0.73) y dentro de la fórmula c2′ queda igual o algo peor (0.317 frente a 0.337, n.s.). Lo único a favor es c1 dentro de la fórmula (+0.015, y +0.024 [−0.003, +0.054] mezclado con el ensemble), sin IC > 0. Como selector queda descartado con los dos modelos.
