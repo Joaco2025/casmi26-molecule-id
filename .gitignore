@@ -30,3 +30,8 @@ dist/
 submission.csv
 data/*.zip.descargado
 .ipynb_checkpoints/
+
+# skills y agentes de terceros (sin licencia declarada): no se publican
+.claude/skills/*
+!.claude/skills/yuca-hpc-ops/
+.claude/agents/
