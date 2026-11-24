@@ -4,7 +4,7 @@ Sesión "auditoría". Punto de partida: mejor público **0.320** (selG, ref 5879
 
 ## En una línea
 
-- **Encontrado y listo:** la lista final lleva un **prefijo forzado de "hits de librería con coseno ≥ 0.8"** que nunca se había vuelto a examinar desde la Fase 1. Quitarlo (el ranker decide solo, con el coseno como feature) **mejora todas las clases** del arnés, las semillas reservadas y el panel en dominio. Zip candidato preparado (abajo). Proyección: **+0.015 a +0.03** en el público (≈ 0.335–0.35).
+- **Encontrado y listo:** la lista final lleva un **prefijo forzado de "hits de librería con coseno ≥ 0.8"** que nunca se había vuelto a examinar desde la Fase 1. Quitarlo (el ranker decide solo, con el coseno como feature) **mejora todas las clases** del arnés, las semillas reservadas y el panel en dominio. Zip candidato preparado (abajo). Proyección: **≈ +0.018** en el público (≈ 0.34; rango 0.32–0.36 por el ruido del LB).
 - **No encontrado:** un salto de +0.10 con lo que ya hay en el repo. La auditoría descarta varias explicaciones de la brecha con el linaje público y la acota (sección 3).
 - **Dónde está el salto grande:** en un recurso permitido que nadie del linaje público usa, el **atlas ICEBERG de PubChem** (espectros predichos para 91 M de estructuras). Requiere tu OK porque es un recurso externo nuevo (sección 5).
 
@@ -69,13 +69,15 @@ Controles:
 - **c2 popular** (holdouts v2h s0–2, el ranker los vio al entrenar, así que la magnitud está inflada; el signo es lo que cuenta): c1 0.937 → 0.994, c2 0.747 → 0.838, c2b 0.708 → 0.877, c3 0.135 → 0.152. Nada empeora.
 - **c1 con un ranker fuera de fold** (CV, job 2248370): sin prefijo +0.010 frente a con prefijo. La ganancia de c1 dentro de muestra (+0.038) está inflada, pero no cambia de signo.
 - Pesos v3.2 sin c2 popular: +0.0117 (`none`), +0.0076 (`agree`).
+- **Todo fuera de fold** (`scripts/ltr_union_cv.py`, job 2248399: la receta de producción, entrenada solo con v2h, con folds por identidad sobre v2h ∪ v3.1 y encoders fuera de muestra). Sin prefijo frente a con prefijo: c1 +0.018 (v2h) / +0.003 (v3.1), **c2 popular +0.065** (0.621 → 0.685), c2b +0.151, c2′ +0.022, c2″ +0.039, c3 +0.009. Ninguna clase baja. **Con pesos v3.2 completos: ≈ +0.018.**
 
 ### H3. Lo que se probó y no es palanca
 
 | idea | resultado | veredicto |
 |---|---|---|
 | Evidencia negativa de librería como regla dura (degradar candidatos con referencia visible en el mismo modo y coseno < t) | c2′ +0.013 a +0.015 [IC > 0], c3 +0.004, pero **c1 −0.016 a −0.066**: en el 25–29 % de las moléculas de c1 la referencia de la propia verdad tiene coseno < 0.3 (otro aducto o instrumento) | no como regla. Como feature (`lib_n`: nº de referencias comparables; hoy `lib_cos` vale 0 tanto para "sin referencia" como para "< 3 picos en común") es una mejora pequeña pendiente |
-| Entrenar el ranker con la mezcla de v3.1 en vez de v2h (CV fuera de fold, encoders fuera de muestra) | con c1+c2′+c2″+c3: c2′ +0.021 [+0.006, +0.036] (sin prefijo **+0.040** [+0.024, +0.056]), c2″ +0.041 (+0.085), c3 −0.001 (+0.008). Con c1+c2′+c3 (sin los sintéticos de c2″): c2′ **+0.056** [+0.039, +0.074] (sin prefijo **+0.078** [+0.060, +0.097], es decir 0.454 → 0.531), c3 +0.016 (+0.027), pero c2″ −0.25: el modelo aprende solo un "COCONUT primero" suave. En ambos c1 −0.013 a −0.025, que es el efecto de salir de muestra | **palanca real para el reentreno siguiente** (c2′ +0.04 a +0.08 según cuánta verdad solo-PubChem se asuma); la mezcla con c2″ es la robusta |
+| Entrenar el ranker con la mezcla de v3.1 en vez de v2h (CV fuera de fold, encoders fuera de muestra) | con c1+c2′+c2″+c3: c2′ +0.021 [+0.006, +0.036] (sin prefijo **+0.040** [+0.024, +0.056]), c2″ +0.041 (+0.085), c3 −0.001 (+0.008). Con c1+c2′+c3 (sin los sintéticos de c2″): c2′ **+0.056** [+0.039, +0.074] (sin prefijo **+0.078** [+0.060, +0.097], es decir 0.454 → 0.531), c3 +0.016 (+0.027), pero c2″ −0.25: el modelo aprende solo un "COCONUT primero" suave. En ambos c1 −0.013 a −0.025, que es el efecto de salir de muestra | ver la fila siguiente, que lo mide con c2 popular |
+| Ídem sobre la unión v2h ∪ v3.1 con **c2 popular fuera de fold** (`scripts/ltr_union_cv.py`, jobs 2248400 / 2248401), Δ sobre la receta actual, ambas sin prefijo | mezcla completa (U1): c2′ **+0.040** [+0.029, +0.053], c2″ +0.033, c3 +0.003, c1 +0.002, pero **c2 popular −0.013** [−0.024, −0.002]; pesos v3.2 ≈ **+0.005**. Solo verdades de producto natural (U2, sin c2b ni c2″): c2′ +0.070, c3 +0.023, c2 popular −0.005 (n.s.), pero c2″ −0.31 (aprende un "COCONUT primero" suave); pesos v3.2 ≈ −0.009 | **no es el salto**: lo que gana en c2′ lo paga en c2 popular o en las verdades fuera de COCONUT. U1 vale como mejora menor del siguiente reentreno |
 | Ranker dedicado al canal de productos naturales (COCONUT + generados primero) | c2′ **+0.057** [+0.040, +0.074] (con los scores actuales: +0.021), c3 +0.018; c2″ se hunde por construcción | coherente con el diagnóstico "COCONUT primero" (0.310): no es la vía |
 
 ### H4. Riesgos de método detectados
@@ -100,7 +102,7 @@ Controles:
 | único cambio frente a 58792113 | la lista final ya no antepone los hits de librería ≥ 0.8; el ranker (que tiene `lib_cos` como feature) ordena todo |
 | código | `casmi.gen_rank._gated_first` (commit f0fc07c), apagado por defecto: sin `"prefix"` en `prior.json` todo se comporta como antes |
 | alternativa conservadora | `..._pfxagree` (`{"prefix": "agree"}`): misma ganancia en c2′/c2″/c3, +0.01 en c1 |
-| proyección | 0.320 + 0.015 a + 0.03 (pesos v3.2; c1 con el valor fuera de fold y c2 popular entre la mitad y todo lo medido en v2h). Ruido de una Δ pareada: sd ≈ 0.02 |
+| proyección | 0.320 + **0.018** ≈ **0.34** (pesos v3.2 con todas las clases fuera de fold, job 2248399; con las cifras en-muestra saldría +0.03). Ruido de una Δ pareada: sd ≈ 0.02, así que el rango honesto es 0.32–0.36 |
 | zip y verificación | ver "Verificación" abajo |
 
 ### Verificación
@@ -128,7 +130,7 @@ Controles:
 
 1. **Enviar el candidato sin prefijo** (sesión de envíos; cumple la regla: IC > 0 en todas las clases, c1 y c2 popular no empeoran).
 2. **Atlas ICEBERG** (decisión tuya).
-3. Reentreno del ranker sin prefijo en la cadena real, con: mezcla v2h ∪ v3.1 (hoy solo entrena con v2h, cuyas verdades de clase 2 son populares), feature `lib_n`, rondas fijas. Medido offline fuera de fold: c2′ +0.04 a +0.08 sobre la base (incluye lo que ya da quitar el prefijo, +0.024). Hay que medir c2 popular antes de adoptarlo.
+3. Reentreno del ranker sin prefijo en la cadena real, con: mezcla v2h ∪ v3.1 (hoy solo entrena con v2h, cuyas verdades de clase 2 son populares), feature `lib_n`, rondas fijas. Medido offline fuera de fold con c2 popular (H3): ≈ +0.005 con pesos v3.2 sobre el candidato sin prefijo. Mejora menor, no urgente.
 4. Clase 3 con compuerta: solo tiene sentido con un juez fuerte (depende de 2).
 
 ## 7. Incidencias de proceso
