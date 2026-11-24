@@ -57,3 +57,35 @@ Lectura, sin maquillar:
 | 11-23 | Filtros baratos (job 2248253) | coste: 53 fórmulas por ventana, 13 en la selección; señal: verdadera 0.73–0.91 frente a 0.53–0.61 de intensidad anotada a 5 ppm | 3 min × 64 CPU | pasa; se entrena |
 | 11-23 | Smoke de la cadena de medida (job 2248277, modelo de 300 pasos) | la cadena corre de punta a punta; 318 s por semilla para predecir toda la ventana en CPU (57,848 pares) | 6 min × 64 CPU | solo fontanería |
 | 11-23 | **Base justa**: ranker de la base reentrenado con el ensemble augreg s1–s4 en `enc_*`, mismas filas (job 2248283) y evaluado sobre las filas de la base (job 2248296, semillas 0–2) | base 0.9455 / 0.4399 / 0.5165 / 0.0916 (c1 / c2′ / c2″ / c3; reproduce el tablero de la cartera); base justa c1 +0.003 [−0.001, +0.011], c2′ +0.004 [−0.009, +0.016], c2″ −0.001, c3 −0.008 [−0.015, −0.002]; pesos v3.2 −0.0001 [−0.0022, +0.0022]. OOF v2h: c1 0.9166, c2 popular 0.6125 | 52 min + 7 min × 64 CPU | empate, como ya vio la cartera: es la referencia contra la que se mide el encoder nuevo |
+| 11-23 | Entrenamiento B (job 2248273): d512L6augreg iniciado con `encoder_augreg_v31_s1`, 20 épocas, lr 2e-4 | val_cos 0.683 con fórmula / 0.658 sin fórmula (s1 de partida: 0.662; ensemble de 4: 0.692). No decide nada | 1.7 h × 1 GPU | modelo de la ronda 1: `runs/2248273/fenc/best` |
+| 11-23 | **Medida (a), selector, modelo B** (job 2248297, semillas 0–2, toda la ventana) | ver tabla "Medida (a)" | 16 min de predicción + 8 min × 64 CPU | **sin ganancia**: iguala dentro de la fórmula y empeora entre fórmulas |
+
+## Ronda 1 — medida (a): ¿elige mejor los candidatos? (modelo B, job 2248297)
+
+Mismo número de filas que la base (regla 500 ∪ COCONUT ∪ encoder hasta 800). "Top-500 propio" es el recall si solo eligiera el encoder; "dentro de su fórmula" mira solo los candidatos con la fórmula de la verdad.
+
+| clase | scorer | recall de la selección | top-500 propio | rango de la verdad (mediana) | rango dentro de su fórmula (mediana) | top-10 dentro de su fórmula | Δ top-10 dentro de fórmula vs ens4 [IC95] |
+|---|---|---|---|---|---|---|---|
+| c1 | producción | 1.000 | 0.895 | 6 | 6 | 0.592 | −0.082 [−0.125, −0.038] |
+| c1 | augreg s1 (1 modelo) | 1.000 | 0.925 | 4 | 4 | 0.638 | −0.035 [−0.064, −0.008] |
+| c1 | augreg ens4 (4 modelos) | 1.000 | 0.946 | 3 | 3 | 0.673 | — |
+| c1 | **fencoder B** | 1.000 | 0.903 | 4 | 3 | 0.664 | −0.010 [−0.042, +0.024] |
+| c1 | fencoder B sin fórmula | 1.000 | 0.928 | 4 | 3 | 0.644 | −0.030 [−0.063, +0.003] |
+| c1 | fencoder B + ens4 | 1.000 | 0.932 | 4 | 3 | 0.687 | +0.014 [−0.007, +0.035] |
+| c2′ | producción (vio las verdades) | 0.875 | 0.737 | 34 | 22 | 0.358 | +0.022 [−0.005, +0.048] |
+| c2′ | augreg s1 | 0.873 | 0.712 | 34 | 23 | 0.323 | −0.013 [−0.032, +0.005] |
+| c2′ | augreg ens4 | 0.873 | 0.728 | 31 | 22 | 0.337 | — |
+| c2′ | **fencoder B** | 0.872 | **0.593** | 71 | 22 | 0.335 | −0.002 [−0.028, +0.026] |
+| c2′ | fencoder B sin fórmula | 0.873 | 0.712 | 44 | 24 | 0.333 | −0.003 [−0.025, +0.020] |
+| c2′ | fencoder B + ens4 | 0.873 | 0.692 | 38 | 21 | 0.343 | +0.007 [−0.016, +0.029] |
+| c2″ | augreg ens4 | 0.882 | 0.857 | 6 | 4 | 0.597 | — |
+| c2″ | **fencoder B** | 0.845 (−0.037 [−0.057, −0.018]) | 0.797 | 13 | 4 | 0.587 | −0.010 [−0.035, +0.015] |
+| c3 | augreg ens4 | 0.068 | 0.065 | 84 | 80 | 0.018 | — |
+| c3 | **fencoder B** | 0.067 | 0.047 | 257 | 72 | 0.020 | +0.002 [+0.000, +0.005] |
+
+Lectura:
+
+- **Como selector no gana nada.** El recall de la selección de c2′ es 0.872 frente a 0.873: lo fijan la regla y COCONUT, y el canal del encoder apenas cuenta con 800 filas.
+- **Entre fórmulas es peor**, como temía la crítica del plan: por sí solo deja la verdad de c2′ en el top-500 el 59 % de las veces frente al 73 % del ensemble (rango mediano 71 frente a 31). Bajo una fórmula equivocada el modelo predice un fingerprint coherente con esa fórmula y sus candidatos suben. Multiplicar por la intensidad anotada lo arregla poco (0.62).
+- **Dentro de la fórmula empata**: top-10 0.335 frente a 0.337 del ensemble de 4 y 0.323 de un modelo solo (+0.012, dentro del ruido). Conocer la fórmula sube val_cos (0.658 → 0.683) pero no separa mejor los isómeros, que es lo único que importaba.
+- Cautela: B parte de un encoder ya convergido sin fórmula; el modelo A (desde cero, job 2248272) depende más de la fórmula (val_cos 0.672 con / 0.619 sin en la época 10) y se mide igual cuando termine.
