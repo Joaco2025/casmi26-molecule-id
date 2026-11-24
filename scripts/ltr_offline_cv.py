@@ -66,7 +66,8 @@ def np_first(scores, member) -> np.ndarray:
     return np.where(np.asarray(member, bool), s + (np.nanmax(s) - np.nanmin(s) + 1.0), s) if len(s) else s
 
 
-def cv_oof(df: pd.DataFrame, features, train_cls, folds: int, seed: int, threads: int, rows=None) -> np.ndarray:
+def cv_oof(df: pd.DataFrame, features, train_cls, folds: int, seed: int, threads: int, rows=None,
+           rounds: int = 250) -> np.ndarray:
     """Out-of-fold LambdaRank scores (NaN where a row is outside `rows`); folds by truth identity."""
     from casmi.ltr import group_kfold, train_lambdarank
     fold = group_kfold(df['truth'].fillna('?').to_numpy(), folds, seed)
@@ -75,7 +76,8 @@ def cv_oof(df: pd.DataFrame, features, train_cls, folds: int, seed: int, threads
     for f in range(folds):
         tr = (fold != f) & df['cls'].isin(train_cls).to_numpy() & rows
         te = (fold == f) & rows
-        booster = train_lambdarank(df[tr], features, seed=seed, num_threads=threads, es_key=df.loc[tr, 'truth'].to_numpy())
+        booster = train_lambdarank(df[tr], features, seed=seed, num_threads=threads,
+                                   es_key=df.loc[tr, 'truth'].to_numpy(), num_rounds=rounds or None)
         oof[te] = booster.predict(df.loc[te, features].to_numpy(float), num_threads=threads)
         print(f'  fold {f}: {int(tr.sum())} train rows, {booster.num_trees()} trees', flush=True)
     return oof
@@ -90,6 +92,8 @@ def main():
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--threads', type=int, default=16)
     ap.add_argument('--no-cv', action='store_true')
+    ap.add_argument('--rounds', type=int, default=250, help='fixed boosting rounds per fold (0: early stopping; it '
+                    'can stop at 1 tree when the internal validation groups are all class 1)')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     out = Path(args.out)
@@ -109,9 +113,10 @@ def main():
     if not args.no_cv:
         train_cls = [int(c) for c in args.train_cls.split(',')]
         print('cv (all rows)', flush=True)
-        df['cv'] = cv_oof(df, feats, train_cls, args.folds, args.seed, args.threads)
+        df['cv'] = cv_oof(df, feats, train_cls, args.folds, args.seed, args.threads, rounds=args.rounds)
         print('cv_np (natural-product channel)', flush=True)
-        df['cv_np_raw'] = cv_oof(df, feats, train_cls, args.folds, args.seed, args.threads, rows=member)
+        df['cv_np_raw'] = cv_oof(df, feats, train_cls, args.folds, args.seed, args.threads, rows=member,
+                                 rounds=args.rounds)
     df['_member'] = member
     rr, cls_of, cluster = {}, {}, {}
     for (seed, mid), g in df.groupby(['seed', 'molecule_id'], sort=False):
