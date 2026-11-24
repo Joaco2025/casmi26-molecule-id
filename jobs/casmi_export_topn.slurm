@@ -23,7 +23,7 @@ export NUMBA_CACHE_DIR="$ROOT/runs/${SLURM_JOB_ID:?}/numba_cache"
 mkdir -p "$NUMBA_CACHE_DIR"
 H=""
 E=""
-for s in ${SEEDS:-0 1 2}; do H="$H data/artifacts/holdout_v31_s${s}"; E="$E $EP/s${s}.parquet"; done
+for s in ${SEEDS:-0 1 2}; do H="$H ${HPREFIX:-data/artifacts/holdout_v31_s}${s}"; E="$E $EP/s${s}.parquet"; done
 echo "job=$SLURM_JOB_ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) model=$MODEL seeds=${SEEDS:-0 1 2}"
 # shellcheck disable=SC2086
 .venv/bin/python scripts/export_topn_v31.py --holdouts $H --enc-pred $E --model "$MODEL" \

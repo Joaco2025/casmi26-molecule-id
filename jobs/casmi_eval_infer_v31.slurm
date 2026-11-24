@@ -11,6 +11,7 @@
 #SBATCH -e logs/%x_%j.err
 
 # Harness v3.1 through the real inference entry point (scripts/eval_infer_v31.py) for a packaged model dir.
+# HPREFIX (default data/artifacts/holdout_v31_s; e.g. data/artifacts/holdout_v31np_s for the in-domain class-2 panel).
 # MODEL (required: model dir with frag.json / select.json / judge.json as packaged), SEEDS (default "0 1 2"; "3 4" is
 # the reserved confirmation), EP (encoder predictions dir). Output: runs/$ID/topn/molecules.parquet.
 set -euo pipefail
@@ -24,7 +25,7 @@ mkdir -p "$NUMBA_CACHE_DIR"
 unset CASMI_SELECT   # the selection comes from the model's select.json, as in the kernel
 H=""
 E=""
-for s in ${SEEDS:-0 1 2}; do H="$H data/artifacts/holdout_v31_s${s}"; E="$E $EP/s${s}.parquet"; done
+for s in ${SEEDS:-0 1 2}; do H="$H ${HPREFIX:-data/artifacts/holdout_v31_s}${s}"; E="$E $EP/s${s}.parquet"; done
 echo "job=$SLURM_JOB_ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) model=$MODEL seeds=${SEEDS:-0 1 2}"
 # shellcheck disable=SC2086
 .venv/bin/python scripts/eval_infer_v31.py --holdouts $H --enc-pred $E --model "$MODEL" \

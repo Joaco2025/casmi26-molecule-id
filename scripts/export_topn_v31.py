@@ -105,6 +105,9 @@ def process(task):
                           'is_generated': df['is_generated'].to_numpy()[order].astype(int),
                           'in_coconut': np.nan_to_num(df['in_coconut'].to_numpy(float)[order]),
                           'pop': np.nan_to_num(df['pop'].to_numpy(float)[order])})
+    for c in G.get('dump', ()):   # optional raw feature columns (channel diagnostics)
+        if c in df.columns:
+            cands[c] = df[c].to_numpy()[order]
     mol.update(first=json.dumps(first_id), n_first=len(first), rr_base=E.rr_of(final, truth), n_cands=len(cands),
                rr_offline=offline_rr(first_id, idents, -np.arange(len(order), dtype=float),
                                      cands['excluded'].to_numpy(), truth))
@@ -135,6 +138,8 @@ def main():
     ap.add_argument('--top-n', type=int, default=200)
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--dump-cols', default='', help='comma-separated feature columns of the scored rows to add to '
+                    'cands.parquet (e.g. enc_cos,analog_score,fs_score,mass_err_ppm,formula) for channel diagnostics')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     out = Path(args.out)
@@ -162,7 +167,8 @@ def main():
              analogs=AnalogIndex.load(args.analogs, mmap=True), w=RankWeights.parse(args.weights), tau=args.tau,
              budget=args.time_budget, top_n=args.top_n,
              select=(lambda s: (int(s[0]), int(s[1]), bool(int(s[2]))))(args.select.split(',')) if args.select else None,
-             scorer=dict(max_cuts=3, ppm=15.0, abs_tol=0.002, cache_size=5000))
+             scorer=dict(max_cuts=3, ppm=15.0, abs_tol=0.002, cache_size=5000),
+             dump=[c for c in args.dump_cols.split(',') if c])
     print(f'{len(tasks)} molecules, model={name} ({d}) n={args.n}', flush=True)
     t0, mols, cands, specs = time.time(), [], [], []
     with mp.get_context('fork').Pool(args.workers) as pool:

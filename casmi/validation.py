@@ -444,3 +444,27 @@ def reduced_pool_variant(h: Holdout) -> Holdout:
             out.exclude_ik14[mid] = out.exclude_ik14.get(mid, set()) | {std_ik14(smi)}
             out.exclude_ident[mid] = out.exclude_ident.get(mid, set()) | {identity(smi)}
     return out
+
+
+# ------------------------------------------------------------------------------- in-domain class-2 panel ("np2")
+def np_class2_variant(h: Holdout, lib_meta: pd.DataFrame, cls: int = 2) -> Holdout:
+    """In-domain class-2 panel: ONLY the class-1 molecules of `h` (enveda-np-examples: the one labelled set of
+    timsTOF natural-product spectra), turned into class 2: every library row of the truth is hidden (all libraries,
+    not just its enveda-np-examples rows) and the truth is marked for the analog index; it stays in the pool.
+
+    This is the panel the public notebooks report (250 natural products, all their spectra removed), so numbers on
+    it compare directly with theirs. Known bias: these truths are popular, so popularity features look better here
+    than on the hidden test. `lib_meta`: columns row, ik. Molecule ids are kept (encoder predictions stay valid);
+    `cls` is the class written to the queries (2 by default, so honest_variant treats them as class 2)."""
+    by_ik = lib_meta.groupby('ik')['row'].apply(np.asarray)
+    row_ik = lib_meta.set_index('row')['ik']
+    q = h.queries[h.queries['cls'] == 1].reset_index(drop=True)
+    out = Holdout(queries=q.assign(cls=cls))
+    for mid in q['molecule_id'].unique():
+        own = np.asarray(h.exclude_rows.get(mid, []), np.int64)
+        iks = {str(i) for i in row_ik.reindex(own).dropna().unique()}
+        if not iks:
+            raise ValueError(f'{mid}: no library row identifies its truth')
+        out.exclude_rows[mid] = np.unique(np.concatenate([by_ik[i] for i in sorted(iks)])).astype(np.int64)
+        out.exclude_lib_ik[mid] = iks
+    return out
