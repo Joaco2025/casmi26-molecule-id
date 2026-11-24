@@ -40,7 +40,7 @@ export OMP_NUM_THREADS="$N"
 F=""
 for M in $MODELS; do
   name=${M%%=*}; dir=${M#*=}
-  [ -s "$dir/fencoder.pt" ] || { echo "no fencoder in $dir" >&2; exit 1; }
+  for d in ${dir//,/ }; do [ -s "$d/fencoder.pt" ] || { echo "no fencoder in $d" >&2; exit 1; }; done
   # shellcheck disable=SC2086
   .venv/bin/python scripts/predict_fenc.py --model ${dir//,/ } --holdouts $H --pairs "$PAIRS" --out "$SCR/pred_$name"
   F="$F $name=$SCR/pred_$name"
