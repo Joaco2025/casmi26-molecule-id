@@ -61,3 +61,17 @@ def test_molecule_tags_group_instrument_adduct_and_energy():
     t = molecule_tags(['QTOF', 'Orbitrap'], ['[M+NH4]+'], [])
     assert t == {'inst': 'mixed', 'adduct': 'other', 'ce': 'unknown'}
     assert molecule_tags([None], ['[M-H]-'], [35])['inst'] == 'other'
+
+
+def test_fuse_standardises_on_the_set_and_leaves_rows_outside_it_on_the_base_scale():
+    from casmi.atlas import fuse
+    base = np.array([3.0, 1.0, 2.0, 0.0])            # set = rows 0..2 (mean 2, sd sqrt(2/3)); row 3 outside
+    sig = np.array([0.1, 0.9, np.nan, 0.99])
+    in_set = np.array([True, True, True, False])
+    s0 = fuse(base, sig, in_set, 0.0)
+    sd = np.sqrt(2.0 / 3.0)
+    assert s0.tolist() == pytest.approx([1 / sd, -1 / sd, 0.0, -2 / sd])       # same order as the base everywhere
+    s = fuse(base, sig, in_set, 10.0)
+    assert np.argsort(-s).tolist() == [1, 2, 3, 0]   # signal lifts row 1; no-prediction row gets 0; outside row ignored its signal
+    assert fuse(base, np.full(4, np.nan), in_set, 5.0).tolist() == pytest.approx(s0.tolist())
+    assert fuse(np.ones(3), np.array([0.2, 0.4, 0.3]), np.ones(3, bool), 1.0).argmax() == 1   # constant base: no division by zero

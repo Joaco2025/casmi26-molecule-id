@@ -138,3 +138,17 @@ def molecule_tags(instrument_types, adducts, ces) -> dict:
     return {'inst': fam.pop() if len(fam) == 1 else 'mixed',
             'adduct': 'atlas' if ok and all(ok) else 'partly' if any(ok) else 'other',
             'ce': 'known' if known else 'unknown'}
+
+
+def fuse(base, sig, in_set, lam: float) -> np.ndarray:
+    """base + lam * signal on one molecule's rows, both standardised on the rows of `in_set` (the candidates whose
+    prediction was requested). Rows outside the set, and rows without a prediction, get no signal term, so every row
+    stays on the same scale and the list can be re-ordered as a whole (the base need not rank the set first)."""
+    base, sig, in_set = np.asarray(base, float), np.asarray(sig, float), np.asarray(in_set, bool)
+    b = base[in_set]
+    sd = b.std() if len(b) else 0.0
+    out = (base - b.mean()) / sd if sd > 0 else np.zeros(len(base))
+    ok = in_set & np.isfinite(sig)
+    if ok.sum() >= 2 and sig[ok].std() > 0:
+        out[ok] += lam * (sig[ok] - sig[ok].mean()) / sig[ok].std()
+    return out

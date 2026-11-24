@@ -94,11 +94,15 @@ def main():
     ap.add_argument('--no-cv', action='store_true')
     ap.add_argument('--rounds', type=int, default=250, help='fixed boosting rounds per fold (0: early stopping; it '
                     'can stop at 1 tree when the internal validation groups are all class 1)')
+    ap.add_argument('--dump-oof', default=None, help='parquet for the out-of-fold `cv` score of every row (seed, '
+                    'molecule_id, base_rank, cv): an honest base score for later offline fusions')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     out = Path(args.out)
     if out.exists():
         sys.exit(f'{out} exists; refusing to overwrite')
+    if args.dump_oof and (args.no_cv or Path(args.dump_oof).exists()):
+        sys.exit('--dump-oof needs the CV and a new file')
     d = Path(args.topn)
     mols = pd.read_parquet(d / 'molecules.parquet')
     cands = pd.read_parquet(d / 'cands.parquet')
@@ -114,6 +118,9 @@ def main():
         train_cls = [int(c) for c in args.train_cls.split(',')]
         print('cv (all rows)', flush=True)
         df['cv'] = cv_oof(df, feats, train_cls, args.folds, args.seed, args.threads, rounds=args.rounds)
+        if args.dump_oof:
+            Path(args.dump_oof).parent.mkdir(parents=True, exist_ok=True)
+            df[['seed', 'molecule_id', 'base_rank', 'cv']].to_parquet(args.dump_oof, index=False)
         print('cv_np (natural-product channel)', flush=True)
         df['cv_np_raw'] = cv_oof(df, feats, train_cls, args.folds, args.seed, args.threads, rows=member,
                                  rounds=args.rounds)

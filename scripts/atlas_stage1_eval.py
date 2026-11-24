@@ -22,11 +22,12 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from casmi.atlas import MODE_ADDUCT, molecule_tags, score_query  # noqa: E402
+from casmi.atlas import MODE_ADDUCT, fuse, molecule_tags, score_query  # noqa: E402
 from casmi.validation import paired_bootstrap  # noqa: E402
 from ltr_offline_cv import list_rr  # noqa: E402
 
-SIGNALS = ['ent01', 'cos01', 'ent002']
+SIGNALS = ['ent01', 'cos01', 'ent002', 'cosbest', 'cosall']   # cosbest / cosall ignore the query's collision energy:
+#                                                best single predicted energy / all predicted energies merged
 
 
 def load_store(atlas_dir) -> dict:
@@ -51,7 +52,7 @@ def z(x):
     return out
 
 
-def fused_rr(first, idents, base, sig, n_set, lam, truth):
+def fused_rr_set(first, idents, base, sig, n_set, lam, truth):
     """rr of [first] + (first n_set rows by z(base) + lam z(sig)) + the remaining rows in base order."""
     head = z(base[:n_set]) + lam * z(sig[:n_set])
     order = list(np.argsort(-head, kind='stable')) + list(range(n_set, len(idents)))
@@ -67,7 +68,12 @@ def main():
     ap.add_argument('--classes', type=int, nargs='+', default=[5])
     ap.add_argument('--top', type=int, default=50)
     ap.add_argument('--lams', type=float, nargs='+', default=[0.25, 0.5, 1.0, 2.0])
-    ap.add_argument('--headline', default='cos01@1.0', help='signal@lam reported by tag and on the confirmation set')
+    ap.add_argument('--base-scores', default=None, help='parquet (seed, molecule_id, base_rank, cv) from '
+                    'ltr_offline_cv.py --dump-oof: out-of-fold base scores replace the export scores (for panels '
+                    'whose molecules the exported ranker was trained on); the fetched set stays the same and the '
+                    'whole list is re-ordered with casmi.atlas.fuse')
+    ap.add_argument('--headline', nargs='+', default=['cos01@1.0'],
+                    help='signal@lam variants reported by tag and on the confirmation set')
     ap.add_argument('--confirm-excluding', default=None, help='scores.parquet of the earlier partial run on which the '
                     'headline was chosen; the headline is also reported on the molecules that were not in it')
     ap.add_argument('--out', required=True)
@@ -83,6 +89,12 @@ def main():
     cands = pd.read_parquet(d / 'cands.parquet', columns=['seed', 'molecule_id', 'smiles', 'ident', 'base_score',
                                                            'base_rank', 'is_truth', 'is_generated'])
     cands = cands.merge(mols[['seed', 'molecule_id', 'truth', 'first']], on=['seed', 'molecule_id'])
+    if args.base_scores:
+        alt = pd.read_parquet(args.base_scores)
+        if alt.duplicated(['seed', 'molecule_id', 'base_rank']).any():
+            sys.exit('--base-scores: duplicated (seed, molecule_id, base_rank)')
+        cands = cands.merge(alt, on=['seed', 'molecule_id', 'base_rank'], how='left')
+        print(f'base scores from {args.base_scores}: {int(cands["cv"].notna().sum())}/{len(cands)} rows', flush=True)
     spec = pd.read_parquet(d / 'spectra.parquet')
     spectra = {k: g for k, g in spec.groupby(['seed', 'molecule_id'], sort=False)}
     rows, rr, cluster, info = [], {}, {}, {}
@@ -113,6 +125,8 @@ def main():
                 acc['ent01'].append(e1)
                 acc['cos01'].append(c1)
                 acc['ent002'].append(e2)
+                acc['cosbest'].append(score_query(q.ms2_mzs, q.ms2_normalized_intensities, q.precursor_mz, None, pred, 0.1)[1])
+                acc['cosall'].append(score_query(q.ms2_mzs, q.ms2_normalized_intensities, q.precursor_mz, pred['ces'], pred, 0.1)[1])
             for s in SIGNALS:
                 if acc[s]:
                     sig[s][i] = float(np.mean(acc[s]))
@@ -121,6 +135,15 @@ def main():
         is_truth = g['is_truth'].to_numpy(bool)
         t_in_set = bool(is_truth[:n_set].any())
         t_cov = bool(t_in_set and np.isfinite(sig['ent01'][:n_set][is_truth[:n_set]]).any())
+        if args.base_scores:                                   # honest base: any row may outrank the fetched set
+            cv = g['cv'].to_numpy(float)
+            base = np.where(np.isfinite(cv), cv, (np.nanmin(cv) if np.isfinite(cv).any() else 0.0) - 1.0)
+            in_set = np.arange(len(g)) < n_set
+
+            def fused_rr(first_, idents_, base_, sig_, n_set_, lam_, truth_):
+                return list_rr(first_, idents_, fuse(base_, sig_, in_set, lam_), truth_)
+        else:
+            fused_rr = fused_rr_set
         v = {'base_none': list_rr([], idents, base, truth), 'base_pfx': list_rr(first, idents, base, truth)}
         for s in SIGNALS:
             for lam in args.lams:
@@ -161,7 +184,6 @@ def main():
                                 **paired_bootstrap(a, {k: rr[k][v] for k in ks}, clusters=cluster)}
     if tc:
         res['alone'] = {v: float(np.mean([rr[k][v] for k in tc])) for v in ['alone_base'] + [f'alone_{s}' for s in SIGNALS]}
-    head = f'{args.headline}_none'
     groups = {}
     for k in keys:
         for t, val in info[k]['tags'].items():
@@ -172,12 +194,14 @@ def main():
         seen = {f'{s}:{m}' for s, m in zip(prev['seed'], prev['molecule_id'])}
         groups['confirmation (not used to choose the headline)'] = [k for k in keys if k not in seen]
         groups['selection (headline chosen here)'] = [k for k in keys if k in seen]
-    res['headline'] = {'variant': head, 'groups': {}}
-    for name, ks in sorted(groups.items()):
-        if ks:
-            a = {k: rr[k]['base_none'] for k in ks}
-            b = {k: rr[k][head] for k in ks}
-            res['headline']['groups'][name] = {'n': len(ks), 'base': float(np.mean(list(a.values()))),
+    res['headline'] = {}
+    for head in (f'{h}_none' for h in args.headline):
+        res['headline'][head] = {}
+        for name, ks in sorted(groups.items()):
+            if ks:
+                a = {k: rr[k]['base_none'] for k in ks}
+                b = {k: rr[k][head] for k in ks}
+                res['headline'][head][name] = {'n': len(ks), 'base': float(np.mean(list(a.values()))),
                                                'mrr': float(np.mean(list(b.values()))),
                                                **paired_bootstrap(a, b, clusters=cluster)}
     (out / 'summary.json').write_text(json.dumps(res, indent=1))
@@ -193,9 +217,10 @@ def main():
         for v, x in r.items():
             if isinstance(x, dict) and v.endswith('_none'):
                 print(f'   {v:<18} {x["mrr"]:.4f}  {x["diff"]:+.4f} [{x["lo"]:+.4f}, {x["hi"]:+.4f}]')
-    print(f'== headline {head} by group')
-    for name, x in res['headline']['groups'].items():
-        print(f'   {name:<52} n={x["n"]:<4} {x["base"]:.4f} -> {x["mrr"]:.4f}  {x["diff"]:+.4f} [{x["lo"]:+.4f}, {x["hi"]:+.4f}]')
+    for head, by in res['headline'].items():
+        print(f'== headline {head} by group')
+        for name, x in by.items():
+            print(f'   {name:<52} n={x["n"]:<4} {x["base"]:.4f} -> {x["mrr"]:.4f}  {x["diff"]:+.4f} [{x["lo"]:+.4f}, {x["hi"]:+.4f}]')
     if res['alone']:
         print('channel alone, among candidates with a prediction (truth covered):', {k: round(v, 4) for k, v in res['alone'].items()})
 
