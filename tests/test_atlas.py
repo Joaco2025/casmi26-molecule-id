@@ -50,3 +50,14 @@ def test_score_query_uses_the_given_energy_or_the_best_one():
     ent_any, _ = score_query([153.018], [1.0], 273.0757, [], p)          # unknown energy: best predicted energy
     assert ent_any == pytest.approx(1.0)
     assert MODE_ADDUCT == {'positive': '[M+H]+', 'negative': '[M-H]-'}
+
+
+def test_molecule_tags_group_instrument_adduct_and_energy():
+    from casmi.atlas import molecule_tags
+    t = molecule_tags(['LC-ESI-QTOF', 'QTOF'], ['[M+H]+', '[M+H]+'], [20.0, float('nan')])
+    assert t == {'inst': 'qtof', 'adduct': 'atlas', 'ce': 'known'}
+    t = molecule_tags(['Orbitrap', 'ESI-ITFT'], ['[M+Na]+', '[M+H]+'], [None, float('nan')])
+    assert t == {'inst': 'orbitrap', 'adduct': 'partly', 'ce': 'unknown'}
+    t = molecule_tags(['QTOF', 'Orbitrap'], ['[M+NH4]+'], [])
+    assert t == {'inst': 'mixed', 'adduct': 'other', 'ce': 'unknown'}
+    assert molecule_tags([None], ['[M-H]-'], [35])['inst'] == 'other'

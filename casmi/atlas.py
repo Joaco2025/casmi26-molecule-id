@@ -112,3 +112,29 @@ def score_query(q_mz, q_inten, q_precursor, q_ces, pred: dict, width: float = 0.
         if e > best[0]:
             best = (e, cosine_sqrt(q, p))
     return best
+
+
+def _instrument_family(name) -> str:
+    s = str(name).upper() if name is not None else ''
+    if 'TOF' in s:
+        return 'qtof'
+    if 'ORBITRAP' in s or 'FT' in s:
+        return 'orbitrap'
+    return 'other'
+
+
+def molecule_tags(instrument_types, adducts, ces) -> dict:
+    """Tags of one molecule's query spectra, to break a result down: instrument family (qtof / orbitrap / other, or
+    mixed), whether its adducts are the two the atlas predicts (atlas / partly / other) and whether any collision
+    energy is known."""
+    fam = {_instrument_family(i) for i in instrument_types}
+    ok = [a in MODE_ADDUCT.values() for a in adducts]
+    known = False
+    for c in ces:
+        try:
+            known = known or math.isfinite(float(c))
+        except (TypeError, ValueError):
+            pass
+    return {'inst': fam.pop() if len(fam) == 1 else 'mixed',
+            'adduct': 'atlas' if ok and all(ok) else 'partly' if any(ok) else 'other',
+            'ce': 'known' if known else 'unknown'}

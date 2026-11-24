@@ -22,7 +22,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from casmi.atlas import MODE_ADDUCT, score_query  # noqa: E402
+from casmi.atlas import MODE_ADDUCT, molecule_tags, score_query  # noqa: E402
 from casmi.validation import paired_bootstrap  # noqa: E402
 from ltr_offline_cv import list_rr  # noqa: E402
 
@@ -67,6 +67,9 @@ def main():
     ap.add_argument('--classes', type=int, nargs='+', default=[5])
     ap.add_argument('--top', type=int, default=50)
     ap.add_argument('--lams', type=float, nargs='+', default=[0.25, 0.5, 1.0, 2.0])
+    ap.add_argument('--headline', default='cos01@1.0', help='signal@lam reported by tag and on the confirmation set')
+    ap.add_argument('--confirm-excluding', default=None, help='scores.parquet of the earlier partial run on which the '
+                    'headline was chosen; the headline is also reported on the molecules that were not in it')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     out = Path(args.out)
@@ -131,8 +134,10 @@ def main():
             for s in SIGNALS:
                 v[f'alone_{s}'] = list_rr([], sub, sig[s][idx], truth)
         rr[key], cluster[key] = v, truth or key
+        ces = [c for q in sp['collision_energy_ev'] for c in np.atleast_1d(q if q is not None else np.nan)]
         info[key] = {'n_set': n_set, 'covered': int(cov.sum()), 'truth_in_set': t_in_set, 'truth_covered': t_cov,
-                     'nist_403': int((status[nongen] == 403).sum())}
+                     'nist_403': int((status[nongen] == 403).sum()),
+                     'tags': molecule_tags(sp['instrument_type'].tolist(), sp['adduct'].tolist(), ces)}
         rows.append(pd.DataFrame({'seed': seed, 'molecule_id': mid, 'smiles': [smiles[i] for i in nongen],
                                   **{s: sig[s][nongen] for s in SIGNALS}, 'status': status[nongen]}))
     if not rr:
@@ -156,6 +161,25 @@ def main():
                                 **paired_bootstrap(a, {k: rr[k][v] for k in ks}, clusters=cluster)}
     if tc:
         res['alone'] = {v: float(np.mean([rr[k][v] for k in tc])) for v in ['alone_base'] + [f'alone_{s}' for s in SIGNALS]}
+    head = f'{args.headline}_none'
+    groups = {}
+    for k in keys:
+        for t, val in info[k]['tags'].items():
+            groups.setdefault(f'{t}={val}', []).append(k)
+        groups.setdefault('truth_in_set=' + ('yes' if info[k]['truth_in_set'] else 'no'), []).append(k)
+    if args.confirm_excluding:
+        prev = pd.read_parquet(args.confirm_excluding, columns=['seed', 'molecule_id']).drop_duplicates()
+        seen = {f'{s}:{m}' for s, m in zip(prev['seed'], prev['molecule_id'])}
+        groups['confirmation (not used to choose the headline)'] = [k for k in keys if k not in seen]
+        groups['selection (headline chosen here)'] = [k for k in keys if k in seen]
+    res['headline'] = {'variant': head, 'groups': {}}
+    for name, ks in sorted(groups.items()):
+        if ks:
+            a = {k: rr[k]['base_none'] for k in ks}
+            b = {k: rr[k][head] for k in ks}
+            res['headline']['groups'][name] = {'n': len(ks), 'base': float(np.mean(list(a.values()))),
+                                               'mrr': float(np.mean(list(b.values()))),
+                                               **paired_bootstrap(a, b, clusters=cluster)}
     (out / 'summary.json').write_text(json.dumps(res, indent=1))
     print(f'molecules {res["molecules"]}; truth in fused set {res["truth_in_set"]:.3f}; truth with prediction '
           f'{res["truth_covered"]:.3f}; candidates with prediction {res["candidates_covered"]:.3f}; '
@@ -169,6 +193,9 @@ def main():
         for v, x in r.items():
             if isinstance(x, dict) and v.endswith('_none'):
                 print(f'   {v:<18} {x["mrr"]:.4f}  {x["diff"]:+.4f} [{x["lo"]:+.4f}, {x["hi"]:+.4f}]')
+    print(f'== headline {head} by group')
+    for name, x in res['headline']['groups'].items():
+        print(f'   {name:<52} n={x["n"]:<4} {x["base"]:.4f} -> {x["mrr"]:.4f}  {x["diff"]:+.4f} [{x["lo"]:+.4f}, {x["hi"]:+.4f}]')
     if res['alone']:
         print('channel alone, among candidates with a prediction (truth covered):', {k: round(v, 4) for k, v in res['alone'].items()})
 
