@@ -113,6 +113,13 @@ Reparto de trabajo desde ahora (decisión del usuario): esta sesión prepara zip
 | Ensemble de 4 encoders como canal de selección (`recall_stages` 2248218, fuera de muestra) | regla 500 + encoder 500 + COCONUT: c2′ 0.875, c2″ 0.890 (producción: 0.875 / 0.902); encoder 500 solo: 0.728 / 0.857 (producción 0.737 / 0.873) | no elige mejor. **Familia de encoders cerrada del todo** |
 | **Pool de productos naturales + re-rankers** (exportación de 800 filas 2248243; juez 2248244 e ICEBERG 2248245 solo sobre miembros de COCONUT, ~24 por molécula; fusión `r8_members`) | COCONUT primero: c1 0.946 / c2′ 0.492. Con ICEBERG 0.5 + J512 0.5 dentro de los miembros: **c2′ 0.523 (+0.031 [+0.018, +0.045])**, c1 −0.001 [−0.002, −0.000]; con pesos 1 + 1: c2′ 0.529 pero c1 −0.009. c2″ y c3 quedan hundidos por construcción (0.09 / 0.02) | apuesta **contingente** al diagnóstico de COCONUT (ref 58804671). Si sale favorable: c2′ pasaría de 0.440 a ~0.52 con ICEBERG sobre ~24 candidatos por molécula (cabe en CPU). No es un salto a 0.40: en el mejor caso ≈ +0.01 a +0.03 en el público |
 
+## Resultado del diagnóstico COCONUT primero: 0.310 (ref 58804671, 11-24 UTC)
+
+- **−0.010 frente a la base de 0.320**, en la zona gris definida de antemano (0.30–0.315), a ~1 sd de cada hipótesis (≈ 0.29 y ≥ 0.32). No concluyente.
+- Lo que sí dice: el orden duro "miembros de COCONUT primero" no mejora el público, así que hay verdades de clase 2 fuera de COCONUT (o lo perdido al relegar generados pesa). La pérdida es un tercio de la que preveían los pesos v3.2 (−0.029), de modo que esa fracción parece menor de lo supuesto.
+- **Decisión:** no se prepara el zip "COCONUT primero + juez/ICEBERG sobre miembros" (su c2′ 0.523 dependía de un resultado ≥ 0.32). **La vía del pool único de productos naturales queda cerrada**; como prior suave la llevan las otras sesiones (`reports/intel_competencia.md`, idea 1).
+- **Estado de la cartera al cierre del 11-23:** mejor público 0.320 (selección de candidatos). Re-rankers (juez, ICEBERG, GLACIER), encoders nuevos y pool de productos naturales: medidos y cerrados o en pausa; ninguno proyecta más de +0.01 con pesos v3.2. **Proyección honesta: ~0.32–0.33 con lo que hay; 0.40 no es alcanzable reordenando los candidatos actuales.**
+
 ## Diagnóstico preparado: COCONUT primero sobre la base 0.320 (11-23)
 
 **Decisión que resuelve:** ¿las verdades de clase 2 del test son, en su mayoría, miembros de COCONUT? Si lo son, el pool de trabajo puede ser el de productos naturales (~30 candidatos por ventana en vez de miles) y entonces ICEBERG y el juez caben en CPU sobre todos los candidatos. El arnés no puede contestarlo: sus c2″ son sintéticos de enveda-180.
