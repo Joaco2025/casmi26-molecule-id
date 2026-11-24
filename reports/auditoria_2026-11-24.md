@@ -139,3 +139,33 @@ Controles:
 - Dos invocaciones triviales de `python3` en el login (leer un JSON de 1 KB y un heredoc vacío) que no debieron ocurrir: la regla es cero Python en el login. Todo el cómputo fue por `sbatch`.
 - `scancel` de dos jobs propios de esta sesión (2248343 por un `--export` mal formado, 2248350 por el fallo de parada temprana). El reporte que 2248350 alcanzó a escribir está en `_to_delete/ltr_offline_fair_v31_2248347_earlystop_defectuoso.json`.
 - Directorios nuevos (enlaces duros al modelo de producción, nada sobrescrito): `data/artifacts/ltr_gen_sel_v1_pop_top100_pfx{none,agree,090,095}`, `data/artifacts/holdout_v31np_s{0,1,2}`, `data/artifacts/holdout_v31nph_s{0,1,2}`.
+
+## 8. Sondeo del atlas ICEBERG (2026-11-24, aprobado como "sondéalo primero")
+
+Solo lectura, sin cuenta y sin guardar datos del atlas (jobs `jobs/atlas_probe*.slurm`, `jobs/atlas_survey.slurm`; páginas públicas en `runs/2248407/docs`, cabeceras y una muestra de 60 kB en `runs/2248410/docs`, resumen en `runs/2248413/atlas_survey/`).
+
+| pregunta | respuesta | job |
+|---|---|---|
+| ¿Llega yuca con TLS verificado? | sí: certificado Let's Encrypt, `ssl_verify_result=0`; el Fortinet no interfiere con este host | 2248407 |
+| ¿Hace falta cuenta? | para el acceso masivo (WebDAV `https://iceberg-ms.mit.edu/dav/` o SFTP puerto 2222) **sí**: correo y contraseña de la web. Pero los dos endpoints públicos funcionan **sin cuenta**: `/download_mgf?formula=F&adduct=A` (el archivo completo de una fórmula, con `Range`) y `/api/query_smiles` (una estructura) | 2248407, 2248410, 2248414 |
+| Formato | un MGF por fórmula y aducto (`C9/O4/H8/C9H8O4.mgf`); por estructura, **20 espectros** (20 energías de colisión, de ~10 % a 100 % NCE; en eV escalan con la masa), hasta 100 picos con m/z exacta, SMILES, InChIKey sin estéreo y anotación de fragmentos. ~47 kB de texto por estructura | 2248410 |
+| Aductos | solo **[M+H]+ y [M−H]−** | 2248407 |
+| Tamaño | los archivos traen **todos** los isómeros de PubChem de la fórmula: mediana 1.4 MB, p90 60 MB, máximo visto 965 MB. Para las 82,826 fórmulas de COCONUT (449,960 miembros entre 150 y 1200 Da): **≈ 2.2 TB por aducto**. Los archivos ≤ 10 MB son el 4 % de los bytes y el 35 % de los miembros; ≤ 50 MB, el 20 % y el 56 % | 2248413 |
+| Velocidad | ~1–3.4 MB/s en archivos (95.6 MB en 28 s); 0.5–1.4 s por estructura en la API | 2248413, 2248414 |
+| Cobertura | hay archivo para el 98.7 % de las fórmulas de COCONUT; dentro de 20 archivos leídos, están **45 de 56** miembros nuestros (80 %; muestra pequeña). Lo excluido son las estructuras de NIST'23: la API responde **403** para quercetina, rutina, tilirósido, ácido ursólico y morfina, y 200 para un glicósido poco común | 2248413, 2248414 |
+
+Lectura:
+
+- **Descargar el atlas entero no es viable ni hace falta** (TB de texto, días de transferencia, y el endpoint público no es para eso). Lo que se necesita son los espectros de los candidatos que puntuamos; procesados (3 energías, ~40 picos) son < 1 kB por estructura y aducto: **< 1 GB para todo COCONUT**.
+- **Sesgo de cobertura a favor del caso que importa:** faltan los productos naturales famosos (los que están en NIST'23), que son los que ya resolvemos por librería o popularidad; los poco conocidos, que es donde fallamos, sí están.
+- **Limitaciones reales:** solo dos aductos (los [M+Na]+ y [M+NH4]+ del test quedan a medias); predicciones tipo Orbitrap/HCD frente a timsTOF; y en el arnés solo se podrán evaluar las verdades que no estén en NIST'23.
+
+### Plan por etapas (pendiente de tu visto bueno; ya es traer datos, no sondear)
+
+| etapa | qué | volumen | qué decide |
+|---|---|---|---|
+| 1 | top-50 candidatos de las 200 moléculas c2′ de una semilla, por la API de estructura (~10,000 peticiones, 1 por segundo) → canal "similitud con el espectro predicho" en la fusión offline | ~0.5 GB en el disco local del nodo; < 100 MB procesados en Lustre; ~3 h | si la señal es grande (c2′ con IC > 0 muy por encima del +0.03 de ICEBERG-MSG) o no |
+| 2 | si la etapa 1 da salto: ampliar a s0–2 y a las fórmulas completas de las moléculas del arnés, feature del ranker, kernel | decenas de GB transitorios | ganancia real en el arnés completo |
+| 3 | universo de inferencia (miembros de COCONUT): archivos pequeños por fórmula + API para el resto, varios días a ritmo cortés; **aquí conviene registrar una cuenta y usar WebDAV** (y quizá avisar a los autores) | ~100–130 GB transitorios, < 1 GB final | el dataset de Kaggle |
+
+**Aviso de cuota:** `lfs quota` da 96.9 GB usados con cuota blanda 95.4 GB y **límite duro 104.9 GB**. Quedan ~8 GB. Esta sesión añadió ~6.7 GB (5.1 GB son `runs/2248384`, el zip candidato y su árbol). Cualquier etapa del atlas tiene que escribir en el disco local del nodo y dejar en Lustre solo lo procesado; y conviene liberar espacio antes (yo no borro nada).
