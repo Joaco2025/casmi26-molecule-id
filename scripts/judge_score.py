@@ -53,6 +53,7 @@ def main():
     ap.add_argument('--judge', nargs='+', required=True, help='name=dir')
     ap.add_argument('--top', type=int, default=60)
     ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--members-only', action='store_true', help='score only COCONUT members (in_coconut of the export)')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     out = Path(args.out)
@@ -60,7 +61,11 @@ def main():
         raise SystemExit(f'{out} exists; refusing to overwrite')
     out.parent.mkdir(parents=True, exist_ok=True)
     cands = pd.read_parquet(Path(args.topn) / 'cands.parquet')
-    cands = cands[cands['base_rank'] < args.top]
+    if args.members_only:   # only COCONUT members: the first --top of them in base order
+        cands = cands[cands['in_coconut'] > 0]
+        cands = cands[cands.groupby(['seed', 'molecule_id'], sort=False).cumcount() < args.top]
+    else:
+        cands = cands[cands['base_rank'] < args.top]
     spectra = pd.read_parquet(Path(args.topn) / 'spectra.parquet')
     G.update(cands={k: v for k, v in cands.groupby(['seed', 'molecule_id'], sort=False)},
              spectra={k: v for k, v in spectra.groupby(['seed', 'molecule_id'], sort=False)},

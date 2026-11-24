@@ -34,11 +34,17 @@ def zscore(x):
     return np.where(ok, out, 0.0)
 
 
-def fused_scores(base_rank, base_score, signals, lams, top: int, lock_first: bool = False) -> np.ndarray:
+def fused_scores(base_rank, base_score, signals, lams, top: int, lock_first: bool = False, member=None) -> np.ndarray:
     """Scores over a molecule's rows (any order): rows with base_rank < top get z(base) + sum lam * z(signal); the
     others stay below them in base order."""
     base_rank = np.asarray(base_rank)
     head = base_rank < top
+    if member is not None:   # members-first: the head is the first `top` members (base order), whatever their rank
+        member = np.asarray(member, bool)
+        pos = np.full(len(base_rank), len(base_rank))
+        idx = np.flatnonzero(member)
+        pos[idx[np.argsort(base_rank[idx], kind="stable")]] = np.arange(len(idx))
+        head = member & (pos < top)
     out = -1e6 - base_rank.astype(float)
     if head.any():
         f = zscore(np.asarray(base_score, float)[head])
@@ -58,6 +64,8 @@ def main():
     ap.add_argument('--combos', nargs='*', default=[], help='e.g. "ice:1+judge:0.5"')
     ap.add_argument('--top', type=int, default=50)
     ap.add_argument('--lock-first', action='store_true', help='the base rank 1 never moves (leader-safe)')
+    ap.add_argument('--members-first', action='store_true',
+                    help='COCONUT members (in_coconut of the export) form the head, above every other row')
     ap.add_argument('--n-boot', type=int, default=2000)
     ap.add_argument('--tag', required=True)
     args = ap.parse_args()
@@ -100,7 +108,8 @@ def main():
                 rr[c][key] = offline_rr(first, [], [], [], m.truth)
                 continue
             sc = fused_scores(g['base_rank'].to_numpy(), g['base_score'].to_numpy(), [g[s].to_numpy() for s in sigs],
-                              lams, args.top, args.lock_first)
+                              lams, args.top, args.lock_first,
+                              (g["in_coconut"].to_numpy(float) > 0) if args.members_first else None)
             rr[c][key] = offline_rr(first, g['ident'].tolist(), sc, g['excluded'].to_numpy(), m.truth)
     check = float(np.mean([abs(rr['base'][f'{m.seed}:{m.molecule_id}'] - m.rr_base) > 1e-9
                            for m in mols.itertuples(index=False)]))
