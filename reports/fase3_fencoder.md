@@ -60,6 +60,7 @@ Lectura, sin maquillar:
 | 11-23 | Entrenamiento B (job 2248273): d512L6augreg iniciado con `encoder_augreg_v31_s1`, 20 épocas, lr 2e-4 | val_cos 0.683 con fórmula / 0.658 sin fórmula (s1 de partida: 0.662; ensemble de 4: 0.692). No decide nada | 1.7 h × 1 GPU | modelo de la ronda 1: `runs/2248273/fenc/best` |
 | 11-23 | **Medida (a), selector, modelo B** (job 2248297, semillas 0–2, toda la ventana) | ver tabla "Medida (a)" | 16 min de predicción + 8 min × 64 CPU | **sin ganancia**: iguala dentro de la fórmula y empeora entre fórmulas |
 | 11-24 | **Medida (a), selector, modelo A** (entrenamiento 2248272: 4.6 h × 1 GPU; job 2248323) | c2′: recall de la selección 0.872 frente a 0.873; top-500 propio 0.560 frente a 0.728; top-10 dentro de la fórmula 0.317 frente a 0.337 | 16 min de predicción + 9 min × 64 CPU | **sin ganancia**; peor que B entre fórmulas |
+| 11-24 | **Ronda 2: ensemble de 4 fencoders** (entrenamientos 2248329–31; selector 2248393; cadenas 2248394–95; evaluación 2248396) | c2′ dentro de la fórmula −0.003 [−0.024, +0.016]; ranker: c2′ −0.005 / −0.006 frente a la base justa, v3.2 −0.0014 [−0.0039, +0.0009] sustituido y −0.0019 [−0.0036, −0.0003] añadido | 5.5 h de GPU + ~5.5 h × 64 CPU | **sin ganancia (añadido: peor). Línea cerrada** |
 | 11-24 | **Medida (b), feature del ranker, modelo A** (cadenas 2248324, 2248325; evaluación 2248326) | c2′ −0.007 [−0.019, +0.005] sustituido y −0.008 [−0.018, +0.002] añadido, frente a la base justa; v3.2 −0.0013 y −0.0008 (IC cruzan 0) | 2 × 1.1 h + 24 min × 64 CPU | **sin ganancia**; cierra la ronda 1 |
 | 11-23 | **Medida (b), feature del ranker, modelo B** (cadenas 2248298 "añadido" y 2248299 "sustituido"; evaluación 2248301, semillas 0–2) | ver tabla "Medida (b)" | 2 × 1.7 h + 55 min × 64 CPU | **empate**: ningún IC > 0 frente a la base ni frente a la base justa |
 
@@ -169,3 +170,44 @@ Fuera de fold en holdout_v2 (honesta, G-frag-top100), c1 / c2 popular: 0.9177 / 
 - **Por qué:** conocer la fórmula mejora val_cos pero no el orden de los isómeros dentro de la fórmula (top-10 0.317–0.335 frente a 0.337 del ensemble), y entre fórmulas lo empeora.
 - **Coste total:** 6.3 h de GPU, ~9 h × 64 CPU.
 - **Veredicto:** ronda 1 sin ganancia. Ronda 2 (última): ensemble de 4 fencoders tipo B frente al ensemble de 4 augreg.
+
+## Ronda 2 — ensemble de 4 fencoders (11-24)
+
+Tres fencoders más con la receta de B, iniciados en augreg s2, s3 y s4 (jobs 2248329, 2248330, 2248331; 1.8 h × 1 GPU cada uno; val_cos 0.683–0.684 con fórmula). Ensemble E = media de las probabilidades de los 4 (`runs/{2248273,2248329,2248330,2248331}/fenc/best`), contra el ensemble augreg de 4: misma cantidad de modelos a cada lado.
+
+Medida (a) (job 2248393):
+
+| clase | scorer | recall de la selección | top-500 propio | rango de la verdad (mediana) | top-10 dentro de su fórmula | Δ top-10 dentro de fórmula vs ens4 [IC95] |
+|---|---|---|---|---|---|---|
+| c1 | augreg ens4 | 1.000 | 0.946 | 3 | 0.673 | — |
+| c1 | **fencoder E** | 1.000 | 0.918 | 4 | 0.690 | +0.016 [−0.008, +0.039] |
+| c1 | fencoder E + ens4 | 1.000 | 0.939 | 4 | 0.686 | +0.012 [+0.001, +0.026] |
+| c2′ | augreg ens4 | 0.873 | 0.728 | 31 | 0.337 | — |
+| c2′ | **fencoder E** | 0.872 | 0.623 | 74 | 0.333 | −0.003 [−0.024, +0.016] |
+| c2′ | fencoder E + ens4 | 0.873 | 0.695 | 38 | 0.340 | +0.003 [−0.012, +0.018] |
+| c2″ | augreg ens4 | 0.882 | 0.857 | 6 | 0.597 | — |
+| c2″ | **fencoder E** | 0.863 (−0.018 [−0.037, −0.002]) | 0.822 | 8 | 0.618 | +0.022 [+0.005, +0.040] |
+| c3 | augreg ens4 | 0.068 | 0.065 | 84 | 0.018 | — |
+| c3 | **fencoder E** | 0.067 | 0.055 | 209 | 0.020 | +0.002 [+0.000, +0.005] |
+
+Medida (b) (cadenas 2248394 "añadido" y 2248395 "sustituido"; evaluación 2248396), Δ pareado [IC95]:
+
+| variante | referencia | c1 | c2′ | c2″ | c3 | pesos v3.2 (sin c2 popular) |
+|---|---|---|---|---|---|---|
+| E sustituido | base | **−0.006 [−0.015, −0.000]** | −0.002 [−0.017, +0.013] | +0.002 [−0.019, +0.024] | −0.007 [−0.013, +0.000] | −0.0016 [−0.0042, +0.0010] |
+| E añadido | base | +0.003 [−0.002, +0.011] | −0.003 [−0.016, +0.011] | −0.010 [−0.031, +0.012] | **−0.014 [−0.022, −0.007]** | −0.0021 [−0.0045, +0.0004] |
+| E sustituido | base justa | −0.009 [−0.022, −0.000] | −0.005 [−0.018, +0.008] | +0.004 [−0.009, +0.018] | +0.002 [−0.005, +0.009] | −0.0014 [−0.0039, +0.0009] |
+| E añadido | base justa | −0.000 [−0.002, +0.001] | −0.006 [−0.017, +0.004] | −0.008 [−0.020, +0.004] | −0.006 [−0.011, −0.000] | **−0.0019 [−0.0036, −0.0003]** |
+
+MRR: E sustituido 0.9399 / 0.4380 / 0.5189 / 0.0851; E añadido 0.9484 / 0.4368 / 0.5067 / 0.0773. Fuera de fold (honesta), c1 / c2 popular: 0.9155 / 0.6103 (sustituido), 0.9170 / 0.6087 (añadido); base justa 0.9166 / 0.6125.
+
+Lectura: el ensemble mejora algo el orden dentro de la fórmula en c1 y c2″ (IC > 0 solo en c2″, que no decide, y en la mezcla de c1), nada en c2′, y eso no llega al ranker: sustituir empeora c1 (IC < 0) y añadir empeora c3 y la proyección v3.2 (IC < 0). c2 popular fuera de fold baja 0.002–0.004. Coste de la ronda: 5.5 h de GPU, ~5.5 h × 64 CPU; predecir con 4 modelos cuesta 4× (21 min por semilla en yuca para toda la ventana).
+
+## Cierre de la línea (11-24)
+
+**Cerrado tras dos rondas sin IC > 0: el encoder condicionado por la fórmula del candidato (un modelo iniciado en augreg, uno desde cero y un ensemble de 4) no mejora c1, c2′ ni la proyección v3.2 como selector ni como feature del ranker; conocer la fórmula sube val_cos (0.66 → 0.68) pero no ordena mejor los isómeros dentro de la fórmula y ordena peor entre fórmulas.**
+
+- No se usaron las semillas 3–4 (siguen reservadas), no se preparó zip y no se integró nada.
+- Quedan como artefactos: modelos en `runs/{2248272,2248273,2248329,2248330,2248331}/fenc/best`, evaluaciones en `runs/{2248301,2248326,2248396}/eval`, medidas de selector en `runs/{2248297,2248323,2248393}/recall`, rankers reentrenados en `runs/<cadena>/models`.
+- Subproducto útil para la cartera: la **base justa** (ranker reentrenado con el ensemble augreg, `runs/2248283/models/g_frag_top100`) empata con la base 0.320 (v3.2 −0.0002 [−0.0024, +0.0021]).
+- Sin resolver: la base da c2″ 0.5165 en mi evaluación frente a 0.519 en el tablero de la cartera.
