@@ -1,0 +1,74 @@
+{
+ "train": "/lustre/home/jcastro/casmi26/runs/2248347/topn",
+ "apply": "/lustre/home/jcastro/casmi26/runs/2248348/topn",
+ "rows": "all",
+ "train_cls": "3,5",
+ "dropped": [
+  "log_npmid",
+  "log_nsid",
+  "pop",
+  "pop_rel",
+  "rule_rank",
+  "rule_score"
+ ],
+ "n_molecules": 735,
+ "top_gain": [
+  [
+   "fs_score_rel",
+   56712.958114147186
+  ],
+  [
+   "fs_top5_rk",
+   33431.611057281494
+  ],
+  [
+   "in_coconut",
+   26219.46058511734
+  ],
+  [
+   "gen_rank",
+   11986.230334281921
+  ],
+  [
+   "fs_int_rel",
+   10575.38460111618
+  ],
+  [
+   "fs_score_rk",
+   7519.253962516785
+  ],
+  [
+   "fs_excess_rel",
+   6746.38734459877
+  ],
+  [
+   "nb_tani_max",
+   4636.791774272919
+  ],
+  [
+   "fs_nfrag",
+   4459.701951265335
+  ],
+  [
+   "analog_rel",
+   4298.601271867752
+  ],
+  [
+   "frac_same_formula",
+   3347.329503059387
+  ],
+  [
+   "nb_tani_top1",
+   3342.843196630478
+  ]
+ ],
+ "by_class": {
+  "c2": {
+   "n": 735,
+   "base": 0.8009968489560326,
+   "base_none": 0.9314026563006155,
+   "new": 0.549542403939256,
+   "new_none": 0.6306761275530344
+  }
+ }
+}

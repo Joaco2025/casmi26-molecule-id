@@ -1,6 +1,6 @@
 # Contexto para continuar en yuca
 
-Escrito el 2026-11-20 al cerrar la sesión del laptop; actualizado el 2026-11-21 al cerrar la Fase 2 (sección 9) y el 2026-11-23 con el estado de la Fase 3 (sección 10, **la más reciente: empieza por ahí**). Es la memoria de trabajo del proyecto: léelo completo antes de actuar.
+Escrito el 2026-11-20 al cerrar la sesión del laptop; actualizado el 2026-11-21 al cerrar la Fase 2 (sección 9) y el 2026-11-23 con el estado de la Fase 3 (sección 10) y el 2026-11-24 con la auditoría (sección 12, **la más reciente: empieza por ahí**). Es la memoria de trabajo del proyecto: léelo completo antes de actuar.
 
 ## 1. Quién, dónde, qué
 
@@ -249,3 +249,22 @@ Tablero y detalle: `reports/fase3_portfolio.md`. Esta sección solo guarda las d
 - **Decisión de la cartera tras el 0.310 (zona gris):** no se prepara el zip "COCONUT primero + juez/ICEBERG sobre los miembros" (medido en el arnés: c2′ 0.492 → 0.523, fusión `r8_members`); la vía del pool único de productos naturales queda cerrada. También cerrados el 11-23: encoders nuevos (ni como features ni como canal de selección), GLACIER, y re-rankers sobre el top-10 (c2′ +0.023 con c1 −0.003; ≈ +0.003 con pesos v3.2). Proyección honesta con lo que hay: ~0.32–0.33.
 - **Siguientes apuestas (requieren el OK del usuario por ser submissions o recursos nuevos):** diagnóstico de clase 3 (una submission cuya única diferencia sea la generación), canal de productos naturales como pool principal (LOTUS/NPAtlas serían recursos externos nuevos), y kernel con GPU para ICEBERG y el juez. Sin submission: juez con rank 1 bloqueado sobre la base nueva y más recall (el 12 % de c2′ que no está en la ventana de masa).
 - **Pendiente de leer:** GLACIER (job 2248124) y cadena B de 4 semillas (2248103).
+
+## 12. Auditoría (sesión "auditoría"; 2026-11-24) — **lo más reciente**
+
+Informe completo: `reports/auditoria_2026-11-24.md`. Aquí solo las decisiones y el hand-off.
+
+- **Hallazgo accionable:** el prefijo forzado de "hits de librería con coseno ≥ 0.8" (`casmi.ranker.assemble`, regla de la Fase 1 nunca re-medida) cuesta en todas las clases. Sin él, con el modelo de 0.320 y por la función real de inferencia: c1 +0.039, c2′ +0.028, c2″ +0.040, c3 +0.010 (s0–2); confirmado en las semillas reservadas (+0.037 / +0.019 / +0.036 / +0.010); c2 popular (v2h, en-muestra) 0.747 → 0.838; panel en dominio np2 0.792 → 0.924. c1 con ranker fuera de fold: +0.010.
+- **Interruptor:** `prior.json` del modelo, clave `"prefix"`: `"none"`, `"agree"` (prefijo solo si el top-1 del ranker está en él) o un coseno mínimo. Sin la clave, todo igual que antes (`casmi.gen_rank._gated_first`, commit f0fc07c).
+- **Panel np2** (nuevo, `data/artifacts/holdout_v31np_s{0,1,2}`; variante honesta `holdout_v31nph_s*`): las moléculas `enveda-np-examples` con todos sus espectros de librería ocultos. Es el único conjunto etiquetado en dominio (timsTOF, productos naturales) y el panel que usan los notebooks públicos. Sesgo conocido: verdades populares. En él estamos a la par del linaje público (0.63 sin popularidad y 0.73 con ella, con un ranker que no vio esas moléculas; público 0.61–0.73), así que **la brecha del LB no está en los scorers espectrales**.
+- **Descartado:** evidencia negativa de librería como regla dura (baja c1); pool único de productos naturales (otra vez).
+- **Palanca siguiente medida offline:** reentrenar el ranker con la mezcla v2h ∪ v3.1 y sin prefijo (c2′ +0.04 a +0.08 fuera de fold). Falta medir c2 popular.
+- **Salto grande pendiente de tu OK:** atlas ICEBERG de PubChem (espectros predichos para 91 M de estructuras con un modelo entrenado en NIST'23; permitido por el host en el hilo 745134 como librería, pertenencia y teacher). Recurso externo nuevo: no se ha tocado.
+
+#### Zip listo para la sesión de envíos
+
+| zip | modelo | qué es | estado | qué se espera |
+|---|---|---|---|---|
+| `runs/2248384/casmi26_submission_v2026-11-24-fase3e-noprefix.zip` (assets `kaggle/assets/v2026-11-24-fase3e-noprefix`) | `data/artifacts/ltr_gen_sel_v1_pop_top100_pfxnone` | **Candidato.** Único cambio frente a la de 0.320 (58792113): `prior.json` `{"prefix": "none"}`; la lista final ya no antepone los hits de librería, el ranker ordena todo | verificado: 458 tests en verde (2248386); `infer.py --local` con `prior: {'prefix': 'none'}`, `submission valid`, 0 WARNING, 587 s para las 400 visibles en 4 CPU (2248385); arnés por la función real s0–2 (2248371) y reservadas s3–4 (2248377). **Sin enviar** | ≈ **0.335–0.35** (pesos v3.2: +0.015 a +0.03; ruido sd ≈ 0.02). Cumple la regla de envío: IC > 0 en c1, c2′, c2″ y c3; c2 popular sube. Alternativa conservadora ya construida: `..._pfxagree` |
+
+Exportaciones con todas las features para experimentos offline de minutos (`scripts/ltr_offline_cv.py`, `scripts/ltr_transfer.py`, `scripts/lib_negative_evidence.py`, `scripts/np2_channels.py`): `runs/2248346/topn` (producción, v3.1 s0–4), `runs/2248347/topn` (base justa con ensemble augreg, v3.1 s0–4), `runs/2248348/topn` y `runs/2248344/topn` (panel np2).
