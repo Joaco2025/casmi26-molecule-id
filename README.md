@@ -268,7 +268,7 @@ el **lugar equivalente del 0.375**: los equipos con puntuación mayor, más uno,
 **Uso de IA.** Usamos Claude Code (Anthropic) como asistente de programación y de análisis:
 escribir código y pruebas (TDD), resumir el foro y los notebooks
 públicos para investigación (`research/`), y redactar informes. Las decisiones (qué probar, qué enviar, qué recursos
-externos usar) las tomó el equipo; las reglas que seguía el asistente están en `CLAUDE.md`.
+externos usar) las tomó el equipo.
 
 **Ideas y recursos de terceros.** Leímos los notebooks y el foro públicos (`research/analisis_notebooks.md`,
 `research/forum_digest.md`); de ahí salieron ideas como la propagación por análogos y la importancia de la

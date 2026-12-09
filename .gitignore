@@ -38,3 +38,15 @@ data/*.zip.descargado
 
 # material apartado para que el usuario lo revise y borre a mano
 _to_delete/
+
+# configuración y contexto de sesiones del asistente: se quedan en la máquina
+CLAUDE.md
+.claude/
+docs/context/
+docs/prompts/
+docs/superpowers/
+docs/vendor-skills.md
+docs/CONTEXTO_YUCA.md
+docs/slides/
+docs/slides-cortas/
+docs/glosario-corto.pdf

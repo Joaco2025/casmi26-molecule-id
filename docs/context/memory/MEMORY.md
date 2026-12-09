@@ -1,3 +1,0 @@
-- [CASMI26 project](project_casmi26.md) — competition context, deadline 2026-12-14, LB state, reproducibility rule, research/ files
-- [yuca remote machine](reference_yuca.md) — user runs heavy jobs on yuca via SSH; I prepare deploy/yuca bundle, never connect
-- [Kaggle official API only](feedback-kaggle-official-api.md) — scrape via kaggle CLI, not internal endpoints; paging quirks
