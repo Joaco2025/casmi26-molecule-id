@@ -16,6 +16,7 @@ Mapa del repositorio (estructura pedida por el curso):
 README.md            este reporte
 pyproject.toml       entorno (uv) con versiones fijas
 datos/descargar.py   descarga los datos con la API de Kaggle
+datos/descargar_modelos.py   descarga los modelos entrenados (dataset público de Kaggle)
 libretas/            01-exploracion · 02-validacion-y-linea-base · 03-modelos · 04-envio-final
 src/casmi/           funciones reutilizables: métrica, química, espectros, pool de candidatos,
                      ranker, LTR, encoder, validación, envío
@@ -290,23 +291,42 @@ Hay dos caminos. El **corto** usa los artefactos ya entrenados, publicados como 
 > el camino corto es exactamente el que produjo el envío del 0.375; el completo está documentado con los jobs tal como se corrieron,
 > pero no se ha vuelto a ejecutar de punta a punta.
 
-### Camino corto: del repositorio clonado a `submission.csv`
+### Qué se puede descargar y qué no
 
-Se necesita un token de Kaggle en `~/.kaggle/access_token` y haber aceptado las reglas de la competencia.
+| pieza | cómo se obtiene |
+|---|---|
+| Datos de la competencia (train, test) | `datos/descargar.py`; hay que unirse a la competencia en Kaggle y aceptar sus reglas |
+| **Modelos entrenados** (4 encoders, rankers, etapa de cabeza; 351 MB) | `datos/descargar_modelos.py`; dataset público [`jqnx25/casmi26-modelos-ens4-head`](https://www.kaggle.com/datasets/jqnx25/casmi26-modelos-ens4-head) |
+| PubChem y COCONUT | `scripts/download_external.sh` (públicos) |
+| Librería espectral, índice de análogos y pool de candidatos | **no se publican**; se reconstruyen con el camino completo |
+
+Las tres últimas piezas contienen o derivan de los datos de la competencia (la librería son los espectros de train;
+el pool marca qué estructuras vienen de train), y sus reglas (sección 4.b) no permiten redistribuirlos a quien no
+participa. Ya construidas están en datasets privados del equipo (`jqnx25/casmi26-gpu-assets-ens4-head`,
+`jqnx25/casmi26-iceberg-msg`). Quien no sea del equipo tiene dos opciones: unirse a la competencia y reconstruirlas
+con el camino completo, o esperar al cierre (2026-12-14), cuando revisaremos con las reglas del organizador si se
+pueden publicar completas.
+
+### Camino corto (equipo): del repositorio clonado a `submission.csv`
+
+Se necesita un token de Kaggle en `~/.kaggle/access_token`, haber aceptado las reglas de la competencia y acceso a
+los datasets privados del equipo.
 
 ```bash
-git clone <este repositorio> casmi26 && cd casmi26
+git clone https://github.com/Joaco2025/casmi26-molecule-id casmi26 && cd casmi26
 uv sync --all-extras                        # entorno con versiones fijas (pyproject.toml)
 uv run python datos/descargar.py            # train/test/sample_submission → data/
+uv run python datos/descargar_modelos.py    # modelos entrenados → data/modelos/ (público)
 uv run kaggle kernels push -p kaggle/inference_gpu_ens4_head      # corre el kernel final en Kaggle (2 GPU T4)
 uv run kaggle kernels status jqnx25/casmi26-gpu-infer-ens4-head   # esperar a "complete" (~1 h)
 uv run kaggle kernels output jqnx25/casmi26-gpu-infer-ens4-head -p salida   # salida/submission.csv
 ```
 
-El kernel usa los datasets `jqnx25/casmi26-gpu-assets-ens4-head` (código, librería, pool de candidatos, encoders,
-rankers y cabeza), `jqnx25/casmi26-iceberg-msg` (ICEBERG) y `jqnx25/casmi26-py312-cu124-wheels` (ruedas de PyTorch
-para correr sin internet). Qué debe decir el log para que el envío sea el bueno: `kaggle/inference_gpu_ens4_head/README.md`.
-Quien no sea `jqnx25` debe cambiar el `id` de `kernel-metadata.json` por su propio usuario.
+El kernel usa los datasets privados `jqnx25/casmi26-gpu-assets-ens4-head` (código, librería, pool de candidatos,
+encoders, rankers y cabeza), `jqnx25/casmi26-iceberg-msg` (ICEBERG) y `jqnx25/casmi26-py312-cu124-wheels` (ruedas de
+PyTorch para correr sin internet). Qué debe decir el log para que el envío sea el bueno:
+`kaggle/inference_gpu_ens4_head/README.md`. La salida de la corrida que hizo el envío de 0.375 se revisa en
+`libretas/04-envio-final.ipynb`.
 
 ### Camino completo: desde los datos crudos
 
