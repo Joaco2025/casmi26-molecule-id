@@ -35,3 +35,6 @@ data/*.zip.descargado
 .claude/skills/*
 !.claude/skills/yuca-hpc-ops/
 .claude/agents/
+
+# material apartado para que el usuario lo revise y borre a mano
+_to_delete/

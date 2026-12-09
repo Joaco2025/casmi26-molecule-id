@@ -115,6 +115,20 @@ def init_from_encoder(model: IsomerJudge, encoder_dir) -> int:
     return n
 
 
+def init_from_judge(model: IsomerJudge, judge_dir) -> int:
+    """Copy every tensor of a saved judge (scripts/train_judge.py --init-judge: fine-tuning); the architecture must
+    match (dropout may differ). Returns the number of tensors copied."""
+    src = torch.load(Path(judge_dir) / 'judge.pt', map_location='cpu', weights_only=True)
+    dst = model.state_dict()
+    if set(src) != set(dst):
+        raise ValueError(f'judge tensors differ: {sorted(set(src) ^ set(dst))[:5]}')
+    for k, v in src.items():
+        if dst[k].shape != v.shape:
+            raise ValueError(f'shape mismatch for {k}: {tuple(v.shape)} vs {tuple(dst[k].shape)}')
+    model.load_state_dict({k: v.to(dst[k].dtype) for k, v in src.items()})
+    return len(src)
+
+
 def predict_scores(model: IsomerJudge, tok: dict, fp: np.ndarray, ann: np.ndarray, batch: int = 64,
                    device='cpu') -> np.ndarray:
     """(b, c) float32 scores in inference mode. `tok` numpy token arrays of b spectra, `fp` (b, c, n_bits) or

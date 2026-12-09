@@ -1,0 +1,132 @@
+<title>Arranque de research CASMI26</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+/* Layout: una columna de lectura (~68ch): mensaje de bienvenida, luego el prompt del agente en un bloque copiable. */
+:root {
+  --bg: #f6f7f5; --surface: #ffffff; --fg: #1b1f1d; --muted: #5b625e; --line: #d9dedb;
+  --accent: #1f6f5c; --accent-soft: #e2efe9; --warn: #a3401f; --warn-soft: #f6e4dc;
+  --code-bg: #eef1ef;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131715; --surface: #1b201e; --fg: #e6ebe8; --muted: #9aa49f; --line: #2e3532;
+    --accent: #6fc3a8; --accent-soft: #1d3029; --warn: #f0957a; --warn-soft: #3a231b; --code-bg: #171c1a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131715; --surface: #1b201e; --fg: #e6ebe8; --muted: #9aa49f; --line: #2e3532;
+  --accent: #6fc3a8; --accent-soft: #1d3029; --warn: #f0957a; --warn-soft: #3a231b; --code-bg: #171c1a; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.6; }
+.wrap { max-width: 46rem; margin: 0 auto; padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2 { text-wrap: balance; line-height: 1.25; font-family: var(--font-display); }
+h1 { font-size: 2.1rem; margin: 0 0 .5rem; }
+h2 { font-size: 1.45rem; margin: 2.6rem 0 .8rem; }
+p, ul, ol { margin: 0 0 .9rem; }
+ul, ol { padding-left: 1.3rem; }
+li { margin-bottom: .35rem; }
+.lede { color: var(--muted); font-size: 1.05rem; }
+.eyebrow { font-family: var(--font-mono); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: .4rem; }
+code { font-family: var(--font-mono); font-size: .88em; }
+.steps { list-style: none; padding: 0; display: grid; gap: .8rem; counter-reset: s; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 2rem 1fr; gap: .6rem; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: .9rem 1rem; margin: 0; }
+.steps li::before { content: counter(s); font-family: var(--font-mono); font-weight: 500; color: var(--accent); font-size: 1.1rem; }
+.steps li > div { min-width: 0; }
+.rules { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: .8rem 1rem; border-radius: 0 4px 4px 0; }
+.rules ul { margin: 0; }
+.prompt-box { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.prompt-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; padding: .55rem .8rem; border-bottom: 1px solid var(--line); }
+.prompt-bar span { font-family: var(--font-mono); font-size: .8rem; color: var(--muted); }
+button { font: 500 .85rem var(--font-body); color: var(--bg); background: var(--accent); border: 0; border-radius: 4px; padding: .4rem .85rem; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+pre { margin: 0; padding: 1rem; background: var(--code-bg); overflow-x: auto; white-space: pre-wrap; word-break: break-word; font: .84rem/1.55 var(--font-mono); color: var(--fg); max-height: 34rem; overflow-y: auto; }
+.note { font-size: .9rem; color: var(--muted); }
+</style>
+
+<div class="wrap">
+  <div class="eyebrow">Enveda CASMI 2026 · nuevo miembro</div>
+  <h1>Arranque de research CASMI26</h1>
+  <p class="lede">¡Bienvenido! Tu rol en el equipo es investigar: traernos el conocimiento técnico que nos falta para decidir qué probar antes del cierre del <b>14 de diciembre</b>. No necesitas acceso al clúster.</p>
+
+  <h2>Qué hacer</h2>
+  <ol class="steps">
+    <li><div><b>Sigue la agenda.</b> En la página <i>Agenda de research CASMI26</i> hay 6 tareas en orden de prioridad, cada una con su entregable y su fecha. La primera es leer el foro y los notebooks públicos a partir del 19 de noviembre; la primera entrega es el 1 de diciembre.</div></li>
+    <li><div><b>Además, revisa la literatura científica del tema:</b> identificación de moléculas a partir de espectros MS/MS, modelos que predicen el espectro a partir de la estructura, generación de estructuras nuevas (<i>de novo</i>), cómo distinguir isómeros y cómo transferir modelos entre instrumentos (timsTOF contra Orbitrap/QTOF).</div></li>
+    <li><div><b>Pon a un agente de IA a hacer la búsqueda pesada</b> (Claude con búsqueda web o deep research). Más abajo está el prompt para dárselo. Revisa lo que te entregue: abre los papers que marque como más relevantes y confirma que los números y los links son reales antes de mandárnoslo.</div></li>
+    <li><div><b>Entrega:</b> un Markdown por tarea, más uno de papers, a jcastro. Si algo es urgente (un cambio de reglas, un fallo del host), avisa en el momento.</div></li>
+  </ol>
+
+  <h2>Reglas que no se negocian</h2>
+  <div class="rules">
+    <ul>
+      <li><b>NIST está prohibido</b>, y también todo lo que derive de NIST.</li>
+      <li><b>No se usan pesos, tablas ni intermedios de otros participantes.</b> Las ideas sí, porque las reimplementamos nosotros.</li>
+      <li>No descargues recursos para el equipo ni envíes submissions. <b>Tú propones y jcastro decide.</b></li>
+    </ul>
+  </div>
+
+  <h2>Prompt para tu agente</h2>
+  <p class="note">Cópialo tal cual. Si tu agente puede leer la agenda (link o texto pegado), agrégasela también.</p>
+  <div class="prompt-box">
+    <div class="prompt-bar"><span>prompt · bibliografía comentada</span><button type="button" id="copy">Copiar prompt</button></div>
+<pre id="prompt">Eres mi asistente de investigación para un concurso de Kaggle: "Enveda CASMI 2026 — molecule identification from mass spectra". Responde en español.
+
+## El problema
+- Entrada: espectros MS/MS en modo positivo de una molécula desconocida, medidos en un Bruker timsTOF (CID con rampa de energía de colisión acoplada a la movilidad iónica).
+- Salida: hasta 25 estructuras candidatas (SMILES) ordenadas.
+- Métrica: MRR@25 comparando por InChIKey de 14 caracteres (ignora la estereoquímica), con tautómeros canonicalizados. Un acierto en el puesto 1 vale 1, en el 2 vale 0.5 y en el 5 vale 0.2.
+- El test oculto tiene ~400 moléculas, sobre todo productos naturales, en tres clases:
+  - Clase 1: hay espectros públicos de la molécula. Ya la resolvemos casi perfecto.
+  - Clase 2: la molécula está en PubChem o COCONUT, pero no tiene espectro público. Casi todo el error son isómeros con la misma fórmula: acertamos la fórmula y elegimos el isómero equivocado.
+  - Clase 3: estructura nueva, que no está en ninguna base. Nadie ha demostrado ganar puntos aquí. La comunidad estima que es el 39–52 % del test.
+- Lo que ya usamos: un ranker LightGBM LambdaRank sobre candidatos de PubChem y COCONUT, un encoder espectro→huella, y los modelos de fragmentación ICEBERG y GLACIER (ms-pred, checkpoints de MassSpecGym) para reordenar.
+- Lo que ya sabemos que NO funciona: rerankear con LLMs; afinar ICEBERG con espectros timsTOF (empeoró el resultado en productos naturales); premiar candidatos por aparecer en bases curadas.
+- Restricciones del concurso: NIST y todo lo derivado de NIST están prohibidos. Todo modelo tiene que poder reentrenarse con código público y datos públicos permitidos. La inferencia corre en un kernel de Kaggle con 2 GPU T4 y un límite de ~9 h.
+
+## Tu tarea
+Arma una bibliografía comentada de papers de 2022–2026 (y clásicos anteriores solo si siguen siendo la referencia) sobre:
+1. Generación de novo y edición de análogos a partir de MS/MS: por ejemplo MIST, MolForge, DiffMS, MADGEN, MS-BART, MSNovelist, FRIGID, y lo más reciente que encuentres.
+2. Modelos forward (estructura → espectro) y su uso para rankear candidatos: ICEBERG, GLACIER, FraGNNet, FIORA, CFM-ID, MassFormer, etc.
+3. Separación de isómeros con la misma fórmula: features de fragmentos, pérdidas neutras diagnósticas, jueces por pares, y glicósidos y flavonoides en particular.
+4. Transferencia entre instrumentos: timsTOF frente a Orbitrap/QTOF, normalización de energía de colisión, transformación de intensidades.
+5. Modelos fundacionales de espectros y similitud espectral: DreaMS, MS2DeepScore, Spec2Vec, entropía espectral.
+6. Benchmarks y lecciones: MassSpecGym, los CASMI anteriores (qué hicieron los ganadores) y cómo calibrar la confianza o abstenerse al proponer un candidato generado.
+7. Fusión de rankings y ensambles para recuperación de candidatos: rank fusion recíproca y similares.
+
+## Por cada paper, entrega
+- Cita completa y link verificable (DOI, arXiv o repo).
+- Una frase con la idea central.
+- Números reportados, idealmente en MassSpecGym: top-1, top-k, Tanimoto, MCES. Indica en qué split.
+- Código: ¿es público?, ¿qué licencia tiene?, ¿incluye el script de entrenamiento?
+- Datos de entrenamiento: ¿usa NIST? Si sí, márcalo en rojo: no lo podemos usar.
+- Cómputo: GPU necesaria y tiempo de inferencia por molécula, si lo reportan.
+- Relevancia para nosotros (clase 1, 2 o 3), qué experimento concreto sugiere y cómo lo mediríamos.
+- Tu confianza (alta, media o baja) y si los números vienen del propio paper o de terceros.
+
+## Reglas para ti
+- No inventes papers, números ni links. Si no puedes verificar algo, escribe "no verificado". Prefiero 15 papers reales y bien leídos a 40 dudosos.
+- Separa lo que el paper mide de lo que el paper especula.
+- Termina con un top 5 de ideas accionables antes del 14 de diciembre, ordenadas por (ganancia esperada × probabilidad) ÷ costo, y explica por qué en una línea cada una.
+- Formato: Markdown, con una tabla resumen al inicio y las fichas por paper después.</pre>
+  </div>
+</div>
+
+<script>
+document.getElementById('copy').addEventListener('click', function () {
+  var btn = this, text = document.getElementById('prompt').textContent;
+  function selectFallback() {
+    var r = document.createRange(); r.selectNodeContents(document.getElementById('prompt'));
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    btn.textContent = 'Seleccionado: usa Ctrl+C';
+  }
+  try {
+    navigator.clipboard.writeText(text).then(function () { btn.textContent = 'Copiado'; }, selectFallback);
+  } catch (e) { selectFallback(); }
+  setTimeout(function () { btn.textContent = 'Copiar prompt'; }, 2500);
+});
+</script>

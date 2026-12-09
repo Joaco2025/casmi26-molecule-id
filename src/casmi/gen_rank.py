@@ -27,6 +27,14 @@ SELECT = (lambda s: (int(s[0]), int(s[1]), bool(int(s[2]))) if len(s) == 3 else 
 MOL_COLS = ['nb_n', 'nb_mcos_max', 'nb_mcos_mean', 'n_pool', 'is_pos', 'n_spectra', 'adduct_code']
 POOL_ONLY_NAN = ['pop', 'log_nsid', 'log_npmid', 'in_coconut', 'rule_score']
 N_RULE, N_ENC, N_ANALOG, N_FORMULAS = 10, 5, 10, 3
+# ICEBERG stage (casmi.iceberg_stage): when set to a directory, score_order appends one JSON line per molecule with
+# the gated library prefix and the first DUMP_ROWS scored rows in ranker order (+ scores) to <dir>/dump_<pid>.jsonl.
+# The forked ranking workers inherit it. None = no dump (default).
+DUMP_DIR = os.environ.get("CASMI_ICEBERG_DUMP") or None
+DUMP_ROWS = 60
+# Head stage (casmi.head_stage): when set to a list of columns, every dump record also carries 'feat' ({column: values
+# of the dumped rows}, columns absent from the frame skipped) and 'formula'. None = the plain four-key record (default).
+DUMP_FEATURES = None
 
 
 def _formula(smi):
@@ -114,8 +122,12 @@ def pool_gen_frame(frame: pd.DataFrame, neigh, group, k: int, enc_probs, exclude
     attrs['n_gen'] = generated rows. A generated candidate with an excluded identity stays (not from the pool)."""
     from casmi.ltr import add_relative, encoder_features   # lazy: lightgbm only inside the worker
     if SELECT is not None:   # models trained on a casmi.select selection: same rows first, then the usual k cut
-        from casmi.select import select_rows
-        frame, _ = select_rows(frame, enc_probs, *SELECT)
+        from casmi.select import select_rows, total_for
+        n_rule, n_total, coco = SELECT
+        total = total_for(group, n_total)
+        frame, n_sel = select_rows(frame, enc_probs, n_rule, total, coco)
+        if total != n_total:   # single-mode switch (casmi.select.SINGLE_MODE_TOTAL): score the whole selection
+            k = max(int(k), int(n_sel))
     head = frame.iloc[:k].copy()
     if enc_probs is not None and len(head):
         fps = frame.attrs['fps']
@@ -383,18 +395,93 @@ def _gated_first(first, df, scores, model) -> list:
         return first
 
 
+PLACEHOLDER = ['C']   # a valid guess that can never be a truth (the pool starts at 150 Da)
+
+
+def _answered(first, df, scores, model, out) -> list:
+    """Partition diagnostic (prior.json "answer_if"): the list `out` is kept only for the molecules of one side of
+    a binary property that is computable at inference, and replaced by PLACEHOLDER for the others, so the score of
+    the submission is exactly the contribution of that side. "lib_hit" / "no_lib_hit": the molecule has (has not) a
+    library hit above tau (`first`, before any prefix gate); "top1_coconut" / "top1_not_coconut": the ranker's best
+    row is (is not) a COCONUT member; "top1_generated" / "top1_not_generated": that row is (is not) a generated
+    candidate. Several properties joined by "&" must all hold (e.g. "no_lib_hit&top1_coconut" splits the side
+    without a library hit). Without the key, or with an unknown part, nothing changes; never raises."""
+    pol = (getattr(model, "prior", None) or {}).get("answer_if")
+    if not pol:
+        return out
+    try:
+        keep = True
+        for part in (p.strip() for p in str(pol).split("&")):
+            if part in ("lib_hit", "no_lib_hit"):
+                ok = bool(list(first)) == (part == "lib_hit")
+            elif part in ("top1_coconut", "top1_not_coconut", "top1_generated", "top1_not_generated"):
+                top = int(np.lexsort((df["rule_rank"].to_numpy(float), -np.asarray(scores, float)))[0])
+                col = "in_coconut" if "coconut" in part else "is_generated"
+                ok = (float(np.nan_to_num(df[col].iat[top])) > 0) == ("_not_" not in part)
+            else:
+                return out
+            keep = keep and ok
+    except Exception:   # noqa: BLE001
+        return out
+    return out if keep else list(PLACEHOLDER)
+
+
+def _dump_head(gated, df, scores, group, out) -> list:
+    """`out` unchanged. With DUMP_DIR set, appends {molecule_id, first, smiles, score} (the first DUMP_ROWS scored rows
+    in the tie-break order of casmi.ltr.rerank) for the ICEBERG stage. Never raises; a placeholder list (partition
+    diagnostic) is not dumped."""
+    if not DUMP_DIR or out == PLACEHOLDER:
+        return out
+    try:
+        import json
+        mid = group['molecule_id'].iloc[0]
+        s = np.asarray(scores, float)
+        order = np.lexsort((df['rule_rank'].to_numpy(float), -s))[:DUMP_ROWS]
+        rec = {'molecule_id': str(mid), 'first': [str(x) for x in gated],
+               'smiles': [str(x) for x in df['smiles'].to_numpy()[order]], 'score': [float(x) for x in s[order]]}
+        if DUMP_FEATURES:   # head stage: production features of the dumped rows (same order as smiles)
+            rec['feat'] = {c: [float(x) for x in df[c].to_numpy(float)[order]] for c in DUMP_FEATURES if c in df.columns}
+            if 'formula' in df.columns:
+                rec['formula'] = [x if isinstance(x, str) else None for x in df['formula'].to_numpy()[order]]
+        with open(os.path.join(DUMP_DIR, f'dump_{os.getpid()}.jsonl'), 'a') as fh:
+            fh.write(json.dumps(rec) + '\n')
+    except Exception:   # noqa: BLE001 - the dump must never cost a molecule
+        pass
+    return out
+
+
+def _with_twins(df, model):
+    """`df` after the identity-twin evidence merge of the model (model.twins = its twins.json, casmi.twins); `df`
+    itself without it. A failure keeps the unmerged rows (logged), so a molecule never fails because of the merge."""
+    cfg = getattr(model, 'twins', None)
+    if not cfg:
+        return df
+    try:
+        from casmi.twins import merge_molecule
+        return merge_molecule(df, cfg)
+    except Exception as exc:   # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning('twins merge failed (%s: %s): unmerged rows', type(exc).__name__, exc)
+        return df
+
+
 def score_order(first, both: pd.DataFrame, group, model) -> list:
     """Order of `both` by `model`. A model with .frag (its frag.json) first gets the fragment features (top-N by
-    .topn when set); if that step fails the order of the first-stage ranker .topn is returned (else it raises)."""
+    .topn when set); if that step fails the order of the first-stage ranker .topn is returned (else it raises).
+    A model with .twins (its twins.json) scores the rows after the identity-twin merge (casmi.twins), applied after
+    the fragment stage: the first-stage top-N is chosen on the unmerged rows, as in the exports it was trained on."""
     frag = getattr(model, 'frag', None)
     if not frag:
+        both = _with_twins(both, model)
         sc = _with_prior(both, _with_judge(both, group, model.predict(both), model), model)
-        return order_from_scores(_gated_first(first, both, sc, model), both, sc)
+        gated = _gated_first(first, both, sc, model)
+        return _dump_head(gated, both, sc, group, _answered(first, both, sc, model, order_from_scores(gated, both, sc)))
     topn = getattr(model, 'topn', None)
     try:
-        df = apply_frag(both, group, frag, topn, getattr(model, 'scorer', None))
+        df = _with_twins(apply_frag(both, group, frag, topn, getattr(model, 'scorer', None)), model)
         sc = _with_prior(df, _with_judge(df, group, model.predict(df), model), model)
-        return order_from_scores(_gated_first(first, df, sc, model), df, sc)
+        gated = _gated_first(first, df, sc, model)
+        return _dump_head(gated, df, sc, group, _answered(first, df, sc, model, order_from_scores(gated, df, sc)))
     except Exception as exc:   # noqa: BLE001
         import logging
         logging.getLogger(__name__).warning('fragment stage failed (%s: %s): first-stage order', type(exc).__name__, exc)
@@ -465,4 +552,8 @@ def load_gen_model(directory, loader=None):
     model.topn = loader(d / 'topn_ranker') if (d / 'topn_ranker' / 'features.json').is_file() else None
     model.judge = read_judge_config(d)
     model.prior = read_prior_config(d)
+    from casmi import sidefeat
+    model.side = sidefeat.load(d)             # side.parquet of the model (casmi.sidefeat); absent: deactivated
+    from casmi.twins import read_twins_config
+    model.twins = read_twins_config(d)        # twins.json (casmi.twins); absent: no identity-twin merge
     return model

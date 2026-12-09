@@ -215,3 +215,86 @@ def modified_cosine_bound(mz_a, it_a, prec_a, mz_b, it_b, prec_b, tol: float = 0
     mz_b, it_b = _sorted64(mz_b, it_b)
     s, n = _match_upper_bound(mz_a, it_a, mz_b, it_b, float(prec_a) - float(prec_b), tol)
     return float(s), int(n)
+
+
+def clean_peaks_raw(mz, it, precursor_mz: float, top_n: int = 256, min_rel: float = 0.002):
+    """The filter of clean_peaks (finite, > 0, <= precursor + 2, >= min_rel * max, top_n by intensity), sorted by
+    m/z, but raw intensities scaled to sum 1 (no square root): the input of entropy_similarity."""
+    mz = np.asarray(mz, dtype=np.float64).ravel()
+    it = np.asarray(it, dtype=np.float64).ravel()
+    n = min(mz.size, it.size)
+    mz, it = mz[:n], it[:n]
+    keep = np.isfinite(mz) & np.isfinite(it) & (it > 0) & (mz <= precursor_mz + 2.0)
+    mz, it = mz[keep], it[keep]
+    if mz.size:
+        keep = it >= min_rel * it.max()
+        mz, it = mz[keep], it[keep]
+    if mz.size > top_n:
+        top = np.argsort(it)[-top_n:]
+        mz, it = mz[top], it[top]
+    if mz.size == 0:
+        return np.empty(0, np.float64), np.empty(0, np.float64)
+    order = np.argsort(mz)
+    mz, it = mz[order], it[order]
+    return mz, it / it.sum()
+
+
+def entropy_weight(p):
+    """Entropy weighting of Li et al. (2021, Nat. Methods 18:1524): with spectral entropy S < 3, intensities are
+    raised to 0.25 + 0.25 S and renormalised to sum 1; otherwise unchanged."""
+    p = np.asarray(p, np.float64)
+    if p.size == 0:
+        return p
+    p = p / p.sum()
+    nz = p[p > 0]
+    s = float(-(nz * np.log(nz)).sum())
+    if s < 3.0:
+        p = p ** (0.25 + 0.25 * s)
+        p = p / p.sum()
+    return p
+
+
+@numba.njit(cache=False)
+def _entropy_match(mz_a, p_a, mz_b, p_b, tol):
+    """Entropy similarity of two spectra whose intensities sum to 1: one-to-one greedy matching (largest product
+    first) within tol, each matched pair adds ((a+b) ln(a+b) - a ln a - b ln b) / (2 ln 2); unmatched peaks add 0.
+    Equals 1 - (2 S(M) - S(A) - S(B)) / ln 4 when the matching is the peak merge."""
+    na, nb = mz_a.size, mz_b.size
+    if na == 0 or nb == 0:
+        return 0.0, 0
+    cap = _count_pairs(mz_a, mz_b, 0.0, tol)
+    if cap == 0:
+        return 0.0, 0
+    pa = np.empty(cap, np.int64)
+    pb = np.empty(cap, np.int64)
+    pw = np.empty(cap, np.float64)
+    k = _collect_pairs(mz_a, p_a, mz_b, p_b, 0.0, tol, pa, pb, pw, 0)
+    order = np.argsort(-pw[:k])
+    used_a = np.zeros(na, np.bool_)
+    used_b = np.zeros(nb, np.bool_)
+    total = 0.0
+    matched = 0
+    for t in range(k):
+        q = order[t]
+        i, j = pa[q], pb[q]
+        if not used_a[i] and not used_b[j]:
+            used_a[i] = True
+            used_b[j] = True
+            a, b = p_a[i], p_b[j]
+            if a > 0 and b > 0:
+                total += (a + b) * np.log(a + b) - a * np.log(a) - b * np.log(b)
+            matched += 1
+    return total / (2.0 * np.log(2.0)), matched
+
+
+def entropy_similarity(mz_a, it_a, mz_b, it_b, tol: float = 0.01, weighted: bool = True):
+    """(similarity, matched peaks) of two spectra (m/z any order, intensities >= 0, any scale): intensities scaled
+    to sum 1, entropy-weighted when `weighted`, then _entropy_match."""
+    mz_a, it_a = _sorted64(mz_a, it_a)
+    mz_b, it_b = _sorted64(mz_b, it_b)
+    if mz_a.size == 0 or mz_b.size == 0 or it_a.sum() <= 0 or it_b.sum() <= 0:
+        return 0.0, 0
+    pa = entropy_weight(it_a) if weighted else it_a / it_a.sum()
+    pb = entropy_weight(it_b) if weighted else it_b / it_b.sum()
+    s, n = _entropy_match(mz_a, pa, mz_b, pb, tol)
+    return float(s), int(n)

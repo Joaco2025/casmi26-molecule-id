@@ -60,6 +60,53 @@ def iter_msp(lines):
         yield rec
 
 
+_MGF_KEYS = {'organism': 'library', 'source_instrument': 'instrument_type'}
+
+
+def _mgf_adduct(name, ionmode):
+    """GNPS mgf has no adduct field: it is the last token of NAME ('Caffeine M+H'); the charge sign is IONMODE's."""
+    tok = (name or '').split()[-1] if (name or '').split() else ''
+    if tok.startswith('['):
+        return tok
+    if not tok.startswith('M'):
+        return None
+    return f'[{tok}]' + ('-' if (ionmode or '').lower().startswith('neg') else '+')
+
+
+def iter_mgf(lines):
+    """Records of an mgf stream (GNPS export) as iter_msp-style dicts: lower-cased keys, ORGANISM (the GNPS
+    sub-library) as 'library', SOURCE_INSTRUMENT as 'instrument_type', the adduct as 'precursor_type'."""
+    rec, mz, it, inside = {}, [], [], False
+    for raw in lines:
+        line = raw.strip()
+        if line == 'BEGIN IONS':
+            rec, mz, it, inside = {}, [], [], True
+            continue
+        if line == 'END IONS':
+            if inside:
+                rec['mz'], rec['intensity'] = np.array(mz, float), np.array(it, float)
+                rec.setdefault('precursor_type', _mgf_adduct(rec.get('name'), rec.get('ionmode')))
+                yield rec
+            inside = False
+            continue
+        if not inside or not line:
+            continue
+        if '=' in line and not line[0].isdigit():
+            key, _, val = line.partition('=')
+            key = key.strip().lower()
+            rec.setdefault(_MGF_KEYS.get(key, key), val.strip())
+            if key == 'adduct':
+                rec['precursor_type'] = val.strip()
+            continue
+        tok = line.split()
+        if len(tok) >= 2:
+            try:
+                m, w = float(tok[0]), float(tok[1])
+            except ValueError:
+                continue
+            mz.append(m); it.append(w)
+
+
 def normalize_adduct(a):
     if not isinstance(a, str):
         return None

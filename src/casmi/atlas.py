@@ -152,3 +152,22 @@ def fuse(base, sig, in_set, lam: float) -> np.ndarray:
     if ok.sum() >= 2 and sig[ok].std() > 0:
         out[ok] += lam * (sig[ok] - sig[ok].mean()) / sig[ok].std()
     return out
+
+
+def fuse_slots(base, sig, in_set, lam: float) -> np.ndarray:
+    """Row order (best first) where only the rows of `in_set` that have a prediction are re-ranked, by
+    z(base) + lam * z(signal) among themselves, inside the positions they hold in the base order. A row without a
+    prediction (not in the atlas, or withheld by its authors) keeps its base position: no evidence, no movement."""
+    base, sig, in_set = np.asarray(base, float), np.asarray(sig, float), np.asarray(in_set, bool)
+    order = np.argsort(-base, kind='stable')
+    cov = in_set & np.isfinite(sig)
+    if cov.sum() < 2:
+        return order
+
+    def z(x):
+        return (x - x.mean()) / x.std() if x.std() > 0 else np.zeros(len(x))
+    slots = np.flatnonzero(cov[order])
+    rows = order[slots]                                       # covered rows, in base order
+    out = order.copy()
+    out[slots] = rows[np.argsort(-(z(base[rows]) + lam * z(sig[rows])), kind='stable')]
+    return out

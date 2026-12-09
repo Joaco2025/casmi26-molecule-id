@@ -2,6 +2,7 @@
 
   train_judge.py --data runs/X/judge_data --library data/artifacts/library --out runs/$ID/judge --device cuda \
       [--init-encoder data/artifacts/encoder_augreg_v31_s1] [--d-model 512 --n-layers 6 --d-ff 2048]
+      [--init-judge runs/2248089/judge/best]   (fine-tuning a trained judge, e.g. on hard-negative lists)
 
 Each step takes `--batch` identities, one random spectrum of each, and scores its whole list (truth = candidate 0)
 with a softmax cross-entropy. Validation = identities with is_val (the encoder's split): scores are averaged over the
@@ -23,8 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from casmi.encoder_data import library_tokens  # noqa: E402
-from casmi.judge import (IsomerJudge, JudgeConfig, init_from_encoder, list_loss, save_judge,  # noqa: E402
-                         score_lists)
+from casmi.judge import (IsomerJudge, JudgeConfig, init_from_encoder, init_from_judge, list_loss,  # noqa: E402
+                         save_judge, score_lists)
 from casmi.judge_data import annotation_baseline, list_metrics  # noqa: E402
 from casmi.library import SpectralLibrary  # noqa: E402
 from train_encoder import Augment, _git_commit, augment_batch, lr_at  # noqa: E402
@@ -54,7 +55,7 @@ def mean_over_spectra(scores: np.ndarray, n_spec: np.ndarray) -> np.ndarray:
 
 
 def fit(d: dict, lib, cfg: JudgeConfig, out, epochs=15, batch=48, lr=2e-4, weight_decay=0.05, seed=0, device='cuda',
-        aug: Augment = None, init_encoder=None, max_steps=None, log_every=200, warmup=1000) -> dict:
+        aug: Augment = None, init_encoder=None, init_judge=None, max_steps=None, log_every=200, warmup=1000) -> dict:
     np.random.seed(seed)
     torch.manual_seed(seed)
     dev = torch.device(device)
@@ -66,6 +67,8 @@ def fit(d: dict, lib, cfg: JudgeConfig, out, epochs=15, batch=48, lr=2e-4, weigh
     n_cand_max = d['fp'].shape[1]
     model = IsomerJudge(cfg)
     copied = init_from_encoder(model, init_encoder) if init_encoder else 0
+    if init_judge:   # fine-tuning: every tensor of a trained judge
+        copied = init_from_judge(model, init_judge)
     model.to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     total = epochs * math.ceil(len(tr) / batch)
@@ -152,6 +155,7 @@ def fit(d: dict, lib, cfg: JudgeConfig, out, epochs=15, batch=48, lr=2e-4, weigh
         print('epoch ' + json.dumps(m), flush=True)
         meta = {'commit': _git_commit(), 'epoch': ep, 'epochs': epochs, 'metrics': m, 'baseline': base, 'seed': seed,
                 'aug': asdict(aug or Augment()), 'init_encoder': str(init_encoder) if init_encoder else None,
+                'init_judge': str(init_judge) if init_judge else None,
                 'train': {'batch': batch, 'lr': lr, 'weight_decay': weight_decay, 'lists': int(len(tr))}}
         if best is None or m['val_mrr'] > best['val_mrr']:
             best = m
@@ -180,6 +184,7 @@ def main():
     ap.add_argument('--warmup', type=int, default=1000)
     ap.add_argument('--limit-shards', type=int, default=0)
     ap.add_argument('--init-encoder', default=None)
+    ap.add_argument('--init-judge', default=None, help='dir of a trained judge to fine-tune (takes its architecture)')
     ap.add_argument('--d-model', type=int, default=256)
     ap.add_argument('--n-layers', type=int, default=4)
     ap.add_argument('--n-heads', type=int, default=8)
@@ -195,6 +200,9 @@ def main():
         raise SystemExit(f'{args.out} is not empty; refusing to overwrite')
     cfg = JudgeConfig(d_model=args.d_model, n_layers=args.n_layers, n_heads=args.n_heads, d_ff=args.d_ff,
                       dropout=args.dropout, cand_hidden=args.cand_hidden)
+    if args.init_judge:   # fine-tuning: the architecture of that judge (model flags ignored), dropout from --dropout
+        cfg = JudgeConfig.from_json(json.loads((Path(args.init_judge) / 'judge.json').read_text())['cfg'])
+        cfg.dropout = args.dropout
     aug = Augment(prec_jitter_mda=args.prec_jitter_mda, mz_jitter_ppm=args.mz_jitter_ppm,
                   peak_dropout=args.peak_dropout, intensity_noise=args.intensity_noise)
     t0 = time.time()
@@ -203,7 +211,8 @@ def main():
     print(f'cfg {cfg.to_json()} aug {json.dumps(asdict(aug))} lists {len(d["rows"])} loaded in {time.time() - t0:.0f}s',
           flush=True)
     fit(d, lib, cfg, args.out, epochs=args.epochs, batch=args.batch, lr=args.lr, weight_decay=args.weight_decay,
-        seed=args.seed, device=args.device, aug=aug, init_encoder=args.init_encoder, max_steps=args.max_steps,
+        seed=args.seed, device=args.device, aug=aug, init_encoder=args.init_encoder, init_judge=args.init_judge,
+        max_steps=args.max_steps,
         warmup=args.warmup)
 
 

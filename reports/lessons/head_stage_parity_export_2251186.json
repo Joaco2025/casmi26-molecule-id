@@ -1,0 +1,395 @@
+{
+ "model": "data/artifacts/ltr_gen_sel_v2_mix_r500_pfxnone",
+ "head": "data/artifacts/head_v1_iceonly",
+ "cfg": {
+  "K": 10,
+  "rule": "reorder",
+  "threshold": 1.4591235837443204,
+  "model": "model.txt",
+  "features": "features.json",
+  "rate_oof": 0.02,
+  "note": "leader changes only when conf (best non-leader minus leader score) > threshold; threshold = quantile 1-rate of the out-of-fold conf on harness seeds 0-2 (head_stage_oof.py oof)",
+  "model_path": "data/artifacts/head_v1_iceonly/model.txt"
+ },
+ "molecules": 400,
+ "records": 400,
+ "compared": 400,
+ "molecules_same_head_rows": 395,
+ "head_rows_inference": 3991,
+ "head_rows_offline": 3991,
+ "feature_diffs_on_same_rows": {
+  "rule_rank": {
+   "rows": 155,
+   "molecules": 31
+  },
+  "analog_rel": {
+   "rows": 27,
+   "molecules": 3
+  },
+  "nb_tani_max_rel": {
+   "rows": 37,
+   "molecules": 4
+  },
+  "enc_cos_rel": {
+   "rows": 69,
+   "molecules": 8
+  },
+  "enc_tani_rel": {
+   "rows": 69,
+   "molecules": 8
+  },
+  "gen_rank": {
+   "rows": 37,
+   "molecules": 9
+  },
+  "fs_int": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_sqrt": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_peaks": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_top5": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_score": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_pen": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_decoy": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_excess": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_nfrag": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "fs_int_rel": {
+   "rows": 62,
+   "molecules": 10
+  },
+  "fs_sqrt_rel": {
+   "rows": 62,
+   "molecules": 10
+  },
+  "fs_top5_rel": {
+   "rows": 23,
+   "molecules": 7
+  },
+  "fs_score_rel": {
+   "rows": 65,
+   "molecules": 12
+  },
+  "fs_excess_rel": {
+   "rows": 102,
+   "molecules": 14
+  },
+  "fs_int_rk": {
+   "rows": 250,
+   "molecules": 44
+  },
+  "fs_sqrt_rk": {
+   "rows": 233,
+   "molecules": 43
+  },
+  "fs_top5_rk": {
+   "rows": 162,
+   "molecules": 33
+  },
+  "fs_score_rk": {
+   "rows": 263,
+   "molecules": 45
+  },
+  "fs_excess_rk": {
+   "rows": 288,
+   "molecules": 47
+  },
+  "gap_next": {
+   "rows": 5,
+   "molecules": 5
+  },
+  "cv_z": {
+   "rows": 31,
+   "molecules": 5
+  },
+  "cv_soft": {
+   "rows": 31,
+   "molecules": 5
+  },
+  "ice_ncov": {
+   "rows": 7,
+   "molecules": 1
+  },
+  "ice_z": {
+   "rows": 7,
+   "molecules": 1
+  },
+  "ice_hrank": {
+   "rows": 7,
+   "molecules": 1
+  },
+  "enc_cos_hz": {
+   "rows": 31,
+   "molecules": 5
+  },
+  "fs_score_hz": {
+   "rows": 83,
+   "molecules": 10
+  },
+  "pop_hz": {
+   "rows": 16,
+   "molecules": 3
+  },
+  "analog_score_hz": {
+   "rows": 19,
+   "molecules": 3
+  },
+  "n_same_formula_head": {
+   "rows": 4,
+   "molecules": 2
+  },
+  "d_fs_score": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "d_fs_int": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "d_fs_excess": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "d_fs_decoy": {
+   "rows": 13,
+   "molecules": 6
+  },
+  "d_ice_z": {
+   "rows": 7,
+   "molecules": 1
+  }
+ },
+ "lists_identical": 382,
+ "leaders_identical": 400,
+ "lists_compared": 400,
+ "molecules_all_inputs_equal": 345,
+ "lists_identical_when_inputs_equal": 345,
+ "offline_features": "export",
+ "iceberg_stats": {
+  "molecules": 252,
+  "changed": 252,
+  "changed_top1": 0,
+  "mismatch": 0,
+  "no_scores": 148
+ },
+ "head_stats": {
+  "molecules": 400,
+  "leader_changes": 2,
+  "lists_changed": 391,
+  "ranks_moved": 3990,
+  "mismatch": 0,
+  "prefixed": 0,
+  "no_features": 0,
+  "with_ice": 252
+ },
+ "leader_changes_offline": 2,
+ "examples_list_diff": [
+  {
+   "molecule_id": "v2h|3|h2_0047",
+   "same_rows": true,
+   "got": [
+    "HRRAIHOSJIFLNS",
+    "APTFERIYNVGEPM",
+    "GLBNIGIHMJUSCH",
+    "YUPYCKHOCPEDLM",
+    "KNLMATHIRAIDLE"
+   ],
+   "off": [
+    "HRRAIHOSJIFLNS",
+    "APTFERIYNVGEPM",
+    "GLBNIGIHMJUSCH",
+    "YUPYCKHOCPEDLM",
+    "KNLMATHIRAIDLE"
+   ]
+  },
+  {
+   "molecule_id": "v31|4|h5_0169",
+   "same_rows": false,
+   "got": [
+    "OXBVVUPTVONEJO",
+    "DQUZAADVFQDHKJ",
+    "DTEBAJZTWHMPEF",
+    "ZCXSQININLIKTF",
+    "LTUYHLAKZVEOQP"
+   ],
+   "off": [
+    "OXBVVUPTVONEJO",
+    "DQUZAADVFQDHKJ",
+    "DTEBAJZTWHMPEF",
+    "LTUYHLAKZVEOQP",
+    "SBPVXHSRAHWDSN"
+   ]
+  },
+  {
+   "molecule_id": "v2h|3|h1_0183",
+   "same_rows": true,
+   "got": [
+    "UEDUENGHJMELGK",
+    "DRSKVOAJKLUMCL",
+    "PRRFBKXVIYXVGD",
+    "OKYNXBUWLXCLQG",
+    "FHVYYNOBRHJBNB"
+   ],
+   "off": [
+    "UEDUENGHJMELGK",
+    "DRSKVOAJKLUMCL",
+    "PRRFBKXVIYXVGD",
+    "OKYNXBUWLXCLQG",
+    "FHVYYNOBRHJBNB"
+   ]
+  },
+  {
+   "molecule_id": "v31|3|h3_0114",
+   "same_rows": false,
+   "got": [
+    "MRQVBTPSVJFXHV",
+    "XIBZAYAVBNYKJZ",
+    "FXQCPMRAMKQZJZ",
+    "VVTFCGGZDPVQLS",
+    "LZOGYATXUFQGGJ"
+   ],
+   "off": [
+    "MRQVBTPSVJFXHV",
+    "XIBZAYAVBNYKJZ",
+    "FXQCPMRAMKQZJZ",
+    "VVTFCGGZDPVQLS",
+    "PTWPZLIJAABDKV"
+   ]
+  },
+  {
+   "molecule_id": "v31|3|h1_0024",
+   "same_rows": true,
+   "got": [
+    "CJHYKSSBQRABTM",
+    "ZOUJKJNUAOXJGL",
+    "MLKQAGPAYHTNQQ",
+    "CUOZRGBQTOSWAY",
+    "LARPFJIXBULVPK"
+   ],
+   "off": [
+    "CJHYKSSBQRABTM",
+    "ZOUJKJNUAOXJGL",
+    "MLKQAGPAYHTNQQ",
+    "CUOZRGBQTOSWAY",
+    "LARPFJIXBULVPK"
+   ]
+  },
+  {
+   "molecule_id": "v31|4|h5_0170",
+   "same_rows": false,
+   "got": [
+    "GXXYAXHZBGPQTG",
+    "DNZHIZSBSSCHEK",
+    "AVYAQWMFKDUTIG",
+    "KETZSAADPAEGGP",
+    "GXNCBEHXBIEPPV"
+   ],
+   "off": [
+    "GXXYAXHZBGPQTG",
+    "DNZHIZSBSSCHEK",
+    "AVYAQWMFKDUTIG",
+    "KETZSAADPAEGGP",
+    "QUMRVMFEIXHZRU"
+   ]
+  },
+  {
+   "molecule_id": "v2h|3|h2_0042",
+   "same_rows": true,
+   "got": [
+    "BFRBGRATLDMPFZ",
+    "RPYHJEFMMXMMHG",
+    "PJUMXAYAXGFUBE",
+    "GMCGZPQYTRHQRU",
+    "JNVASJAUPSEUEW"
+   ],
+   "off": [
+    "BFRBGRATLDMPFZ",
+    "RPYHJEFMMXMMHG",
+    "GMCGZPQYTRHQRU",
+    "PJUMXAYAXGFUBE",
+    "JNVASJAUPSEUEW"
+   ]
+  },
+  {
+   "molecule_id": "v2h|4|h3_0048",
+   "same_rows": true,
+   "got": [
+    "ZESJDNWGTANZCC",
+    "DPWPTXIYEHDCNX",
+    "ZQGNZSWBCQGWAO",
+    "MRQKFXGELAJHMT",
+    "LLHJTPUSWARAGT"
+   ],
+   "off": [
+    "ZESJDNWGTANZCC",
+    "DPWPTXIYEHDCNX",
+    "ZQGNZSWBCQGWAO",
+    "MRQKFXGELAJHMT",
+    "VMIGDBZMMDNEBB"
+   ]
+  },
+  {
+   "molecule_id": "v2h|3|h1_0123",
+   "same_rows": true,
+   "got": [
+    "OGWKCGZFUXNPDA",
+    "UPEOTZQSPJAAIM",
+    "ZQVVHDKASDMIBO",
+    "JTXQOORWDLJELA",
+    "YPFULHWQVSDZNB"
+   ],
+   "off": [
+    "OGWKCGZFUXNPDA",
+    "UPEOTZQSPJAAIM",
+    "ZQVVHDKASDMIBO",
+    "JTXQOORWDLJELA",
+    "YPFULHWQVSDZNB"
+   ]
+  },
+  {
+   "molecule_id": "v2h|4|h2_0199",
+   "same_rows": false,
+   "got": [
+    "VGSIVJJQMWEKMV",
+    "ZHZMPGHVJPUJIR",
+    "JXUAEBMHMDKXHH",
+    "QVIWDCUKIZPUBD",
+    "CKYURZKKPIUWDA"
+   ],
+   "off": [
+    "VGSIVJJQMWEKMV",
+    "ZHZMPGHVJPUJIR",
+    "JXUAEBMHMDKXHH",
+    "QVIWDCUKIZPUBD",
+    "CKYURZKKPIUWDA"
+   ]
+  }
+ ],
+ "ranker_seconds_per_molecule": 13.769510363936424,
+ "wall_seconds": 370.11968994140625,
+ "head_stage_seconds": 0.9975976943969727
+}

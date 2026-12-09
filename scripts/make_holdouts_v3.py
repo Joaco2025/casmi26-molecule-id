@@ -213,19 +213,26 @@ def stage_build(args):
                'require_encoder_excluded': bool(args.require_encoder_excluded), 'target_n': len(tgt),
                'target_probs': {str(k): float(v) for k, v in probs.items()}, 'holdouts': {}}
     for seed, out in zip(args.seeds, outs):
+        if args.disjoint_seeds and args.n_c3 == 0 and args.n_c2q == 0 and not set(c2p_bins) - avoid:
+            print(f'class 2\' pool exhausted before {out}; stopping', flush=True)
+            break
         h = build_holdout_v3(lib.meta, args.train, np_iks, c2p_bins, probs, n_c2p=args.n_c2p, n_c3=args.n_c3,
                              seed=seed, avoid_iks=avoid, lib_fps=(fp_ik, fps), c3_neighbour_tanimoto=0.7,
-                             c2q_bins=c2q_bins, target_probs_q=probs_q, n_c2q=args.n_c2q)
+                             c2q_bins=c2q_bins, target_probs_q=probs_q, n_c2q=args.n_c2q,
+                             include_c1=not args.no_c1)
         h = honest_variant(h, fp_ik, fps, args.threshold, lib.meta[['row', 'ik']])
         h.save(out)
         q = h.queries
         mols = q.groupby('molecule_id').agg(cls=('cls', 'first'), smi=('truth_smiles', 'first'), n=('cls', 'size'))
         c5 = mols[mols['cls'] == 5]['smi'].map(identity)
+        if args.disjoint_seeds:   # later seeds never reuse this seed's class 2'/3 truths
+            avoid |= set(c5) | set(mols[mols['cls'] == 3]['smi'].map(identity))
         sel = cand.set_index('ik').reindex(c5.to_numpy())
         summary['holdouts'][str(out)] = {
             'per_class': mols.groupby('cls').size().to_dict(), 'spectra': int(len(q)),
             'spectra_per_molecule_mean': float(mols['n'].mean()), 'spectra_per_molecule_max': int(mols['n'].max()),
-            'c2p_pop_pct_median': float(sel['pop_pct'].median()), 'c2p_near_tani_median': float(sel['near_tani'].median())}
+            'c2p_pop_pct_median': float(sel['pop_pct'].median()), 'c2p_near_tani_median': float(sel['near_tani'].median()),
+            'c2p_bins': {str(k): int(v) for k, v in pd.Series(_bins(sel)).value_counts().sort_index().items()}}
         if cand_q is not None:
             c6 = mols[mols['cls'] == 6]['smi'].map(identity)
             sq = cand_q.set_index('ik').reindex(c6.to_numpy())
@@ -261,6 +268,8 @@ def main():
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--workers', type=int, default=16)
     ap.add_argument('--summary', default='reports/holdouts_v3_summary.json')
+    ap.add_argument('--no-c1', action='store_true', help="class 2'(+3) only holdouts (extra ranker training data)")
+    ap.add_argument('--disjoint-seeds', action='store_true', help="each seed avoids the class 2'/3 truths of earlier ones")
     args = ap.parse_args()
     {'bins': stage_bins, 'bins_q': stage_bins_q, 'build': stage_build}[args.stage](args)
 

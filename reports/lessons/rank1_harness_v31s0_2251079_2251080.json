@@ -1,0 +1,43 @@
+{
+ "a": "/lustre/home/jcastro/casmi26/runs/2251079/topn",
+ "b": "/lustre/home/jcastro/casmi26/runs/2251080/topn",
+ "n": 845,
+ "by_class": {
+  "c1": {
+   "n": 245,
+   "top1_changed": 0,
+   "top1_change_rate": 0.0,
+   "set_change_rate": 1.0,
+   "mrr_a_in_sample": 1.0,
+   "mrr_b_in_sample": 1.0
+  },
+  "c3": {
+   "n": 200,
+   "top1_changed": 44,
+   "top1_change_rate": 0.22,
+   "set_change_rate": 1.0,
+   "mrr_a_in_sample": 0.24967807630965524,
+   "mrr_b_in_sample": 0.2525631868131868
+  },
+  "c2p": {
+   "n": 200,
+   "top1_changed": 28,
+   "top1_change_rate": 0.14,
+   "set_change_rate": 0.98,
+   "mrr_a_in_sample": 0.7360211499027288,
+   "mrr_b_in_sample": 0.7629576023391813
+  },
+  "c2q": {
+   "n": 200,
+   "top1_changed": 26,
+   "top1_change_rate": 0.13,
+   "set_change_rate": 0.995,
+   "mrr_a_in_sample": 0.6620822055137845,
+   "mrr_b_in_sample": 0.6782285258601048
+  }
+ },
+ "all": {
+  "top1_change_rate": 0.11597633136094675,
+  "set_change_rate": 0.9940828402366864
+ }
+}

@@ -23,6 +23,8 @@ OUT="$ROOT/runs/${SLURM_JOB_ID:?}/glacier"
 export PYTHONPATH="$M/src" DGLBACKEND=pytorch MPLCONFIGDIR="$ROOT/runs/$SLURM_JOB_ID/mpl"
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 mkdir -p "$OUT" "$MPLCONFIGDIR"
+# multiprocessing sockets on node-local disk, not the Lustre /hpc/scratch default (it dropped them: 2250609, 2250696)
+export TMPDIR=$(mktemp -d "/tmp/casmi_${SLURM_JOB_ID}_XXXX")
 N=${SLURM_CPUS_PER_TASK:-8}
 echo "job=$SLURM_JOB_ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) topn=$TOPN prep=${PREP_ARGS:-}"
 # shellcheck disable=SC2086

@@ -1,0 +1,86 @@
+{
+ "prod_np2": {
+  "v2": {
+   "unseen": {
+    "n": 735,
+    "base_none": 0.9236472684311821,
+    "enc_cos": 0.28842924061710473,
+    "enc_tani": 0.28807371530531184,
+    "analog_score": 0.43433557809121587,
+    "fs_score": 0.12365074116418683,
+    "pop": 0.7723617689123456
+   },
+   "seen": {
+    "n": 0,
+    "base_none": null,
+    "enc_cos": null,
+    "enc_tani": null,
+    "analog_score": null,
+    "fs_score": null,
+    "pop": null
+   }
+  },
+  "v31": {
+   "unseen": {
+    "n": 735,
+    "base_none": 0.9236472684311821,
+    "enc_cos": 0.28842924061710473,
+    "enc_tani": 0.28807371530531184,
+    "analog_score": 0.43433557809121587,
+    "fs_score": 0.12365074116418683,
+    "pop": 0.7723617689123456
+   },
+   "seen": {
+    "n": 0,
+    "base_none": null,
+    "enc_cos": null,
+    "enc_tani": null,
+    "analog_score": null,
+    "fs_score": null,
+    "pop": null
+   }
+  }
+ },
+ "fair_np2": {
+  "v2": {
+   "unseen": {
+    "n": 735,
+    "base_none": 0.9314026563006155,
+    "enc_cos": 0.3565158409734533,
+    "enc_tani": 0.3526940405474652,
+    "analog_score": 0.4352595144405013,
+    "fs_score": 0.12236780939400706,
+    "pop": 0.7723617689123456
+   },
+   "seen": {
+    "n": 0,
+    "base_none": null,
+    "enc_cos": null,
+    "enc_tani": null,
+    "analog_score": null,
+    "fs_score": null,
+    "pop": null
+   }
+  },
+  "v31": {
+   "unseen": {
+    "n": 735,
+    "base_none": 0.9314026563006155,
+    "enc_cos": 0.3565158409734533,
+    "enc_tani": 0.3526940405474652,
+    "analog_score": 0.4352595144405013,
+    "fs_score": 0.12236780939400706,
+    "pop": 0.7723617689123456
+   },
+   "seen": {
+    "n": 0,
+    "base_none": null,
+    "enc_cos": null,
+    "enc_tani": null,
+    "analog_score": null,
+    "fs_score": null,
+    "pop": null
+   }
+  }
+ }
+}

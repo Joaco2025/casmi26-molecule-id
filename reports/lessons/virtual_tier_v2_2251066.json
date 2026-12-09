@@ -1,0 +1,385 @@
+{
+ "a": "v1=reports/lessons/virtual_tier_2251067.parquet",
+ "b": "v2=reports/lessons/virtual_tier_2251066.parquet",
+ "groups": {
+  "v2h_c2": {
+   "v1": {
+    "n": 1000,
+    "any": 0.643,
+    "strict": 0.54,
+    "strict_not_in_list": 0.046,
+    "union_list_strict": 0.969,
+    "win_median": 1484.5,
+    "win_p95": 9613.249999999987
+   },
+   "v2": {
+    "n": 1000,
+    "any": 0.672,
+    "strict": 0.57,
+    "strict_not_in_list": 0.05,
+    "union_list_strict": 0.973,
+    "win_median": 1920.0,
+    "win_p95": 11463.549999999997
+   },
+   "delta_strict": 0.029999999999999916,
+   "new_edit_hits": {
+    "n_gained": 31,
+    "n_lost": 1,
+    "edits_all": {
+     "demethoxy": 14,
+     "methoxy": 13,
+     "hydroxylate": 3,
+     "reduce_co": 2,
+     "decarboxyl": 2,
+     "caffeoyl": 1,
+     "degalloyl": 1,
+     "glc_c": 1,
+     "sulfate": 1,
+     "methylate": 1,
+     "rha": 1,
+     "malonyl": 1,
+     "coumaroyl": 1,
+     "deglycosylate": 1,
+     "dehydroxylate": 1,
+     "demethylate": 1,
+     "galloyl": 1,
+     "dehydrogenate": 1
+    },
+    "edits_new": {
+     "demethoxy": 14,
+     "methoxy": 13,
+     "reduce_co": 2,
+     "decarboxyl": 2,
+     "caffeoyl": 1,
+     "degalloyl": 1,
+     "glc_c": 1,
+     "sulfate": 1,
+     "malonyl": 1,
+     "coumaroyl": 1,
+     "galloyl": 1
+    },
+    "gained_with_a_new_edit": 31
+   }
+  },
+  "v2h_c3": {
+   "v1": {
+    "n": 1000,
+    "any": 0.64,
+    "strict": 0.53,
+    "strict_not_in_list": 0.317,
+    "union_list_strict": 0.611,
+    "win_median": 1427.0,
+    "win_p95": 9862.9
+   },
+   "v2": {
+    "n": 1000,
+    "any": 0.687,
+    "strict": 0.582,
+    "strict_not_in_list": 0.365,
+    "union_list_strict": 0.659,
+    "win_median": 1984.0,
+    "win_p95": 11330.799999999994
+   },
+   "delta_strict": 0.051999999999999935,
+   "new_edit_hits": {
+    "n_gained": 52,
+    "n_lost": 0,
+    "edits_all": {
+     "methoxy": 22,
+     "demethoxy": 15,
+     "demethylate": 4,
+     "reduce_co": 4,
+     "methylate": 3,
+     "benzoyl": 3,
+     "debenzoyl": 2,
+     "decarboxyl": 2,
+     "glucuronyl": 2,
+     "dehydrogenate": 1,
+     "coumaroyl": 1,
+     "decoumaroyl": 1,
+     "acetyl": 1,
+     "galloyl": 1,
+     "deprenyl_c": 1,
+     "feruloyl": 1,
+     "sulfate": 1,
+     "reduce": 1,
+     "dehydroxylate": 1,
+     "deglucuronyl": 1,
+     "penf": 1,
+     "malonyl": 1,
+     "deglycosylate": 1,
+     "glc": 1,
+     "hydroxylate": 1,
+     "oxidize_choh": 1,
+     "prenyl_c": 1
+    },
+    "edits_new": {
+     "methoxy": 22,
+     "demethoxy": 15,
+     "reduce_co": 4,
+     "benzoyl": 3,
+     "debenzoyl": 2,
+     "decarboxyl": 2,
+     "glucuronyl": 2,
+     "coumaroyl": 1,
+     "decoumaroyl": 1,
+     "galloyl": 1,
+     "deprenyl_c": 1,
+     "feruloyl": 1,
+     "sulfate": 1,
+     "deglucuronyl": 1,
+     "penf": 1,
+     "malonyl": 1,
+     "oxidize_choh": 1,
+     "prenyl_c": 1
+    },
+    "gained_with_a_new_edit": 52
+   }
+  },
+  "v31_c3": {
+   "v1": {
+    "n": 1000,
+    "any": 0.637,
+    "strict": 0.529,
+    "strict_not_in_list": 0.312,
+    "union_list_strict": 0.632,
+    "win_median": 1489.5,
+    "win_p95": 9003.099999999999
+   },
+   "v2": {
+    "n": 1000,
+    "any": 0.672,
+    "strict": 0.57,
+    "strict_not_in_list": 0.341,
+    "union_list_strict": 0.661,
+    "win_median": 1984.5,
+    "win_p95": 10630.299999999994
+   },
+   "delta_strict": 0.040999999999999925,
+   "new_edit_hits": {
+    "n_gained": 41,
+    "n_lost": 0,
+    "edits_all": {
+     "methoxy": 15,
+     "demethoxy": 13,
+     "decoumaroyl": 4,
+     "deferuloyl": 3,
+     "demethylate": 3,
+     "methylate": 3,
+     "prenyl_o": 2,
+     "acetyl": 2,
+     "deacetyl": 2,
+     "decarboxyl": 2,
+     "dehydroxylate": 2,
+     "benzoyl": 2,
+     "decaffeoyl": 2,
+     "reduce_co": 2,
+     "malonyl": 1,
+     "reduce": 1,
+     "sulfate": 1,
+     "coumaroyl": 1,
+     "deglycosylate": 1,
+     "degalloyl": 1,
+     "galloyl": 1,
+     "prenyl_c": 1,
+     "caffeoyl": 1,
+     "hydroxylate": 1,
+     "glucuronyl": 1,
+     "desulfate": 1
+    },
+    "edits_new": {
+     "methoxy": 15,
+     "demethoxy": 13,
+     "decoumaroyl": 4,
+     "deferuloyl": 3,
+     "prenyl_o": 2,
+     "decarboxyl": 2,
+     "benzoyl": 2,
+     "decaffeoyl": 2,
+     "reduce_co": 2,
+     "malonyl": 1,
+     "sulfate": 1,
+     "coumaroyl": 1,
+     "degalloyl": 1,
+     "galloyl": 1,
+     "prenyl_c": 1,
+     "caffeoyl": 1,
+     "glucuronyl": 1,
+     "desulfate": 1
+    },
+    "gained_with_a_new_edit": 41
+   }
+  },
+  "v31_c5": {
+   "v1": {
+    "n": 1000,
+    "any": 0.477,
+    "strict": 0.395,
+    "strict_not_in_list": 0.057,
+    "union_list_strict": 0.944,
+    "win_median": 1523.0,
+    "win_p95": 9118.799999999992
+   },
+   "v2": {
+    "n": 1000,
+    "any": 0.518,
+    "strict": 0.44,
+    "strict_not_in_list": 0.062,
+    "union_list_strict": 0.949,
+    "win_median": 2049.0,
+    "win_p95": 10974.099999999999
+   },
+   "delta_strict": 0.044999999999999984,
+   "new_edit_hits": {
+    "n_gained": 45,
+    "n_lost": 0,
+    "edits_all": {
+     "methoxy": 17,
+     "demethoxy": 11,
+     "reduce_co": 8,
+     "decarboxyl": 3,
+     "demethylate": 3,
+     "sinapoyl": 3,
+     "methylate": 2,
+     "caffeoyl": 2,
+     "deprenyl_c": 2,
+     "degalloyl": 1,
+     "glc_c": 1,
+     "glucuronyl": 1,
+     "hydroxylate": 1,
+     "feruloyl": 1,
+     "decaffeoyl": 1,
+     "sulfate": 1,
+     "coumaroyl": 1,
+     "prenyl_c": 1,
+     "dehydrogenate": 1,
+     "reduce": 1
+    },
+    "edits_new": {
+     "methoxy": 17,
+     "demethoxy": 11,
+     "reduce_co": 8,
+     "decarboxyl": 3,
+     "sinapoyl": 3,
+     "caffeoyl": 2,
+     "deprenyl_c": 2,
+     "degalloyl": 1,
+     "glc_c": 1,
+     "glucuronyl": 1,
+     "feruloyl": 1,
+     "decaffeoyl": 1,
+     "sulfate": 1,
+     "coumaroyl": 1,
+     "prenyl_c": 1
+    },
+    "gained_with_a_new_edit": 45
+   }
+  },
+  "v31_c6": {
+   "v1": {
+    "n": 1000,
+    "any": 0.002,
+    "strict": 0.002,
+    "strict_not_in_list": 0.001,
+    "union_list_strict": 0.911,
+    "win_median": 660.5,
+    "win_p95": 4711.499999999998
+   },
+   "v2": {
+    "n": 1000,
+    "any": 0.003,
+    "strict": 0.003,
+    "strict_not_in_list": 0.001,
+    "union_list_strict": 0.911,
+    "win_median": 804.5,
+    "win_p95": 5602.199999999996
+   },
+   "delta_strict": 0.001,
+   "new_edit_hits": {
+    "n_gained": 1,
+    "n_lost": 0,
+    "edits_all": {
+     "glucuronyl": 1
+    },
+    "edits_new": {
+     "glucuronyl": 1
+    },
+    "gained_with_a_new_edit": 1
+   }
+  },
+  "v31_c5_far": {
+   "v1": {
+    "n": 404,
+    "any": 0.3564356435643564,
+    "strict": 0.33663366336633666,
+    "strict_not_in_list": 0.05693069306930693,
+    "union_list_strict": 0.9183168316831684,
+    "win_median": 1438.5,
+    "win_p95": 11349.0
+   },
+   "v2": {
+    "n": 404,
+    "any": 0.37623762376237624,
+    "strict": 0.35396039603960394,
+    "strict_not_in_list": 0.0594059405940594,
+    "union_list_strict": 0.9207920792079208,
+    "win_median": 1965.5,
+    "win_p95": 12787.349999999995
+   },
+   "delta_strict": 0.017326732673267287,
+   "new_edit_hits": {
+    "n_gained": 7,
+    "n_lost": 0,
+    "edits_all": {
+     "reduce_co": 3,
+     "decarboxyl": 1,
+     "decaffeoyl": 1,
+     "demethoxy": 1,
+     "deprenyl_c": 1
+    },
+    "edits_new": {
+     "reduce_co": 3,
+     "decarboxyl": 1,
+     "decaffeoyl": 1,
+     "demethoxy": 1,
+     "deprenyl_c": 1
+    },
+    "gained_with_a_new_edit": 7
+   }
+  },
+  "v31np_all": {
+   "v1": {
+    "n": 735,
+    "any": 0.8775510204081632,
+    "strict": 0.8571428571428571,
+    "win_median": 1478.0,
+    "win_p95": 9193.0
+   },
+   "v2": {
+    "n": 735,
+    "any": 0.889795918367347,
+    "strict": 0.8693877551020408,
+    "win_median": 2048.0,
+    "win_p95": 11460.0
+   },
+   "delta_strict": 0.01224489795918371,
+   "new_edit_hits": {
+    "n_gained": 9,
+    "n_lost": 0,
+    "edits_all": {
+     "debenzoyl": 3,
+     "reduce_co": 3,
+     "degalloyl": 3,
+     "galloyl": 3
+    },
+    "edits_new": {
+     "debenzoyl": 3,
+     "reduce_co": 3,
+     "degalloyl": 3,
+     "galloyl": 3
+    },
+    "gained_with_a_new_edit": 9
+   }
+  }
+ }
+}

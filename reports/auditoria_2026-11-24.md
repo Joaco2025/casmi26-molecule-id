@@ -169,3 +169,48 @@ Lectura:
 | 3 | universo de inferencia (miembros de COCONUT): archivos pequeños por fórmula + API para el resto, varios días a ritmo cortés; **aquí conviene registrar una cuenta y usar WebDAV** (y quizá avisar a los autores) | ~100–130 GB transitorios, < 1 GB final | el dataset de Kaggle |
 
 **Aviso de cuota:** `lfs quota` da 96.9 GB usados con cuota blanda 95.4 GB y **límite duro 104.9 GB**. Quedan ~8 GB. Esta sesión añadió ~6.7 GB (5.1 GB son `runs/2248384`, el zip candidato y su árbol). Cualquier etapa del atlas tiene que escribir en el disco local del nodo y dejar en Lustre solo lo procesado; y conviene liberar espacio antes (yo no borro nada).
+
+## 9. Etapa 1 del atlas: medición en c2′ (2026-11-24, aprobada como "lanza etapa 1")
+
+**Qué se hizo.** Para las 200 moléculas c2′ de la semilla 0 (`runs/2248346/topn`, modelo de producción) se pidieron al atlas las predicciones de los 50 primeros candidatos no generados de cada una, por la API pública por estructura: 12,807 peticiones en 8 h 26 min (job 2248417; 12,033 con predicción, 432 con 403 = estructura de NIST'23 retenida por los autores, 342 con 404 = no está en el atlas; 28 MB en `data/external/iceberg_atlas/stage1`). La señal es la similitud entre los espectros de la consulta y el espectro predicho del candidato (`casmi/atlas.py`), fusionada offline con el score del ranker (`scripts/atlas_stage1_eval.py`), siempre sin prefijo de librería. IC95 por bootstrap pareado por molécula.
+
+**Resultado (200 moléculas; salida en `runs/atlas_stage1_final_c2p_v2`).**
+
+| fusión | c2′ MRR | Δ vs base 0.481 [IC95] |
+|---|---|---|
+| base (ranker de producción, sin prefijo) | 0.481 | — |
+| z(base) + λ·z(atlas), candidato sin predicción = media; λ = 1 (variante fijada antes de ver las últimas 86 moléculas) | 0.517 | +0.036 [+0.001, +0.071] |
+| ídem, solo en las 86 moléculas de confirmación | 0.502 | **−0.018 [−0.069, +0.032]** |
+| reordenar solo los candidatos con predicción, dentro de sus posiciones (`fuse_slots`), λ = 0.5 — *elegida después de ver los 200* | 0.520 | +0.039 [+0.021, +0.059] |
+| ídem, en las 86 de confirmación | 0.547 | +0.026 [+0.008, +0.050] |
+
+**Lectura.**
+
+- **No es un salto.** La primera lectura (+0.13 con 21 moléculas, +0.12 con 51) era ruido de muestra pequeña más un peso elegido sobre esas mismas moléculas: en las 86 moléculas que no intervinieron en la elección el efecto de la variante fijada no se distingue de cero. La ganancia honesta está en **+0.02 a +0.06** de c2′, del mismo orden que el +0.03 que ya daba nuestro ICEBERG con pesos de MassSpecGym. Con el peso de c2′ en el arnés (0.12) eso son ~+0.005 de tablero (estimación, no medición).
+- **Por qué la fusión simple falla:** cuando la verdad no tiene predicción (24 de las 157 moléculas con la verdad entre los 50), los isómeros que sí la tienen la adelantan: 0.57 → 0.32 en esas moléculas. Con la verdad cubierta (133) la fusión simple da +0.099 [+0.061, +0.141]. La fusión por posiciones elimina la pérdida, pero también recorta la ganancia de las cubiertas a +0.059.
+- **La verdad está retenida por NIST'23 mucho más a menudo que un candidato cualquiera:** 18 de 157 verdades (11 %) responden 403, frente al 3.4 % de todas las peticiones. Usar ese 403 como señal positiva sería usar la pertenencia a NIST, que está prohibido: **no se usa ni se propone**; la fusión por posiciones trata igual a 403 y 404.
+- **Por instrumento de la consulta** (fusión por posiciones, λ = 0.5): Orbitrap +0.053 [+0.022, +0.090] (n = 84), QTOF +0.041 [+0.004, +0.088] (n = 51), mezcla +0.020 (n = 58). Con la fusión simple la ganancia estaba casi toda en Orbitrap. Ignorar la energía de colisión de la consulta (mejor energía predicha, o todas fundidas) no cambia nada.
+- **Señal sola**, entre candidatos con predicción y verdad cubierta: 0.55–0.57 frente a 0.67 del ranker completo. Es un canal espectral fuerte, pero no añade mucho a lo que ya tenemos.
+- **Techo de esta medición:** en 43 de 200 moléculas la verdad no está entre los 50 candidatos pedidos.
+
+**Avisos de método.** La variante por posiciones y su λ se eligieron viendo los 200, así que su +0.039 es optimista; la comprobación independiente es el panel np2 (abajo), donde queda fijada de antemano como variante principal: `cosbest+slot@0.5`.
+
+**Etapa 1b en curso (aprobada: "sí, encólala").** Misma descarga para el panel en dominio timsTOF np2, semilla 0 (245 moléculas, `runs/2248348/topn`, clase 2, top 50), job 2248535, salida `data/external/iceberg_atlas/stage1_np2`. Se evaluará contra bases fuera de fold por molécula (`scripts/ltr_offline_cv.py --dump-oof`): con popularidad 0.967 (panel casi resuelto: poco margen) y sin popularidad 0.742 (`runs/np2_oof_2248348*/oof.parquet`), más la señal sola.
+
+**Recomendación provisional.** No invertir en la etapa 3 (empaquetar el universo de inferencia, del orden de TB de descarga) con este resultado. Solo cambiaría si np2 muestra en timsTOF una ganancia claramente mayor contra la base sin popularidad.
+
+### Cierre de la línea del atlas (2026-11-25, decisión del usuario)
+
+Lectura del panel timsTOF np2 con lo descargado hasta la cancelación (166 de 245 moléculas de la semilla 0, export `runs/2248348/topn`, jobs 2248712–14):
+
+| base | MRR base | z(base) + 0.5·z(atlas) | Δ [IC95] |
+|---|---|---|---|
+| ranker exportado (vio estas moléculas) | 0.928 | 0.922 | −0.005 [−0.019, +0.006] |
+| fuera de fold, con popularidad | 0.963 | 0.961 | −0.002 [−0.005, +0.000] |
+| fuera de fold, sin popularidad | 0.742 | 0.679 | **−0.063 [−0.090, −0.039]** |
+
+- **La verdad no tiene predicción en 122 de las 166 moléculas (73 %)**: 119 responden 403 (estructura retenida por NIST'23) y 3 dan 404. Los productos naturales conocidos están en NIST, y el atlas los excluye por diseño.
+- En las 44 con la verdad cubierta, el canal solo ordena peor que el ranker (0.37–0.41 frente a 0.63–0.70) y la fusión no gana (entre −0.014 y +0.001 según la base, IC con el cero).
+- La variante «por posiciones» da exactamente 0.000 con las bases fuera de fold; no la doy por verificada en ese camino del código y no cambia la conclusión.
+
+**Conclusión:** en el dominio del test (timsTOF, productos naturales) el atlas no aporta, y en c2′ (Orbitrap/QTOF) aportaba +0.04. Línea cerrada: descarga cancelada (job 2248535, al 64 %), nada del atlas entra en ningún modelo, asset ni submission. Los datos descargados y las salidas de evaluación se movieron a `_to_delete/atlas_iceberg_2026-11-25/` (58 MB; no se borran: lo decide el usuario). El código (`casmi/atlas.py`, `scripts/atlas_*.py`, tests) sigue en el repo: `casmi.atlas.fuse` lo usa el evaluador genérico `scripts/signal_fusion_eval.py`. Las rutas `runs/atlas_stage1_*` citadas arriba están ahora bajo ese directorio.

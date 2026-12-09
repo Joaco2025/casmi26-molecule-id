@@ -1,0 +1,49 @@
+{
+ "model": "data/artifacts/ltr_gen_sel_v2_mix_r500_pfxnone",
+ "head": "data/artifacts/head_v1_iceonly",
+ "cfg": {
+  "K": 10,
+  "rule": "reorder",
+  "threshold": 1.4591235837443204,
+  "model": "model.txt",
+  "features": "features.json",
+  "rate_oof": 0.02,
+  "note": "leader changes only when conf (best non-leader minus leader score) > threshold; threshold = quantile 1-rate of the out-of-fold conf on harness seeds 0-2 (head_stage_oof.py oof)",
+  "model_path": "data/artifacts/head_v1_iceonly/model.txt"
+ },
+ "molecules": 400,
+ "records": 400,
+ "compared": 400,
+ "molecules_same_head_rows": 400,
+ "head_rows_inference": 3991,
+ "head_rows_offline": 3991,
+ "feature_diffs_on_same_rows": {},
+ "lists_identical": 400,
+ "leaders_identical": 400,
+ "lists_compared": 400,
+ "molecules_all_inputs_equal": 400,
+ "lists_identical_when_inputs_equal": 400,
+ "offline_features": "dump",
+ "iceberg_stats": {
+  "molecules": 252,
+  "changed": 252,
+  "changed_top1": 0,
+  "mismatch": 0,
+  "no_scores": 148
+ },
+ "head_stats": {
+  "molecules": 400,
+  "leader_changes": 2,
+  "lists_changed": 391,
+  "ranks_moved": 3976,
+  "mismatch": 0,
+  "prefixed": 0,
+  "no_features": 0,
+  "with_ice": 252
+ },
+ "leader_changes_offline": 2,
+ "examples_list_diff": [],
+ "ranker_seconds_per_molecule": 13.816906549334526,
+ "wall_seconds": 371.4341456890106,
+ "head_stage_seconds": 0.9928457736968994
+}

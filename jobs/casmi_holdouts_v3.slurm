@@ -35,6 +35,19 @@ case "$STAGE" in
     # shellcheck disable=SC2086
     $PY scripts/make_holdouts_v3.py --stage build --workers "$W" --avoid $AVOID --n-c2q 200 \
       --out-prefix data/artifacts/holdout_v31_s --summary "reports/holdouts_v31_summary_job${SLURM_JOB_ID}.json" | tee "$OUT/build_v31.txt" ;;
+  build_c2x)
+    # Extra class-2'-only holdouts (ranker training data, 2026-11-26): truths the production encoder never saw
+    # (--require-encoder-excluded), none reused from any existing holdout, disjoint across seeds, no class 1/3.
+    AVOID=""
+    for f in v2 v2h v3 v31 v31np v31nph; do
+      for d in data/artifacts/holdout_${f}_s*; do [ -d "$d" ] && AVOID="$AVOID $d"; done
+    done
+    echo "avoid: $AVOID"
+    # shellcheck disable=SC2086
+    $PY scripts/make_holdouts_v3.py --stage build --workers "$W" --avoid $AVOID --require-encoder-excluded \
+      --no-c1 --disjoint-seeds --n-c3 0 --n-c2p "${N_C2P:-1000}" \
+      --out-prefix data/artifacts/holdout_v31x_s --summary "reports/holdouts_v31x_summary_job${SLURM_JOB_ID}.json" \
+      | tee "$OUT/build_c2x.txt" ;;
   build)
     AVOID=""
     for s in 0 1 2 3 4; do AVOID="$AVOID data/artifacts/holdout_v2_s${s}"; done

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from casmi import sidefeat
 from casmi.analogs import analog_score_from_matrix
 from casmi.chem import ADDUCT_DELTA, neutral_mass
 from casmi.fingerprints import morgan_packed, tanimoto_matrix
@@ -170,6 +171,7 @@ def candidate_frame(group: pd.DataFrame, lib, idx, tau: float = 0.80, exclude_ro
     frame = frame.loc[order].reset_index(drop=True)
     frame['rule_rank'] = np.arange(len(frame), dtype=float)
     frame['fp_row'] = np.arange(len(frame))
+    sidefeat.add(frame)                       # no-op unless the model in use carries a side table
     frame.attrs['fps'] = fps[order]
     return first, frame
 

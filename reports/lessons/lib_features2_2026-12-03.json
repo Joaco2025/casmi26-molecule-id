@@ -1,0 +1,26 @@
+{
+ "date": "2026-12-03",
+ "lesson": "reports/lessons/lib_features_2026-12-02.md (section 'Última variante')",
+ "tests": {"red": 2252594, "green": [2252711, 2252840]},
+ "jobs": {"s0_2": 2252711, "s3_4": 2252840},
+ "nan_note": "missing similarities were already 0 (no side row); NaN would re-create the distinction, so the variant is only dropping lib_nspec",
+ "permutation_s02": {"file": "reports/lessons/lib_feats2_perm_s02_2252711.json",
+  "ent": {"v32": [-0.0014, -0.0034, 0.0006], "v2h:c1": -0.0103, "v31:c1": [-0.0140, -0.0261, -0.0021], "v2h:c2": 0.0021},
+  "cos256": {"v32": [0.0007, -0.0001, 0.0018], "v2h:c1": 0.0011, "v31:c1": 0.0014, "v2h:c2": [0.0036, 0.0008, 0.0074]},
+  "mcos": {"v32": [-0.0003, -0.0018, 0.0011], "v2h:c1": -0.0067, "v31:c1": [-0.0097, -0.0189, -0.0008], "v2h:c2": [0.0052, 0.0019, 0.0094]},
+  "adduct": {"v32": 0.0001, "v2h:c1": 0.0026, "v31:c1": 0.0007, "v2h:c2": 0.0001},
+  "nspec": {"v32": [-0.0024, -0.0048, 0.0001], "v2h:c1": -0.0006, "v31:c1": -0.0022, "v2h:c2": [-0.0083, -0.0151, -0.0015]}},
+ "nocnt_plain": {
+  "s02": {"pair0": {"v32": [0.0048, 0.0018, 0.0077], "v2h:c1": [-0.0070, -0.0204, 0.0050], "v31:c1": [-0.0041, -0.0183, 0.0094], "v2h:c2": [0.0177, 0.0074, 0.0289]},
+          "pair1": {"v32": [0.0031, 0.0004, 0.0056], "v2h:c1": [-0.0042, -0.0173, 0.0088], "v31:c1": [-0.0056, -0.0163, 0.0039], "v2h:c2": [0.0128, 0.0020, 0.0233]}},
+  "s34": {"pair0": {"v32": [0.0051, 0.0016, 0.0085], "v2h:c1": [-0.0066, -0.0198, 0.0052], "v31:c1": [-0.0072, -0.0218, 0.0072], "v2h:c2": [0.0158, 0.0026, 0.0290],
+                    "v31:c2p": [0.0160, 0.0051, 0.0276], "v31:c2q": [0.0005, -0.0074, 0.0086], "v2h:c2b": [-0.0044, -0.0149, 0.0068], "v31:c3": [0.0137, 0.0068, 0.0221]},
+          "pair1": {"v32": [0.0048, 0.0017, 0.0079], "v2h:c1": [-0.0032, -0.0166, 0.0105], "v31:c1": [-0.0074, -0.0187, 0.0030], "v2h:c2": [0.0221, 0.0098, 0.0364],
+                    "v31:c2p": [0.0120, -0.0001, 0.0238], "v31:c2q": [-0.0008, -0.0097, 0.0076], "v2h:c2b": [0.0010, -0.0096, 0.0113], "v31:c3": [0.0063, 0.0008, 0.0129]}},
+  "verdict": "candidate (passes the fixed rule in s0-2 and s3-4, both pairs); all c1 point estimates negative (-0.003 to -0.007, CI crosses 0)"},
+ "nocnt_gated_080": {"s02": {"pair0": {"v32": [0.0031, 0.0008, 0.0053], "v31:c1": [-0.0062, -0.0157, -0.0003]},
+                             "pair1": {"v32": [0.0027, 0.0006, 0.0047]}},
+                     "verdict": "fails (pair0 v31:c1 CI < 0; pair1 delta < +0.003); s3-4 sealed"},
+ "kernel_estimate": {"cpu_s_per_molecule": 0.03, "raw_peak_reread_s": 39, "assets": "none new if train.parquet from the competition input is re-read via library meta.src (else ~5 GB 256-peak library)",
+                     "model": "retrain the final ranker on all exports + side table minus lib_nspec; recalibrate the head; parity check on visible", "measured_on_kaggle": false}
+}

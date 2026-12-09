@@ -47,6 +47,15 @@ def work(key):
     return pd.DataFrame(out)
 
 
+def select_rows(cands: pd.DataFrame, rows: pd.DataFrame, variant: str) -> pd.DataFrame:
+    """Candidate rows of an export restricted to the (seed, molecule_id, smiles) listed in `rows` for `variant`
+    (e.g. the head rows of scripts/head_rerank.py build), each scored once."""
+    want = rows.loc[rows['variant'] == variant, ['seed', 'molecule_id', 'smiles']].drop_duplicates()
+    want = want.astype({'seed': cands['seed'].dtype, 'molecule_id': cands['molecule_id'].dtype})
+    c = cands.drop_duplicates(['seed', 'molecule_id', 'smiles'])
+    return c.merge(want, on=['seed', 'molecule_id', 'smiles'], how='inner')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--topn', required=True)
@@ -54,6 +63,9 @@ def main():
     ap.add_argument('--top', type=int, default=60)
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--members-only', action='store_true', help='score only COCONUT members (in_coconut of the export)')
+    ap.add_argument('--rows', default=None, help='parquet with variant, seed, molecule_id, smiles: score only these '
+                    'rows (with --variant; replaces --top / --members-only)')
+    ap.add_argument('--variant', default=None, help='variant of --rows that this export holds (v31, v2h)')
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
     out = Path(args.out)
@@ -61,7 +73,14 @@ def main():
         raise SystemExit(f'{out} exists; refusing to overwrite')
     out.parent.mkdir(parents=True, exist_ok=True)
     cands = pd.read_parquet(Path(args.topn) / 'cands.parquet')
-    if args.members_only:   # only COCONUT members: the first --top of them in base order
+    if args.rows:
+        if not args.variant:
+            raise SystemExit('--rows needs --variant')
+        rows = pd.read_parquet(args.rows, columns=['variant', 'seed', 'molecule_id', 'smiles'])
+        cands = select_rows(cands, rows, args.variant)
+        print(f'--rows: {len(cands)} rows of {rows["variant"].eq(args.variant).sum()} listed for {args.variant}',
+              flush=True)
+    elif args.members_only:   # only COCONUT members: the first --top of them in base order
         cands = cands[cands['in_coconut'] > 0]
         cands = cands[cands.groupby(['seed', 'molecule_id'], sort=False).cumcount() < args.top]
     else:

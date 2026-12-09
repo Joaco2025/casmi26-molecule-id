@@ -5,9 +5,9 @@ Proyecto integrador de **Reconocimiento de Patrones**: participación en la comp
 
 | | |
 |---|---|
-| Mejor puntuación pública | **0.321** (MRR@25, ref 58834990, 2026-11-24) |
-| Lugar en la tabla pública | _por completar el día de la entrega_ (captura en `leaderboard/`) |
-| Usuarios de Kaggle | `jqnx25` (Joaquín Castro) · _usuario de Gabriel Cons Valenzuela por completar_ |
+| Mejor puntuación pública (código propio) | **0.375** (MRR@25, ref 59192183, 2026-12-01) |
+| Lugar equivalente del 0.375 | **4,626 de 7,092** equipos (percentil 65; tabla del 2026-12-07 en `leaderboard/`) |
+| Equipo en Kaggle | «Definitely Not Meth»: `jqnx25` (Joaquín Castro) · `gabrielconsv` (Gabriel Cons Valenzuela) · `csarrojasm` (compañero de equipo en Kaggle, ajeno al curso) |
 | Licencia | MIT (`LICENSE`) |
 
 Mapa del repositorio (estructura pedida por el curso):
@@ -21,8 +21,8 @@ src/casmi/           funciones reutilizables: métrica, química, espectros, poo
                      ranker, LTR, encoder, validación, envío
 scripts/             un script por paso del pipeline (construir librería, pool, holdouts, entrenar, validar)
 jobs/                los mismos pasos como jobs de SLURM, tal como se corrieron en el clúster Yuca
-kaggle/inference/    el notebook de inferencia que corre en Kaggle (infer.py)
-tests/               ~460 pruebas (pytest)
+kaggle/              los kernels de inferencia que corren en Kaggle; el final es kaggle/inference_gpu_ens4_head/
+tests/               ~785 pruebas (pytest)
 experimentos.csv     bitácora: un renglón por experimento
 reports/             informes y ledgers de cada fase (la bitácora larga)
 leaderboard/         capturas de la tabla y de los envíos
@@ -62,15 +62,22 @@ El test oculto mezcla tres tipos de moléculas, y eso decide todo el diseño:
 Lo que encontramos en la exploración y **qué cambió** (detalle y gráficas en `libretas/01-exploracion.ipynb`;
 análisis del foro y de los notebooks públicos en `research/`):
 
-- **El test es otro dominio.** El test es timsTOF de extractos de productos naturales; train mezcla Orbitrap, QTOF,
-  etc. Solo `enveda-np-examples` es timsTOF. → La clase 1 del arnés se construye con esas moléculas, y las consultas
-  de modo positivo llevan la corrección del electrón (−0.549 mDa) igual que el test.
-- **Varios espectros por molécula** (1–16, media ≈ 3.75 en el oculto). → Se agregan las evidencias por molécula, y
-  el holdout muestrea el número de espectros con 1 + Poisson(2.75) para imitarlo.
+- **El test es otro dominio.** El test es timsTOF de extractos de productos naturales. En train solo dos librerías
+  son timsTOF: `enveda-180` (183 mil moléculas) y `enveda-np-examples` (250 productos naturales); el resto es
+  Orbitrap, QTOF, etc. → La clase 1 del arnés se construye con `enveda-np-examples`, y las consultas de modo positivo
+  llevan la corrección del electrón (−0.549 mDa) igual que el test.
+- **El test visible no sirve para validar.** Sus 1,213 espectros son copias exactas de filas de `enveda-180`. → Solo
+  se usa para comprobar que el código corre; para medir hace falta un arnés que esconda moléculas enteras.
+- **Varios espectros por molécula** (1–9 en el visible; media ≈ 3.75 en el oculto según el organizador). → Se agregan
+  las evidencias por molécula, y el holdout muestrea el número de espectros con 1 + Poisson(2.75) para imitarlo.
+- **Aductos y modos.** El test es casi todo `[M+H]+` y `[M-H]-`; el train timsTOF trae además dímeros que el test no
+  tiene, y ~30 % de las moléculas tiene algún espectro negativo. → Masa neutra por aducto; el modo negativo queda
+  como límite conocido.
 - **La mayoría del test no está en la librería.** Nuestra primera submission (búsqueda en librería) sacó 0.166 cuando
   la clase 1 local daba 0.915: implica que solo ~5–10 % del test es clase 1. → Todo el esfuerzo se movió a las
   clases 2 y 3 (pool de candidatos de 92 M estructuras de PubChem ∪ COCONUT ∪ train, y un ranker aprendido).
 - **El ~95 % del problema de la clase 2 son isómeros** (misma fórmula, misma masa): la masa sola no distingue nada.
+  Solo dentro de train, el 91 % de las estructuras comparte fórmula con otra.
   → Hacen falta señales espectrales que separen isómeros (encoder de espectros, fragmentación in silico).
 - **Popularidad.** Las verdades del test tienden a ser estructuras "conocidas" (muchas referencias en PubChem).
   → La popularidad es una feature crucial; quitarla costó −0.018 en el LB (experimento E10).
@@ -109,7 +116,18 @@ envíos tiene sd ≈ 0.02. Elegir mirando el LB sería sobreajustarlo. Por eso t
 | Fase 3b: generados con popularidad + fragmentos | lb_v31 0.3745 | +0.055 (v3.1) / ≈ 0 (v3.2) | 0.301 | +0.008 |
 | Fase 3c: selección ampliada de candidatos | pesos v3.2 | +0.011 [+0.008, +0.014] | 0.320 | +0.019 |
 | Diagnóstico: COCONUT primero | pesos v3.2 | −0.029 | 0.310 | −0.010 |
-| Fase 3e: sin prefijo de librería (**mejor**) | pesos v3.2 | +0.012 (IC > 0 en todas las clases) | **0.321** | +0.001 |
+| Fase 3e: sin prefijo de librería | pesos v3.2 | +0.012 (IC > 0 en todas las clases) | 0.321 | +0.001 |
+| Fase 3g: ranker entrenado con la mezcla de holdouts, 500 rondas | fuera de fold, pesos v3.2 | +0.014 | 0.346 | +0.025 |
+| Fase 3h: + panel timsTOF en el entrenamiento | fuera de fold | sin IC > 0 en ninguna clase | 0.343 | −0.003 |
+| Fase 4: ICEBERG en GPU reordena el top 50 (líder bloqueado) | fuera de fold, pesos v3.2 | +0.0016 [+0.0010, +0.0023] | 0.353 | +0.007 |
+| ICEBERG con el líder libre | pesos v3.2 | +0.0023 [+0.0009, +0.0038] | 0.349 | −0.004 |
+| Etapa de cabeza de lista (top 10, ~2 % de cambios de líder) | semillas reservadas, pesos v3.2 | +0.0037 [+0.0021, +0.0055] | 0.366 | +0.013 |
+| Red test-test sobre la cabeza | pesos v3.2 | +0.0002 [−0.0003, +0.0007] | 0.367 | +0.001 |
+| Ensamble de 4 encoders + cabeza (**final**) | semillas reservadas, pesos v3.2 | +0.0064 [+0.0014, +0.0112] | **0.375** | +0.009 |
+
+Además enviamos seis **diagnósticos** que no son candidatos: responden solo una parte de las moléculas para medir de
+dónde sale el score (por ejemplo, las moléculas con hit de librería aportan 0.103 del 0.321 y 0.108 del 0.375; los
+puestos 2–25 valen 0.078 del 0.353). Están en `reports/lb_log.md` con lo que se esperaba de cada uno.
 
 **¿Se parecen? Al principio no, y eso guió cómo cambiamos el arnés:**
 
@@ -121,12 +139,20 @@ envíos tiene sd ≈ 0.02. Elegir mirando el LB sería sobreajustarlo. Por eso t
   clase 2 siempre están en COCONUT, así que PubChem solo les añadía competidores. → **v3.1** añade c2″ (solo PubChem).
 - **v3.1 falló el signo con G-nopop** (+0.022 esperado, −0.018 real). Causa: no medía la clase 2 popular, justo la
   que pierde al quitar la popularidad. → **v3.2** añade c2pop y la regla "nada que empeore c2pop o c1".
-- Desde v3.2 el **signo** se acierta en los envíos siguientes; la magnitud sigue siendo optimista en cambios cuya
-  ganancia local está en c2′/c2″ (la Fase 3e esperaba +0.012 y dio +0.001, dentro del ruido de ±0.02).
+- Desde v3.2 el **signo** se acierta en casi todos los envíos siguientes; la magnitud sigue siendo optimista en
+  cambios cuya ganancia local está en c2′/c2″ (la Fase 3e esperaba +0.012 y dio +0.001, dentro del ruido de ±0.02).
+- **Dos signos fallados después de v3.2**, ambos con Δ local menor que el ruido del LB: el panel timsTOF (0.343 frente
+  a 0.346) y soltar el líder en ICEBERG (esperado +0.002, salió −0.004). Lectura: con ~125 moléculas públicas, una Δ
+  local de milésimas no se puede confirmar ni refutar con un envío; por eso la regla exige IC > 0 en el arnés y no
+  empeorar c1 ni c2 popular, y no se elige por el LB.
+- **Hallazgo tardío (E65):** el arnés v3.1 estaba inflado en c2″ y c3 porque el encoder había visto esas moléculas
+  al entrenar. Las Δ pareadas entre modelos siguen valiendo, pero los niveles absolutos de esas clases no.
+- **El test visible no sirve para validar:** sus 400 moléculas son copias de filas de train (E59), así que el modelo
+  final baja ahí (0.0775 frente a 0.1126) mientras sube en el arnés y en el LB.
 
 ## 4. Línea base y ruta de mejora
 
-Cada renglón cambia **una sola cosa** frente al anterior; la bitácora completa (26 experimentos, incluidos los que no
+Cada renglón cambia **una sola cosa** frente al anterior; la bitácora completa (90 experimentos, incluidos los que no
 funcionaron) está en `experimentos.csv`.
 
 | paso | qué cambia | validación local | LB |
@@ -137,7 +163,11 @@ funcionaron) está en `experimentos.csv`.
 | + ranker aprendido (Fase 2) | LightGBM LambdaRank sobre ~56 features por candidato, con un encoder de espectros (transformer) entrenado con fingerprint + InfoNCE | c2b +0.020 [+0.010, +0.030] | 0.293 |
 | + candidatos generados con popularidad + fragmentos | ediciones de estructuras cercanas (para la clase 3) y puntuación por fragmentación in silico | lb_v31 +0.055 | 0.301 |
 | + selección ampliada (K = 800) | el 29–31 % de las verdades de clase 2 no llegaba al ranker: se amplía la ventana con COCONUT y el encoder | c2′ +0.056 [+0.036, +0.076] | 0.320 |
-| − prefijo de librería | quitar una regla de la Fase 1 que forzaba hits de librería arriba; el ranker decide | IC > 0 en c1, c2′, c2″, c3 | **0.321** |
+| − prefijo de librería | quitar una regla de la Fase 1 que forzaba hits de librería arriba; el ranker decide | IC > 0 en c1, c2′, c2″, c3 | 0.321 |
+| + mezcla de holdouts y 500 rondas | el ranker se entrena con los holdouts v2h ∪ v3.1 y un número fijo de árboles (la parada temprana cortaba en 294) | c2′ +0.063 [+0.047, +0.079] | 0.346 |
+| + ICEBERG en GPU | un modelo público de fragmentación (ICEBERG, pesos MassSpecGym) puntúa el top 50 y lo reordena sin tocar al primero | v3.2 +0.0016 [+0.0010, +0.0023] | 0.353 |
+| + etapa de cabeza | segundo modelo sobre el top 10 que cambia al líder solo si supera un umbral (~2 % de las moléculas) | v3.2 +0.0037 [+0.0021, +0.0055] | 0.366 |
+| + ensamble de 4 encoders | cuatro semillas del encoder grande en lugar de un encoder; ranker y cabeza reentrenados encima | v3.2 +0.0064 [+0.0014, +0.0112] | **0.375** |
 
 **Lo que no funcionó** (detalle en `experimentos.csv` y `reports/`):
 
@@ -151,10 +181,18 @@ funcionaron) está en `experimentos.csv`.
   el tiempo de Kaggle.
 - **COCONUT primero** como orden duro: 0.310 (−0.010).
 - **Decoder de novo**: +0.0065 a 30 s por molécula; no compensa.
+- **Otros algoritmos de ranking** (XE-NDCG, DART, extra-trees, logit lineal): todos peores que LambdaRank (E33).
+- **Más datos o más capacidad para el ranker**: la curva de aprendizaje se aplana (E31, E32).
+- **ICEBERG afinado con timsTOF**: se especializa en la química de un subconjunto y pierde en productos naturales (E49).
+- **Segundo motor y fusión por rangos, rankers especialistas**: cometen los mismos errores que el principal (E50, E70).
+- **Otros modelos públicos como señal** (GLACIER, DreaMS, MIST, FIORA): nulos o bajo el ruido (E46, E52, E53, E82–E84).
+- **Ensamble de 8 encoders** en lugar de 4: no aporta (E77).
+- **Features nuevas de librería**: ganan en clase 2 popular pero dañan la clase 1 (E85–E88).
 
 ## 5. El modelo final
 
-Pipeline de recuperación + ranking (`kaggle/inference/infer.py`, modelo `ltr_gen_sel_v1_pop_top100_pfxnone`):
+Pipeline de recuperación + ranking en cinco etapas (`kaggle/inference_gpu_ens4_head/infer.py`, ranker
+`ltr_gen_sel_v5_ens4_r500_pfxnone`, dataset de Kaggle `jqnx25/casmi26-gpu-assets-ens4-head`):
 
 1. **Candidatos.** Ventana de masa (por aducto y modo) sobre el pool PubChem ∪ COCONUT ∪ train; selección de hasta
    800 (las 500 primeras por la regla ∪ miembros de COCONUT ∪ vecinos por el encoder) + candidatos generados por
@@ -165,43 +203,67 @@ Pipeline de recuperación + ranking (`kaggle/inference/infer.py`, modelo `ltr_ge
    `features.json` del modelo.
 3. **Ranker:** LightGBM 4.7.0 **LambdaRank** (`src/casmi/ltr.py`: `num_leaves=31`, `min_data_in_leaf=50`,
    `learning_rate=0.05`, `feature_fraction=0.8`, `bagging_fraction=0.8`, `lambda_l2=1.0`,
-   `lambdarank_truncation_level=60`, `deterministic=True`, `seed=0`), número de árboles por early stopping en
-   GroupKFold por identidad. Se reordena el top-100 con un segundo ranker que añade las features de fragmentos.
-4. **Encoder de espectros:** transformer sobre picos (`src/casmi/encoder.py`), 20 épocas, AdamW lr 3e-4 con warmup y
-   coseno, batch 512; predice el fingerprint de la estructura y se alinea con InfoNCE.
+   `lambdarank_truncation_level=60`, `deterministic=True`, `seed=0`), **500 rondas fijas** (la parada temprana cortaba
+   en 294 y medimos que 500 era mejor, E32). Se reordena el top-100 con un segundo ranker que añade las features de
+   fragmentos.
+4. **Encoder de espectros:** transformer sobre picos (`src/casmi/encoder.py`, 512 dimensiones, 6 capas), AdamW
+   lr 3e-4 con warmup y coseno, batch 512; predice el fingerprint de la estructura y se alinea con InfoNCE. El modelo
+   final promedia **4 semillas** (`encoder_augreg_v31_s1..s4`, coseno de validación 0.692).
+5. **ICEBERG** (modelo público de fragmentación de `ms-pred`, pesos entrenados con MassSpecGym; no lo entrenamos
+   nosotros): predice el espectro de los 50 primeros candidatos y la lista se reordena con
+   `z(ranker) + 0.5·z(ICEBERG)`, **sin mover al primero**.
+6. **Etapa de cabeza** (`src/casmi/head_stage.py`): un LightGBM pequeño sobre los 10 primeros (98 features) que
+   cambia al líder solo si su puntuación supera un umbral (1.2947), lo que ocurre en ~2 % de las moléculas.
 
 **Cómo se eligieron los hiperparámetros:** barrido de 20 configuraciones del LTR (`reports/fase3_ltr_sweep.md`)
 evaluadas en el arnés con bootstrap pareado; se quedó la de truncamiento 60 (mejor en c2 reponderado). K = 800 y
-top-100 salieron de curvas de recall por etapa (`scripts/recall_stages.py`).
+top-100 salieron de curvas de recall por etapa (`scripts/recall_stages.py`). El número de rondas, de un barrido de
+capacidad (E32). En ICEBERG, el top 50 frente a 100–200 (E44) y el líder bloqueado frente a libre (E45). En la cabeza,
+la tasa de cambios de líder del 2 % frente a 5–30 % (E72). El ensamble de 4 encoders frente a 1 y a 8 (E66, E77). Todo
+en el arnés, fuera de fold, con bootstrap pareado; las semillas 3–4 solo para confirmar.
 
-**Tiempos:** encoder 39 min en 1 GPU AMD MI210; dataset LTR ~1 h 20 min y entrenamiento del LTR ~1.5 h en 32 CPU;
-inferencia de las 400 moléculas visibles: 587 s en 4 CPU (Yuca) y ~35 min en Kaggle (el oculto se puntúa en ~1 h,
-lejos del límite de 9 h).
+**Tiempos:** un encoder, 39 min en 1 GPU AMD MI210 (el ensamble son cuatro); dataset LTR ~1 h 20 min y
+entrenamiento del LTR ~1.5 h en 32 CPU. Inferencia de las 400 moléculas visibles: ~1,900 s en el clúster (ranker
+712 s en 4 CPU + ICEBERG 1,186 s en 30 CPU) y entre 2,870 y 5,130 s en Kaggle con 2 GPU T4, según la máquina; lejos
+del límite de 9 h.
 
 ## 6. El resultado
 
 | | |
 |---|---|
-| Envío final (mejor público) | **0.321** — ref 58834990, kernel `jqnx25/casmi26-ruta3-infer` v10 |
+| Envío final (mejor público con código propio) | **0.375** — ref 59192183, kernel `jqnx25/casmi26-gpu-infer-ens4-head` v1 |
 | Puntuación privada | no existe todavía: la competencia cierra el 2026-12-14 |
-| Lugar | _por completar el 2026-11-30_ de _N_ equipos (captura en `leaderboard/`) |
+| Lugar equivalente | **4,626 de 7,092** equipos (percentil 65) con la tabla pública del 2026-12-07 (`leaderboard/tabla_publica_2026-12-07.csv`; cálculo en `libretas/04-envio-final.ipynb`) |
+| Lugar de la línea base | 5,956 de 7,092 (percentil 84) |
+| Línea base trivial | nuestra Fase 1 (búsqueda en librería): 0.166 |
 
-Historial completo de los 9 envíos en `reports/lb_log.md` y la tabla de la sección 3.
+Historial completo de los 25 envíos en `reports/lb_log.md` y la tabla de la sección 3.
+
+**Aviso sobre el lugar en la tabla.** El 2026-11-30 enviamos, solo como referencia, un **clon sin cambios de una
+libreta pública** (`alexchilton/casmi26-0-511-what-moved-the-board-77-arms`), que dio **0.511** (ref 59139655), y dos
+variantes que insertaban nuestro primer candidato en su lista (0.505 y 0.508; no la mejoraron). Ese código y esos
+pesos **no son nuestros** y no forman parte del proyecto (E90 en la bitácora). Como la tabla pública muestra la mejor
+puntuación del equipo, nuestro lugar visible (2,280) corresponde al 0.511; el lugar que reportamos para el proyecto es
+el **lugar equivalente del 0.375**: los equipos con puntuación mayor, más uno, en el CSV descargado de la tabla.
 
 ## 7. Qué haríamos con más tiempo
 
-- **Atlas ICEBERG de PubChem** (espectros predichos para 91 M de estructuras; permitido por el organizador): sería
-  una señal espectral nueva para la clase 2, que es donde está la brecha con los líderes.
-- **Kernel con GPU** para usar el juez de isómeros e ICEBERG en inferencia.
-- **Medir la clase 3 en el LB** con un envío cuya única diferencia sea la generación de candidatos.
-- **Mejorar el arnés** para que la magnitud de las ganancias en c2′/c2″ se parezca más al LB (hoy acierta el signo).
+- **Un juez de isómeros con señal nueva para la clase 2.** Los techos por etapa (E42, E78) dicen que lo que falta no
+  es recall ni más encoders, sino elegir entre isómeros; ICEBERG acierta ~68 % de los pares verdad contra líder y
+  nuestras señales ~51 %.
+- **Modo negativo.** ICEBERG no cubre las moléculas que solo tienen espectros negativos (~7 % del visible).
+- **Cerrar la brecha con las libretas públicas (~0.51).** Los diagnósticos por partición dicen que perdemos tanto en
+  moléculas con hit de librería como sin él; no llegamos a identificar qué componente suyo hace la diferencia.
+- **Mejorar el arnés** para que la magnitud de las ganancias en c2′/c2″ se parezca más al LB, y rehacer la clase c2″,
+  que resultó no representar al test.
 
 ## 8. Equipo y uso de IA
 
 | integrante | usuario de Kaggle | qué hizo |
 |---|---|---|
 | Joaquín Castro | `jqnx25` | pipeline completo (fases 1–3): librería, pool de candidatos, arnés de validación, ranker LTR, encoder, envíos |
-| Gabriel Cons Valenzuela | _por completar_ | _por completar_ |
+| Gabriel Cons Valenzuela | `gabrielconsv` | _por completar_ |
+| (compañero de equipo en Kaggle, ajeno al curso) | `csarrojasm` | _por completar_ |
 
 **Uso de IA.** Usamos Claude Code (Anthropic) de forma intensiva como asistente de programación y de análisis:
 escribir código y pruebas (TDD), preparar y lanzar jobs de SLURM en el clúster, resumir el foro y los notebooks
@@ -209,45 +271,63 @@ públicos (`research/`), y redactar informes y este README. Las decisiones (qué
 externos usar) las tomó el equipo; las reglas que seguía el asistente están en `CLAUDE.md`. Los commits
 co-escritos por la IA lo indican con `Co-Authored-By`.
 
-**Ideas de terceros.** Leímos los notebooks y el foro públicos (`research/analisis_notebooks.md`,
+**Ideas y recursos de terceros.** Leímos los notebooks y el foro públicos (`research/analisis_notebooks.md`,
 `research/forum_digest.md`); de ahí salieron ideas como la propagación por análogos y la importancia de la
-popularidad. El código es propio; los recursos externos y su licencia están en `data/external/SOURCES.md`.
+popularidad. El código del pipeline es propio. Lo que **no** es nuestro y usamos tal cual:
+
+- **ICEBERG** (código de [ms-pred](https://github.com/coleygroup/ms-pred) y pesos entrenados con MassSpecGym),
+  en la etapa 5 del modelo final; el organizador lo permite por nombre.
+- **PubChem y COCONUT** como espacio de candidatos (`data/external/SOURCES.md`).
+- El **clon de la libreta pública** de 0.511 descrito en la sección 6, enviado solo como referencia y fuera del
+  proyecto.
 
 ## 9. Cómo reproducirlo
 
-Se necesita Python 3.12, [uv](https://docs.astral.sh/uv/), un token de Kaggle (`~/.kaggle/access_token`) y, para el
-camino completo, una máquina grande (32 CPU, ~100 GB de RAM, ~30 GB de disco) y una GPU para el encoder. En nuestro
-caso todo corrió en el clúster Yuca; cada paso tiene su job en `jobs/` con los comandos exactos.
+Hay dos caminos. El **corto** usa los artefactos ya entrenados, publicados como datasets de Kaggle, y llega al
+`submission.csv` final. El **completo** reconstruye todo desde los datos crudos y necesita un clúster.
+
+> **Nota.** A principios de diciembre de 2026 se borró nuestro espacio en el clúster Yuca, con los artefactos intermedios (`data/artifacts`,
+> `runs/`). Lo que sobrevive es este repositorio y los datasets de Kaggle con los que se hicieron los envíos. Por eso
+> el camino corto es exactamente el que produjo el envío del 0.375; el completo está documentado con los jobs tal como se corrieron,
+> pero no se ha vuelto a ejecutar de punta a punta.
+
+### Camino corto: del repositorio clonado a `submission.csv`
+
+Se necesita un token de Kaggle en `~/.kaggle/access_token` y haber aceptado las reglas de la competencia.
 
 ```bash
 git clone <este repositorio> casmi26 && cd casmi26
-uv sync --all-extras                       # entorno con versiones fijas (pyproject.toml)
-uv run python datos/descargar.py           # train/test/sample_submission → data/
-bash scripts/download_external.sh          # PubChem + COCONUT → data/external/ (~7 GB)
-uv run pytest -q                           # ~460 pruebas
+uv sync --all-extras                        # entorno con versiones fijas (pyproject.toml)
+uv run python datos/descargar.py            # train/test/sample_submission → data/
+uv run kaggle kernels push -p kaggle/inference_gpu_ens4_head      # corre el kernel final en Kaggle (2 GPU T4)
+uv run kaggle kernels status jqnx25/casmi26-gpu-infer-ens4-head   # esperar a "complete" (~1 h)
+uv run kaggle kernels output jqnx25/casmi26-gpu-infer-ens4-head -p salida   # salida/submission.csv
 ```
 
-Construcción de los artefactos (en orden; ver `jobs/casmi_phase1.slurm`, `jobs/casmi_fase2_enc_ltr.slurm`,
-`jobs/casmi_selG_chain.slurm`):
+El kernel usa los datasets `jqnx25/casmi26-gpu-assets-ens4-head` (código, librería, pool de candidatos, encoders,
+rankers y cabeza), `jqnx25/casmi26-iceberg-msg` (ICEBERG) y `jqnx25/casmi26-py312-cu124-wheels` (ruedas de PyTorch
+para correr sin internet). Qué debe decir el log para que el envío sea el bueno: `kaggle/inference_gpu_ens4_head/README.md`.
+Quien no sea `jqnx25` debe cambiar el `id` de `kernel-metadata.json` por su propio usuario.
+
+### Camino completo: desde los datos crudos
+
+Se necesita Python 3.12, [uv](https://docs.astral.sh/uv/) y una máquina grande (32 CPU, ~100 GB de RAM, ~30 GB de
+disco) con GPU para los encoders. Cada paso tiene su job en `jobs/` con los comandos exactos.
 
 ```bash
+bash scripts/download_external.sh          # PubChem + COCONUT → data/external/ (~7 GB)
+uv run pytest -q                           # ~785 pruebas
 uv run python scripts/build_library.py --out data/artifacts/library              # librería espectral
 uv run python scripts/build_candidates.py ...                                     # pool de 92 M candidatos
 uv run python scripts/make_holdouts_v3.py ...                                     # holdouts del arnés (5 semillas)
-uv run python scripts/train_encoder.py ... --epochs 20 --batch 512 --device cuda  # encoder (GPU)
+uv run python scripts/train_encoder.py ... --epochs 20 --batch 512 --device cuda  # encoder (GPU), una vez por semilla
 uv run python scripts/build_ltr_dataset.py ...                                    # candidatos + features
-uv run python scripts/train_ltr_frag.py ...                                       # LTR final + top-100
-uv run python scripts/run_validation.py ...                                       # arnés de 3 clases
+uv run python scripts/train_ltr_from_exports.py ...                               # ranker final (500 rondas) + top-100
+uv run python scripts/head_stage_oof.py ...                                       # etapa de cabeza
+uv run python scripts/run_validation.py ...                                       # arnés de validación
+bash scripts/stage_kaggle_assets.sh <versión>                                     # arma el dataset de assets para Kaggle
 ```
 
-Submission local con el modelo final:
-
-```bash
-uv run python kaggle/inference/infer.py --local --ranker ltr --workers 4 \
-  --ltr-gen data/artifacts/ltr_gen_sel_v1_pop_top100_pfxnone \
-  --analogs data/artifacts/analogs_kaggle \
-  --queries data/test.parquet --sample data/sample_submission.csv --out submission.csv
-```
-
-Para Kaggle: `bash scripts/stage_kaggle_assets.sh <versión>` arma el dataset de assets, y `kaggle/SUBMISSION.md`
-explica cómo subirlo y correr el kernel. La libreta `libretas/04-envio-final.ipynb` resume este camino.
+Jobs de referencia: `jobs/casmi_phase1.slurm`, `jobs/casmi_fase2_enc_ltr.slurm`, `jobs/casmi_selG_chain.slurm`,
+`jobs/casmi_head_ens4.slurm` e `jobs/casmi_infer_head_local.slurm` (inferencia local con ICEBERG en CPU). La libreta
+`libretas/04-envio-final.ipynb` resume este camino.

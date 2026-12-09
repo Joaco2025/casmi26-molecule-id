@@ -76,8 +76,9 @@ def process(task):
     neigh = analog_neighbours(g, G['analogs'], G['lib'], h.exclude_lib_ik.get(mid))
     k = G['k']
     if G.get('select'):   # wider candidate selection (casmi.select): the model then scores the selected rows
-        from casmi.select import select_rows
-        frame, k = select_rows(frame, probs, *G['select'])
+        from casmi.select import select_rows, total_for
+        n_rule, n_total, coco = G['select']
+        frame, k = select_rows(frame, probs, n_rule, total_for(g, n_total), coco)   # single-mode switch: env
     both = pool_gen_frame(frame, neigh, g, k, probs, ex, G['budget'], G['top_n'])
     mol = {'seed': seed, 'molecule_id': mid, 'cls': int(g['cls'].iat[0]), 'truth': truth,
            'lib_cos_max': float(frame['lib_cos'].max()) if len(frame) else 0.0}
@@ -116,7 +117,10 @@ def process(task):
 
 def _safe(task):
     try:
-        return process(task)
+        t0 = time.time()
+        mol, cands, spec = process(task)
+        mol['t_proc'] = time.time() - t0   # wall seconds of this molecule in the worker (timing of variants)
+        return mol, cands, spec
     except Exception as exc:   # noqa: BLE001
         import traceback
         return {'seed': task[0], 'molecule_id': task[1], 'error': f'{exc!r}\n{traceback.format_exc()}'}, None, None
@@ -138,6 +142,9 @@ def main():
     ap.add_argument('--top-n', type=int, default=200)
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--only-single-mode', action='store_true', help='export only the molecules whose query spectra '
+                    'are all of one ionization mode (casmi.select.is_single_mode); ltr_union_cv.py --replace splices '
+                    'them over a full export')
     ap.add_argument('--dump-cols', default='', help='comma-separated feature columns of the scored rows to add to '
                     'cands.parquet (e.g. enc_cos,analog_score,fs_score,mass_err_ppm,formula) for channel diagnostics')
     ap.add_argument('--out', required=True)
@@ -158,6 +165,9 @@ def main():
     holdouts = {seed_of(p): Holdout.load(p) for p in args.holdouts}
     groups = {(s, m): g for s, h in holdouts.items() for m, g in h.queries.groupby('molecule_id', sort=False)}
     tasks = list(groups)
+    if args.only_single_mode:
+        from casmi.select import is_single_mode
+        tasks = [t for t in tasks if is_single_mode(groups[t])]
     if args.limit:
         tasks = [t for s in holdouts for c in (1, 3, 5, 6) for t in
                  [t for t in tasks if t[0] == s and int(groups[t]['cls'].iat[0]) == c][:args.limit]]
@@ -194,7 +204,9 @@ def main():
     bad = int((np.abs(mols['rr_base'] - mols['rr_offline']) > 1e-9).sum())
     print(f'molecules {len(mols)} cands {sum(len(c) for c in cands)} spectra {len(spec)}; offline rr mismatches '
           f'{bad}; mean rr_base by cls {mols.groupby("cls")["rr_base"].mean().round(4).to_dict()}', flush=True)
-    (out / 'meta.json').write_text(json.dumps({'args': vars(args), 'molecules': len(mols), 'rr_mismatch': bad,
+    from casmi import select as _sel
+    (out / 'meta.json').write_text(json.dumps({'args': vars(args), 'single_mode_total': _sel.SINGLE_MODE_TOTAL,
+                                               'molecules': len(mols), 'rr_mismatch': bad,
                                                'seconds': time.time() - t0}, indent=1))
 
 

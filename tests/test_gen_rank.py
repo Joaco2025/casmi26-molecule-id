@@ -148,6 +148,24 @@ def test_append_denovo_matches_one_pass_pool_gen_frame():
     assert gen_rank.stage_c(payload, dn, FakeLTR(), None)          # scores and orders without error
 
 
+def test_pool_gen_frame_single_mode_total(monkeypatch):
+    from casmi import select
+    f = head_frame().assign(fp_row=np.arange(4))
+    probs = np.unpackbits(morgan_packed([CRESOLS[3]]).view(np.uint8), bitorder='little').astype(np.float32)
+    neigh = pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]})
+    monkeypatch.setattr(gen_rank, 'SELECT', (1, 2, False))
+    monkeypatch.setattr(select, 'SINGLE_MODE_TOTAL', None)                 # default: the model's k rows
+    off = gen_rank.pool_gen_frame(f, neigh, group(), 2, probs, time_budget=None, top_n=5)
+    assert (off['is_generated'] == 0).sum() == 2
+    monkeypatch.setattr(select, 'SINGLE_MODE_TOTAL', 4)                    # single-mode molecule: 4 rows scored
+    on = gen_rank.pool_gen_frame(f, neigh, group(), 2, probs, time_budget=None, top_n=5)
+    assert (on['is_generated'] == 0).sum() == 4
+    two = pd.concat([group(), pd.DataFrame({'precursor_mz': [107.0502], 'adduct': ['[M-H]-'],
+                                            'ionization_mode': ['negative']})], ignore_index=True)
+    both = gen_rank.pool_gen_frame(f, neigh, two, 2, probs, time_budget=None, top_n=5)
+    assert (both['is_generated'] == 0).sum() == 2                          # two modes: unchanged
+
+
 class FakeScorer:
     def __init__(self, fail=False):
         self.fail, self.calls = fail, []
@@ -281,3 +299,91 @@ def test_gated_first_none_and_threshold():
     assert _gated_first(['CCN', 'CCC'], df, [3.0, 2.0, 1.0], types.SimpleNamespace(prior={'prefix': 'none'})) == []
     assert _gated_first(['CCN', 'CCC'], df, [3.0, 2.0, 1.0], types.SimpleNamespace(prior={'prefix': 0.9})) == ['CCN']
     assert _gated_first(['CCN', 'CCS'], df, [3.0, 2.0, 1.0], types.SimpleNamespace(prior={'prefix': 0.9})) == ['CCN', 'CCS']
+
+
+def test_answered_keeps_the_list_only_for_the_chosen_partition():
+    import types
+
+    from casmi.gen_rank import PLACEHOLDER, _answered
+    df = pd.DataFrame({'smiles': ['CCO', 'CCN'], 'rule_rank': [0.0, 1.0], 'in_coconut': [1.0, 0.0]})
+    out, sc = ['CCO', 'CCN'], [2.0, 1.0]
+
+    def run(policy, first):
+        return _answered(first, df, sc, types.SimpleNamespace(prior={'answer_if': policy} if policy else None), out)
+    assert run(None, []) == out and run('unknown', []) == out            # no key or unknown key: nothing changes
+    assert run('lib_hit', ['CCN']) == out and run('lib_hit', []) == PLACEHOLDER
+    assert run('no_lib_hit', ['CCN']) == PLACEHOLDER and run('no_lib_hit', []) == out
+    assert run('top1_coconut', []) == out and run('top1_not_coconut', []) == PLACEHOLDER   # the top row is a member
+    assert _answered([], df, [1.0, 2.0], types.SimpleNamespace(prior={'answer_if': 'top1_coconut'}), out) == PLACEHOLDER
+    assert PLACEHOLDER == ['C']
+
+
+def test_answered_combines_partitions_with_and():
+    import types
+
+    from casmi.gen_rank import PLACEHOLDER, _answered
+    df = pd.DataFrame({'smiles': ['CCO', 'CCN'], 'rule_rank': [0.0, 1.0], 'in_coconut': [1.0, 0.0],
+                       'is_generated': [0.0, 1.0]})
+    out, sc = ['CCO', 'CCN'], [2.0, 1.0]
+
+    def run(policy, first, scores=sc):
+        return _answered(first, df, scores, types.SimpleNamespace(prior={'answer_if': policy}), out)
+    assert run('no_lib_hit&top1_coconut', []) == out
+    assert run('no_lib_hit&top1_coconut', ['CCN']) == PLACEHOLDER            # has a library hit
+    assert run('no_lib_hit&top1_not_coconut', []) == PLACEHOLDER             # the top row is a member
+    assert run('no_lib_hit & top1_generated', [], [1.0, 2.0]) == out         # spaces allowed; top row is generated
+    assert run('top1_generated', []) == PLACEHOLDER and run('top1_not_generated', []) == out
+    assert run('no_lib_hit&unknown', []) == out                              # an unknown part: nothing changes
+
+
+def test_score_order_dumps_head_when_dump_dir_set(tmp_path, monkeypatch):
+    from casmi import iceberg_stage
+    from casmi.ranker import assemble
+    both = gen_rank.pool_gen_frame(head_frame(), pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]}), group(), 500,
+                                   None, time_budget=None)
+    plain = FakeLTR()
+    g = group().assign(molecule_id='m1')
+    monkeypatch.setattr(gen_rank, 'DUMP_DIR', None)
+    ref = gen_rank.score_order([], both, g, plain)
+    assert not list(tmp_path.glob('dump_*.jsonl'))
+    monkeypatch.setattr(gen_rank, 'DUMP_DIR', str(tmp_path))
+    out = gen_rank.score_order([], both, g, plain)
+    assert out == ref                                                   # dumping never changes the order
+    recs = iceberg_stage.read_dumps(tmp_path)
+    assert len(recs) == 1 and recs[0]['molecule_id'] == 'm1'
+    assert assemble(recs[0]['first'], recs[0]['smiles']) == out         # the dump reproduces the submitted list
+    assert recs[0]['score'] == sorted(recs[0]['score'], reverse=True)
+
+
+def test_dump_without_features_switch_is_the_old_record(tmp_path, monkeypatch):
+    # head stage off (DUMP_FEATURES None): the dump line is byte-identical to the four-key record of the 0.353 kernel
+    import json
+    both = gen_rank.pool_gen_frame(head_frame(), pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]}), group(), 500,
+                                   None, time_budget=None)
+    g = group().assign(molecule_id='m1')
+    monkeypatch.setattr(gen_rank, 'DUMP_DIR', str(tmp_path))
+    monkeypatch.setattr(gen_rank, 'DUMP_FEATURES', None)
+    gen_rank.score_order([], both, g, FakeLTR())
+    line = next(tmp_path.glob('dump_*.jsonl')).read_text().splitlines()[0]
+    rec = json.loads(line)
+    assert list(rec) == ['molecule_id', 'first', 'smiles', 'score']
+    assert line == json.dumps({k: rec[k] for k in ('molecule_id', 'first', 'smiles', 'score')})
+
+
+def test_dump_with_features_switch_carries_columns_and_formula(tmp_path, monkeypatch):
+    from casmi import iceberg_stage
+    both = gen_rank.pool_gen_frame(head_frame(), pd.DataFrame({'smiles': ['Cc1ccccc1'], 'mcos': [0.8]}), group(), 500,
+                                   None, time_budget=None)
+    both['formula'] = ['C7H8O'] * len(both)
+    g = group().assign(molecule_id='m1')
+    monkeypatch.setattr(gen_rank, 'DUMP_DIR', str(tmp_path))
+    monkeypatch.setattr(gen_rank, 'DUMP_FEATURES', ['enc_tani', 'mass_err_ppm', 'not_a_column'])
+    out = gen_rank.score_order([], both, g, FakeLTR())
+    rec = iceberg_stage.read_dumps(tmp_path)[0]
+    n = len(rec['smiles'])
+    assert set(rec['feat']) == {'enc_tani', 'mass_err_ppm'} and all(len(v) == n for v in rec['feat'].values())
+    assert rec['formula'] == ['C7H8O'] * n
+    by_smiles = dict(zip(both['smiles'], both['enc_tani']))
+    assert rec['feat']['enc_tani'] == [by_smiles[s] for s in rec['smiles']]   # same rows, same order as smiles
+    monkeypatch.setattr(gen_rank, 'DUMP_DIR', None)
+    assert gen_rank.score_order([], both, g, FakeLTR()) == out                # the switch never changes the order

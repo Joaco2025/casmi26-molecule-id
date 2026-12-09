@@ -1,0 +1,69 @@
+{
+ "checks": [
+  {
+   "name": "tests",
+   "status": "OK",
+   "detail": "726 passed, 0 failed, 0 errors (commit 5d4a411, kaggle-gpu-assets-head_2251195.out)"
+  },
+  {
+   "name": "code_parity",
+   "status": "OK",
+   "detail": "assets/code/{casmi,scripts} idéntico al repo"
+  },
+  {
+   "name": "model_parity",
+   "status": "OK",
+   "detail": "11 archivos de ltr_gen_sel_v2_mix_r500_pfxnone idénticos en assets/ltr_gen"
+  },
+  {
+   "name": "local_inference",
+   "status": "OK",
+   "detail": "`submission valid`, rows=400, ranker=ltr_gen, 0 WARNING inesperados (commit None, log.txt)"
+  },
+  {
+   "name": "prior_parity",
+   "status": "OK",
+   "detail": "log: {'prefix': 'none'}; prior.json: {'prefix': 'none'}"
+  },
+  {
+   "name": "timing",
+   "status": "OK",
+   "detail": "1741 s en yuca × 9 = 15,669 s proyectados en Kaggle (tope 25,920 s)"
+  },
+  {
+   "name": "motive",
+   "status": "OK",
+   "detail": "vs v2026-11-27-gpu-fase3g-ice (0.353): IC > 0: v2h:c2 +0.013 [+0.005, +0.022], v2h:c2b +0.009 [+0.000, +0.017], v31:c2q +0.010 [+0.001, +0.020]; guardas: v2h:c1 +0.003 [-0.000, +0.007]; v31:c1 +0.002 [-0.000, +0.006]; v2h:c2 +0.013 [+0.005, +0.022]"
+  },
+  {
+   "name": "not_repeated",
+   "status": "OK",
+   "detail": "contenido distinto de las 12 versiones enviadas presentes en disco"
+  },
+  {
+   "name": "registered",
+   "status": "FAIL",
+   "detail": "v2026-11-30-gpu-fase3g-ice-head no aparece en lb_log.md: anótalo antes de enviar"
+  },
+  {
+   "name": "reserve",
+   "status": "FAIL",
+   "detail": "3 envíos hoy (2026-11-30 UTC) en lb_log (2 pendientes); este sería el 4.º (tope de Claude: 3). Cuenta oficial: `competitions submissions`"
+  },
+  {
+   "name": "kernel_log",
+   "status": "PENDING",
+   "detail": "falta el log del kernel en Kaggle (jobs/kaggle_kernel_run.slurm)"
+  }
+ ],
+ "verdict": "NO LISTO",
+ "meta": {
+  "version": "v2026-11-30-gpu-fase3g-ice-head",
+  "model": "data/artifacts/ltr_gen_sel_v2_mix_r500_pfxnone",
+  "generated": "2026-11-30T05:45:27.836206+00:00",
+  "today_utc": "2026-11-30",
+  "diagnostic": "",
+  "delta": "reports/lessons/head_stage_delta_s34.json",
+  "delta_ref": "v2026-11-27-gpu-fase3g-ice"
+ }
+}

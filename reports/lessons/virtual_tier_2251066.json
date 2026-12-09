@@ -1,0 +1,641 @@
+{
+ "job": "2251066",
+ "tier_dir": "data/artifacts/virtual_tier_v2",
+ "ppm": 10.0,
+ "tani_thr": 0.85,
+ "n_routes_truth_formula": 6325921,
+ "n_tier": 44526090,
+ "n_tier_novel": 43866368,
+ "seconds": 92.1,
+ "summary": {
+  "v2h_c2": {
+   "any": {
+    "n": 1000,
+    "rate": 0.672,
+    "hits": 672
+   },
+   "not_self": {
+    "n": 1000,
+    "rate": 0.672,
+    "hits": 672
+   },
+   "strict": {
+    "n": 1000,
+    "rate": 0.57,
+    "hits": 570
+   },
+   "n_unique_truths": 988,
+   "win_all": {
+    "median": 1920.0,
+    "p95": 11463.549999999997,
+    "mean": 3407.535
+   },
+   "win_novel": {
+    "median": 1838.0,
+    "p95": 11101.049999999997,
+    "mean": 3297.376
+   },
+   "edits_of_strict_hits": {
+    "demethylate": 232,
+    "dehydroxylate": 205,
+    "hydroxylate": 196,
+    "methylate": 193,
+    "dehydrogenate": 140,
+    "demethoxy": 98,
+    "reduce": 83,
+    "deglycosylate": 77,
+    "methoxy": 74,
+    "oxo": 68,
+    "deacetyl": 53,
+    "deoxo": 41,
+    "oxidize_choh": 40,
+    "glc": 37,
+    "reduce_co": 37,
+    "acetyl": 33,
+    "decarboxyl": 24,
+    "deprenyl_c": 18,
+    "rha": 11,
+    "deglucuronyl": 11,
+    "prenyl_c": 10,
+    "debenzoyl": 9,
+    "desulfate": 9,
+    "decoumaroyl": 8,
+    "decaffeoyl": 6,
+    "deferuloyl": 6,
+    "deprenyl_o": 6,
+    "pen": 6,
+    "degalloyl": 5,
+    "sulfate": 4,
+    "demalonyl": 3,
+    "benzoyl": 3,
+    "glc_c": 3,
+    "feruloyl": 2,
+    "caffeoyl": 2,
+    "malonyl": 2,
+    "prenyl_o": 2,
+    "coumaroyl": 1,
+    "galloyl": 1,
+    "desinapoyl": 1,
+    "penf": 1
+   },
+   "oof": {
+    "n": 1000,
+    "in_list_rate": 0.923,
+    "strict_and_not_in_list": 0.05,
+    "any_and_not_in_list": 0.057,
+    "union_in_list_or_strict": 0.973,
+    "strict_given_in_list": 0.5633802816901409
+   }
+  },
+  "v2h_c3": {
+   "any": {
+    "n": 1000,
+    "rate": 0.687,
+    "hits": 687
+   },
+   "not_self": {
+    "n": 1000,
+    "rate": 0.687,
+    "hits": 687
+   },
+   "strict": {
+    "n": 1000,
+    "rate": 0.582,
+    "hits": 582
+   },
+   "n_unique_truths": 982,
+   "win_all": {
+    "median": 1984.0,
+    "p95": 11330.799999999994,
+    "mean": 3387.572
+   },
+   "win_novel": {
+    "median": 1852.0,
+    "p95": 11094.499999999996,
+    "mean": 3279.108
+   },
+   "edits_of_strict_hits": {
+    "demethylate": 250,
+    "methylate": 220,
+    "dehydroxylate": 189,
+    "hydroxylate": 186,
+    "dehydrogenate": 140,
+    "demethoxy": 94,
+    "oxo": 86,
+    "reduce": 83,
+    "methoxy": 73,
+    "deglycosylate": 61,
+    "oxidize_choh": 57,
+    "deacetyl": 46,
+    "reduce_co": 35,
+    "glc": 35,
+    "deoxo": 33,
+    "acetyl": 29,
+    "deprenyl_c": 22,
+    "decarboxyl": 22,
+    "deglucuronyl": 10,
+    "rha": 10,
+    "decoumaroyl": 9,
+    "prenyl_c": 9,
+    "debenzoyl": 7,
+    "decaffeoyl": 6,
+    "deferuloyl": 6,
+    "desulfate": 5,
+    "pen": 5,
+    "deprenyl_o": 5,
+    "degalloyl": 4,
+    "demalonyl": 4,
+    "desinapoyl": 3,
+    "galloyl": 3,
+    "benzoyl": 3,
+    "sinapoyl": 2,
+    "glucuronyl": 2,
+    "glc_c": 2,
+    "coumaroyl": 1,
+    "feruloyl": 1,
+    "sulfate": 1,
+    "caffeoyl": 1,
+    "penf": 1,
+    "malonyl": 1,
+    "prenyl_o": 1
+   },
+   "oof": {
+    "n": 1000,
+    "in_list_rate": 0.294,
+    "strict_and_not_in_list": 0.365,
+    "any_and_not_in_list": 0.432,
+    "union_in_list_or_strict": 0.659,
+    "strict_given_in_list": 0.7380952380952381
+   }
+  },
+  "v31_c3": {
+   "any": {
+    "n": 1000,
+    "rate": 0.672,
+    "hits": 672
+   },
+   "not_self": {
+    "n": 1000,
+    "rate": 0.672,
+    "hits": 672
+   },
+   "strict": {
+    "n": 1000,
+    "rate": 0.57,
+    "hits": 570
+   },
+   "n_unique_truths": 979,
+   "win_all": {
+    "median": 1984.5,
+    "p95": 10630.299999999994,
+    "mean": 3320.099
+   },
+   "win_novel": {
+    "median": 1867.0,
+    "p95": 10533.3,
+    "mean": 3219.845
+   },
+   "edits_of_strict_hits": {
+    "demethylate": 243,
+    "methylate": 209,
+    "dehydroxylate": 204,
+    "hydroxylate": 178,
+    "dehydrogenate": 139,
+    "reduce": 85,
+    "demethoxy": 81,
+    "deglycosylate": 77,
+    "deacetyl": 75,
+    "methoxy": 73,
+    "oxo": 61,
+    "glc": 50,
+    "oxidize_choh": 41,
+    "deoxo": 34,
+    "acetyl": 30,
+    "reduce_co": 29,
+    "decarboxyl": 25,
+    "deprenyl_c": 14,
+    "desulfate": 13,
+    "deferuloyl": 12,
+    "decoumaroyl": 10,
+    "prenyl_c": 10,
+    "decaffeoyl": 8,
+    "degalloyl": 7,
+    "glucuronyl": 6,
+    "rha": 6,
+    "debenzoyl": 5,
+    "deglucuronyl": 5,
+    "pen": 5,
+    "desinapoyl": 4,
+    "sulfate": 4,
+    "coumaroyl": 4,
+    "prenyl_o": 3,
+    "benzoyl": 3,
+    "caffeoyl": 3,
+    "malonyl": 2,
+    "feruloyl": 2,
+    "galloyl": 2,
+    "deprenyl_o": 2,
+    "demalonyl": 2,
+    "glc_c": 2
+   },
+   "oof": {
+    "n": 1000,
+    "in_list_rate": 0.32,
+    "strict_and_not_in_list": 0.341,
+    "any_and_not_in_list": 0.409,
+    "union_in_list_or_strict": 0.661,
+    "strict_given_in_list": 0.715625
+   }
+  },
+  "v31_c5": {
+   "any": {
+    "n": 1000,
+    "rate": 0.518,
+    "hits": 518
+   },
+   "not_self": {
+    "n": 1000,
+    "rate": 0.518,
+    "hits": 518
+   },
+   "strict": {
+    "n": 1000,
+    "rate": 0.44,
+    "hits": 440
+   },
+   "n_unique_truths": 852,
+   "win_all": {
+    "median": 2049.0,
+    "p95": 10974.099999999999,
+    "mean": 3321.359
+   },
+   "win_novel": {
+    "median": 1936.0,
+    "p95": 10704.899999999996,
+    "mean": 3213.098
+   },
+   "edits_of_strict_hits": {
+    "demethylate": 143,
+    "methylate": 124,
+    "hydroxylate": 105,
+    "dehydrogenate": 93,
+    "dehydroxylate": 89,
+    "reduce": 47,
+    "methoxy": 41,
+    "demethoxy": 39,
+    "oxo": 32,
+    "oxidize_choh": 27,
+    "reduce_co": 27,
+    "deglycosylate": 26,
+    "deacetyl": 22,
+    "acetyl": 15,
+    "decarboxyl": 13,
+    "glc": 9,
+    "deoxo": 6,
+    "prenyl_c": 6,
+    "deprenyl_c": 4,
+    "caffeoyl": 3,
+    "pen": 3,
+    "sinapoyl": 3,
+    "sulfate": 3,
+    "degalloyl": 2,
+    "rha": 2,
+    "decaffeoyl": 2,
+    "demalonyl": 2,
+    "glc_c": 2,
+    "desulfate": 2,
+    "coumaroyl": 2,
+    "decoumaroyl": 1,
+    "glucuronyl": 1,
+    "feruloyl": 1,
+    "deglucuronyl": 1,
+    "malonyl": 1,
+    "debenzoyl": 1
+   },
+   "oof": {
+    "n": 1000,
+    "in_list_rate": 0.887,
+    "strict_and_not_in_list": 0.062,
+    "any_and_not_in_list": 0.07,
+    "union_in_list_or_strict": 0.949,
+    "strict_given_in_list": 0.42615558060879366
+   }
+  },
+  "v31_c6": {
+   "any": {
+    "n": 1000,
+    "rate": 0.003,
+    "hits": 3
+   },
+   "not_self": {
+    "n": 1000,
+    "rate": 0.003,
+    "hits": 3
+   },
+   "strict": {
+    "n": 1000,
+    "rate": 0.003,
+    "hits": 3
+   },
+   "n_unique_truths": 968,
+   "win_all": {
+    "median": 804.5,
+    "p95": 5602.199999999996,
+    "mean": 1616.724
+   },
+   "win_novel": {
+    "median": 784.5,
+    "p95": 5493.949999999997,
+    "mean": 1568.037
+   },
+   "edits_of_strict_hits": {
+    "acetyl": 1,
+    "glucuronyl": 1,
+    "demethylate": 1
+   },
+   "oof": {
+    "n": 1000,
+    "in_list_rate": 0.91,
+    "strict_and_not_in_list": 0.001,
+    "any_and_not_in_list": 0.001,
+    "union_in_list_or_strict": 0.911,
+    "strict_given_in_list": 0.002197802197802198
+   }
+  },
+  "v31np_c2": {
+   "any": {
+    "n": 735,
+    "rate": 0.889795918367347,
+    "hits": 654
+   },
+   "not_self": {
+    "n": 735,
+    "rate": 0.889795918367347,
+    "hits": 654
+   },
+   "strict": {
+    "n": 735,
+    "rate": 0.8693877551020408,
+    "hits": 639
+   },
+   "n_unique_truths": 245,
+   "win_all": {
+    "median": 2048.0,
+    "p95": 11460.0,
+    "mean": 3376.0204081632655
+   },
+   "win_novel": {
+    "median": 1919.0,
+    "p95": 11246.0,
+    "mean": 3265.9265306122447
+   },
+   "edits_of_strict_hits": {
+    "dehydroxylate": 456,
+    "demethylate": 351,
+    "hydroxylate": 336,
+    "methylate": 261,
+    "deglycosylate": 243,
+    "dehydrogenate": 231,
+    "deacetyl": 183,
+    "demethoxy": 168,
+    "reduce": 147,
+    "deoxo": 105,
+    "oxo": 105,
+    "reduce_co": 99,
+    "oxidize_choh": 90,
+    "desulfate": 90,
+    "methoxy": 84,
+    "deglucuronyl": 81,
+    "deprenyl_c": 63,
+    "degalloyl": 54,
+    "glc": 54,
+    "decoumaroyl": 51,
+    "decaffeoyl": 48,
+    "deferuloyl": 39,
+    "debenzoyl": 39,
+    "decarboxyl": 36,
+    "deprenyl_o": 30,
+    "rha": 27,
+    "acetyl": 27,
+    "desinapoyl": 21,
+    "demalonyl": 18,
+    "prenyl_c": 9,
+    "caffeoyl": 6,
+    "glc_c": 6,
+    "galloyl": 6,
+    "penf": 3,
+    "coumaroyl": 3,
+    "glucuronyl": 3,
+    "pen": 3,
+    "benzoyl": 3
+   }
+  }
+ },
+ "enumerate_info": {
+  "edits": "v2",
+  "n_parents_total": 455458,
+  "n_parents_run": 455458,
+  "sample_frac": 1.0,
+  "cap": 300,
+  "workers": 64,
+  "wall_s": 508.4,
+  "cpu_s": 31106.2,
+  "rows": 45627501,
+  "products_per_parent_mean": 100.17938207255115,
+  "products_per_parent_median": 75.0,
+  "frac_parents_at_cap": 0.021382871746681364,
+  "frac_parents_zero": 0.0002788402004136496,
+  "sec_per_parent_mean": 0.068296552050175,
+  "sec_per_parent_p99": 0.3416645061224699,
+  "sec_per_parent_max": 1.0464902874082327,
+  "raw_bytes": 1055962390,
+  "bytes_per_row": 23.143112527683687,
+  "extrapolated_rows": 45627501,
+  "extrapolated_raw_gb": 1.05596239,
+  "extrapolated_cpu_h": 8.640614167685724,
+  "extrapolated_wall_h_at_workers": 0.13500959637008944
+ },
+ "finalize_info": {
+  "n_unique": 44526090,
+  "n_in_pool": 659722,
+  "n_novel": 43866368,
+  "n_routes": 45627501,
+  "n_formulas": 501864,
+  "tier_bytes": 1186879610,
+  "seconds": 11.3,
+  "by_edit": {
+   "methylate": {
+    "n": 9066746,
+    "in_pool": 175517
+   },
+   "hydroxylate": {
+    "n": 8119794,
+    "in_pool": 85238
+   },
+   "oxo": {
+    "n": 4704955,
+    "in_pool": 30899
+   },
+   "dehydrogenate": {
+    "n": 3981356,
+    "in_pool": 53449
+   },
+   "glc_c": {
+    "n": 1388398,
+    "in_pool": 491
+   },
+   "prenyl_c": {
+    "n": 1384321,
+    "in_pool": 1836
+   },
+   "methoxy": {
+    "n": 1331922,
+    "in_pool": 44997
+   },
+   "demethylate": {
+    "n": 1033479,
+    "in_pool": 80576
+   },
+   "pen": {
+    "n": 808002,
+    "in_pool": 1720
+   },
+   "rha": {
+    "n": 802164,
+    "in_pool": 2311
+   },
+   "acetyl": {
+    "n": 796080,
+    "in_pool": 17110
+   },
+   "glc": {
+    "n": 791799,
+    "in_pool": 9379
+   },
+   "malonyl": {
+    "n": 753585,
+    "in_pool": 643
+   },
+   "penf": {
+    "n": 753050,
+    "in_pool": 663
+   },
+   "prenyl_o": {
+    "n": 753011,
+    "in_pool": 840
+   },
+   "sinapoyl": {
+    "n": 751875,
+    "in_pool": 226
+   },
+   "sulfate": {
+    "n": 750979,
+    "in_pool": 2861
+   },
+   "caffeoyl": {
+    "n": 750713,
+    "in_pool": 616
+   },
+   "feruloyl": {
+    "n": 750524,
+    "in_pool": 597
+   },
+   "galloyl": {
+    "n": 750062,
+    "in_pool": 1009
+   },
+   "coumaroyl": {
+    "n": 749698,
+    "in_pool": 660
+   },
+   "benzoyl": {
+    "n": 749530,
+    "in_pool": 3505
+   },
+   "glucuronyl": {
+    "n": 746982,
+    "in_pool": 1733
+   },
+   "dehydroxylate": {
+    "n": 729222,
+    "in_pool": 43561
+   },
+   "oxidize_choh": {
+    "n": 451882,
+    "in_pool": 9355
+   },
+   "reduce": {
+    "n": 377535,
+    "in_pool": 29730
+   },
+   "reduce_co": {
+    "n": 132315,
+    "in_pool": 7988
+   },
+   "deoxo": {
+    "n": 131174,
+    "in_pool": 6679
+   },
+   "demethoxy": {
+    "n": 107534,
+    "in_pool": 23150
+   },
+   "decarboxyl": {
+    "n": 52874,
+    "in_pool": 7180
+   },
+   "deacetyl": {
+    "n": 41938,
+    "in_pool": 7072
+   },
+   "deglycosylate": {
+    "n": 21016,
+    "in_pool": 5347
+   },
+   "debenzoyl": {
+    "n": 3554,
+    "in_pool": 538
+   },
+   "deprenyl_c": {
+    "n": 2569,
+    "in_pool": 650
+   },
+   "desulfate": {
+    "n": 1614,
+    "in_pool": 451
+   },
+   "degalloyl": {
+    "n": 905,
+    "in_pool": 282
+   },
+   "deglucuronyl": {
+    "n": 598,
+    "in_pool": 191
+   },
+   "decaffeoyl": {
+    "n": 532,
+    "in_pool": 132
+   },
+   "decoumaroyl": {
+    "n": 503,
+    "in_pool": 172
+   },
+   "demalonyl": {
+    "n": 485,
+    "in_pool": 81
+   },
+   "deferuloyl": {
+    "n": 390,
+    "in_pool": 118
+   },
+   "deprenyl_o": {
+    "n": 335,
+    "in_pool": 142
+   },
+   "desinapoyl": {
+    "n": 90,
+    "in_pool": 27
+   }
+  }
+ }
+}

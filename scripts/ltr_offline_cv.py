@@ -94,6 +94,7 @@ def main():
     ap.add_argument('--no-cv', action='store_true')
     ap.add_argument('--rounds', type=int, default=250, help='fixed boosting rounds per fold (0: early stopping; it '
                     'can stop at 1 tree when the internal validation groups are all class 1)')
+    ap.add_argument('--drop', default='', help='comma-separated features left out of the CV rankers (e.g. popularity)')
     ap.add_argument('--dump-oof', default=None, help='parquet for the out-of-fold `cv` score of every row (seed, '
                     'molecule_id, base_rank, cv): an honest base score for later offline fusions')
     ap.add_argument('--out', required=True)
@@ -106,8 +107,10 @@ def main():
     d = Path(args.topn)
     mols = pd.read_parquet(d / 'molecules.parquet')
     cands = pd.read_parquet(d / 'cands.parquet')
-    feats = [f for f in json.loads(Path(args.model_features).read_text())['features'] if f in cands.columns]
-    print(f'{len(mols)} molecules, {len(cands)} rows, {len(feats)} features', flush=True)
+    drop = {c for c in args.drop.split(',') if c}
+    feats = [f for f in json.loads(Path(args.model_features).read_text())['features']
+             if f in cands.columns and f not in drop]
+    print(f'{len(mols)} molecules, {len(cands)} rows, {len(feats)} features, dropped {sorted(drop)}', flush=True)
     df = cands.merge(mols[['seed', 'molecule_id', 'cls', 'truth']], on=['seed', 'molecule_id'], how='left')
     df['label'] = df['is_truth'].astype(int)
     df['variant'] = 'x'

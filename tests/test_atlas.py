@@ -75,3 +75,16 @@ def test_fuse_standardises_on_the_set_and_leaves_rows_outside_it_on_the_base_sca
     assert np.argsort(-s).tolist() == [1, 2, 3, 0]   # signal lifts row 1; no-prediction row gets 0; outside row ignored its signal
     assert fuse(base, np.full(4, np.nan), in_set, 5.0).tolist() == pytest.approx(s0.tolist())
     assert fuse(np.ones(3), np.array([0.2, 0.4, 0.3]), np.ones(3, bool), 1.0).argmax() == 1   # constant base: no division by zero
+
+
+def test_fuse_slots_reorders_only_the_rows_with_a_prediction():
+    from casmi.atlas import fuse_slots
+    base = np.array([5.0, 4.0, 3.0, 2.0, 1.0])
+    sig = np.array([0.1, np.nan, 0.9, 0.5, 0.99])
+    in_set = np.array([True, True, True, True, False])
+    assert fuse_slots(base, sig, in_set, 0.0).tolist() == [0, 1, 2, 3, 4]
+    # rows 0, 2, 3 have a prediction: they are re-ranked inside their own positions (0, 2, 3); row 1 (none) and
+    # row 4 (outside the set, its signal ignored) do not move
+    assert fuse_slots(base, sig, in_set, 100.0).tolist() == [2, 1, 3, 0, 4]
+    assert fuse_slots(base[::-1].copy(), sig, in_set, 0.0).tolist() == [4, 3, 2, 1, 0]   # positions follow the base order
+    assert fuse_slots(base, np.full(5, np.nan), in_set, 3.0).tolist() == [0, 1, 2, 3, 4]

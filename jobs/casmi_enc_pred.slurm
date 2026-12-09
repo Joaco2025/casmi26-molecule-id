@@ -29,7 +29,7 @@ OUT="$ROOT/runs/$ID/enc_pred"
 echo "job=$ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD) models=$MODELS families=$FAMILIES"
 for F in $FAMILIES; do
   mkdir -p "$OUT/$F"
-  for s in 0 1 2 3 4; do
+  for s in ${SEEDS:-0 1 2 3 4}; do
     Q="data/artifacts/holdout_${F}_s${s}/queries.parquet"
     [ -s "$Q" ] || { echo "missing $Q" >&2; exit 1; }
     # shellcheck disable=SC2086

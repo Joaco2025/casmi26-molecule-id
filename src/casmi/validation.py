@@ -347,7 +347,7 @@ def _pick_k(rows: pd.DataFrame, rng: np.random.Generator, k: int) -> pd.DataFram
 def build_holdout_v3(meta: pd.DataFrame, train_path: str, np_iks: set, c2p_bins: dict, target_probs: dict,
                      n_c2p: int = 200, n_c3: int = 200, seed: int = 0, avoid_iks=(), lib_fps=None,
                      c3_neighbour_tanimoto=None, offset_libs=None, c2q_bins=None, target_probs_q=None,
-                     n_c2q: int = 0) -> Holdout:
+                     n_c2q: int = 0, include_c1: bool = True) -> Holdout:
     """Harness v3: class 1 as build_holdout (all enveda-np-examples structures), class 3 drawn uniformly from the
     natural-product structures (as v2), class 2' (cls 5) drawn by stratified_sample from `c2p_bins` (identity -> bin
     of its popularity percentile / nearest-library Tanimoto) with bin shares `target_probs`. Class 3 and 2' never
@@ -367,7 +367,8 @@ def build_holdout_v3(meta: pd.DataFrame, train_path: str, np_iks: set, c2p_bins:
     c3_iks = pool[:n_c3]
     cands = {ik: b for ik, b in c2p_bins.items() if ik in set(pool[n_c3:])}
     c2p_iks = stratified_sample(cands, target_probs, min(n_c2p, len(cands)), rng)
-    plan = [(1, ik) for ik in c1_iks] + [(3, ik) for ik in c3_iks] + [(5, ik) for ik in c2p_iks]
+    # include_c1=False: extra class-2'-only holdouts (ranker training data); c1 truths still never become c2'/c3
+    plan = ([(1, ik) for ik in c1_iks] if include_c1 else []) + [(3, ik) for ik in c3_iks] + [(5, ik) for ik in c2p_iks]
 
     by_ik = meta.groupby('ik')['row'].apply(np.asarray)
     if lib_fps is not None:

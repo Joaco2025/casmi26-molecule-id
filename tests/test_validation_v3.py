@@ -149,6 +149,17 @@ def test_build_holdout_v31_adds_class6_and_keeps_v3_classes(v3_meta, v3_train):
     assert b.queries.spectrum_id.is_unique
 
 
+def test_build_holdout_v3_without_class1_keeps_only_c2p(v3_meta, v3_train):
+    bins = {ik: (0, 0) for ik in NP15}
+    h = build_holdout_v3(v3_meta, v3_train, NP15, bins, {(0, 0): 1.0}, n_c2p=4, n_c3=0, seed=0, include_c1=False)
+    q = h.queries
+    assert set(q.cls) == {5} and q.molecule_id.nunique() == 4
+    assert set(h.exclude_rows) == set(q.molecule_id)
+    # default keeps class 1 (existing holdouts are reproducible)
+    d = build_holdout_v3(v3_meta, v3_train, NP15, bins, {(0, 0): 1.0}, n_c2p=4, n_c3=0, seed=0)
+    assert 1 in set(d.queries.cls)
+
+
 def test_reduced_pool_variant_hides_class6_truth_only():
     q = pd.DataFrame({'molecule_id': ['a', 'b'], 'cls': [5, 6], 'truth_smiles': ['CCCCCCO', 'CCCCCCCO']})
     h = Holdout(queries=q, exclude_ik14={}, exclude_ident={})

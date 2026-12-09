@@ -1,0 +1,24 @@
+{
+ "args": {
+  "a": "/lustre/home/jcastro/casmi26/runs/2250575/iceberg/scores.parquet",
+  "b": "/lustre/home/jcastro/casmi26/runs/2250660/kernel_output/out/cuda_w4_b32_top50/scores.parquet",
+  "sub_a": null,
+  "sub_b": null,
+  "out": "reports/lessons/iceberg_parity_cpu2250575_vs_gpu2250660_w4b32.json"
+ },
+ "scores": {
+  "rows": 2500,
+  "scored_a": 2100,
+  "scored_b": 2100,
+  "scored_both": 2100,
+  "same_nan_pattern": 1.0,
+  "max_abs_diff": 0.018413844713014993,
+  "p99_abs_diff": 0.004805779248907402,
+  "mean_abs_diff": 0.000186746606025471,
+  "pearson": 0.9999817587200169,
+  "molecules": 42,
+  "median_spearman": 0.9999039615846338,
+  "min_spearman": 0.9963505402160864,
+  "same_best": 1.0
+ }
+}

@@ -9,6 +9,8 @@ Identities are processed in mass-sorted chunks; each chunk reads its slice of th
 `shard_XXXXX.npz` (never overwritten: an existing shard is skipped):
   ik (n,) str, is_val (n,) bool, rows (n, S) int64 library rows (-1 pad), n_spec (n,), n_cand (n,), n_same (n,),
   fp (n, C, 32) uint64 packed Morgan bits (candidate 0 = truth), ann (n, S, C, 64) uint8 (casmi.judge_data).
+With --hard-tani N (hard-negative lists, scripts/mine_judge_lists.py) the decoys are the N same-formula rows nearest
+to the truth by Tanimoto plus a random pool of the window, and the shards also hold tier (n, C) int8 and same (n, C).
 No popularity, database flag or `in_train` enters the lists; decoys that share the truth's identity are dropped."""
 import argparse
 import hashlib
@@ -27,7 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from casmi.encoder_data import N_PEAKS, encoder_rows, split_of  # noqa: E402
 from casmi.fingerprints import morgan_packed, tanimoto_one_to_many  # noqa: E402
 from casmi.fragscore import FragScorer  # noqa: E402
-from casmi.judge_data import UNEXPLAINED, peak_annotations, select_decoys  # noqa: E402
+from casmi.judge_data import (TIER_PAD, TIER_TRUTH, UNEXPLAINED, peak_annotations, select_decoys,  # noqa: E402
+                              select_decoys_tiered)
 from casmi.library import SpectralLibrary  # noqa: E402
 from casmi.metric import identity, std_ik14  # noqa: E402
 
@@ -50,8 +53,10 @@ def pool_slice(pf, starts, lo: int, hi: int):
             t['mono_mass'].to_numpy(), t['ik14'].to_numpy(zero_copy_only=False))
 
 
-def build_identity(ik, smiles, formula, mass, lib_rows, pool, lib, scorer, n_cand, n_spec, ppm, max_window, seed):
-    """One list, or None when the window has no decoy. Returns dict of per-identity arrays."""
+def build_identity(ik, smiles, formula, mass, lib_rows, pool, lib, scorer, n_cand, n_spec, ppm, max_window, seed,
+                   hard_tani: int = 0):
+    """One list, or None when the window has no decoy. Returns dict of per-identity arrays. With hard_tani > 0 the
+    decoys are the tiers of casmi.judge_data.select_decoys_tiered and the dict also holds 'tier' and 'same'."""
     rng = np.random.default_rng(_seed(ik, seed))
     p_smiles, p_formula, p_mass, p_ik14 = pool
     lo = np.searchsorted(p_mass, mass * (1 - ppm * 1e-6), 'left')
@@ -71,8 +76,14 @@ def build_identity(ik, smiles, formula, mass, lib_rows, pool, lib, scorer, n_can
     truth_fp = morgan_packed([smiles])
     fps = morgan_packed(p_smiles[win].tolist())
     tani = tanimoto_one_to_many(truth_fp[0], fps)
-    sel = select_decoys(p_formula[win], tani, formula, n_cand - 1, rng)
-    sel = np.array([i for i in sel if fps[i].any() and identity(p_smiles[win[i]]) != ik], np.int64)
+    if hard_tani > 0:
+        sel, tier = select_decoys_tiered(p_formula[win], tani, formula, n_cand - 1, hard_tani, rng)
+    else:
+        sel = select_decoys(p_formula[win], tani, formula, n_cand - 1, rng)
+        tier = np.zeros(len(sel), np.int8)
+    sel, tier = np.asarray(sel, np.int64), np.asarray(tier, np.int8)
+    ok = np.array([bool(fps[i].any()) and identity(p_smiles[win[i]]) != ik for i in sel], bool)
+    sel, tier = sel[ok], tier[ok]
     if len(sel) == 0:
         return None
     lib_rows = np.asarray(lib_rows, np.int64)
@@ -83,8 +94,13 @@ def build_identity(ik, smiles, formula, mass, lib_rows, pool, lib, scorer, n_can
     meta = lib.meta.iloc[lib_rows]
     cands = [smiles] + p_smiles[win[sel]].tolist()
     ann = peak_annotations(scorer, cands, mz, mask, meta['adduct'].tolist(), meta['mode'].tolist())
-    return {'rows': lib_rows, 'fp': np.concatenate([truth_fp, fps[sel]]), 'ann': ann.transpose(1, 0, 2),
-            'n_same': int((p_formula[win[sel]] == formula).sum())}
+    same = p_formula[win[sel]] == formula
+    out = {'rows': lib_rows, 'fp': np.concatenate([truth_fp, fps[sel]]), 'ann': ann.transpose(1, 0, 2),
+           'n_same': int(same.sum())}
+    if hard_tani > 0:
+        out['tier'] = np.concatenate([[TIER_TRUTH], tier]).astype(np.int8)
+        out['same'] = np.concatenate([[True], same]).astype(bool)
+    return out
 
 
 def pack(items, n_cand, n_spec) -> dict:
@@ -95,11 +111,17 @@ def pack(items, n_cand, n_spec) -> dict:
            'n_cand': np.zeros(n, np.int16), 'n_same': np.zeros(n, np.int16),
            'fp': np.zeros((n, n_cand, 32), np.uint64),
            'ann': np.full((n, n_spec, n_cand, N_PEAKS), UNEXPLAINED, np.uint8)}
+    tiered = 'tier' in items[0]
+    if tiered:   # hard-negative lists (--hard-tani): candidate tiers and same-formula flags, padding -1 / False
+        out['tier'] = np.full((n, n_cand), TIER_PAD, np.int8)
+        out['same'] = np.zeros((n, n_cand), bool)
     for i, it in enumerate(items):
         s, c = it['ann'].shape[:2]
         out['rows'][i, :s], out['n_spec'][i], out['n_cand'][i], out['n_same'][i] = it['rows'], s, c, it['n_same']
         out['fp'][i, :c] = it['fp']
         out['ann'][i, :s, :c, :it['ann'].shape[2]] = it['ann']
+        if tiered:
+            out['tier'][i, :c], out['same'][i, :c] = it['tier'], it['same']
     return out
 
 
@@ -120,7 +142,7 @@ def _work(ci):
     for ik, smiles, formula, mass, lib_rows in idents:
         try:
             it = build_identity(ik, smiles, formula, mass, lib_rows, pool, G['lib'], G['scorer'], a.n_cand, a.n_spec,
-                                a.ppm, a.max_window, a.seed)
+                                a.ppm, a.max_window, a.seed, a.hard_tani)
         except Exception as e:   # one bad structure must not lose the shard
             print(f'skip {ik}: {type(e).__name__}: {e}', flush=True)
             it = None
@@ -149,6 +171,10 @@ def main():
     ap.add_argument('--limit', type=int, default=0, help='random subset of identities (smoke)')
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--hard-tani', type=int, default=0,
+                    help='hard-negative lists: this many same-formula decoys nearest by Tanimoto, the rest a random '
+                    'pool of the window for scripts/mine_judge_lists.py; shards also hold tier and same (0 = default '
+                    'lists)')
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

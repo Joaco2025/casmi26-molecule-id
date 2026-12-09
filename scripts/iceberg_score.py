@@ -61,14 +61,79 @@ def cosine_sqrt(a, b) -> float:
     return float(a @ b / den) if den > 0 else 0.0
 
 
+def _pairs(spectra):
+    """Distinct (adduct, rounded collision energy) of a molecule's spectra, as work() forms them."""
+    out = set()
+    for add, ces in zip(spectra['adduct'], spectra['collision_energy_ev']):
+        for c in (ces if ces is not None else []):
+            if c is not None and np.isfinite(c) and c > 0:
+                out.add((ADDUCT_MAP.get(add, add), round(float(c))))
+    return out
+
+
+def molecule_cost(cands, spectra) -> int:
+    """Upper bound of a molecule's ICEBERG predictions: candidates x distinct (adduct, energy) pairs."""
+    return len(cands) * len(_pairs(spectra))
+
+
+def order_keys(keys, cost, order='input'):
+    """'input': as given; 'cheap': cheapest molecules first (under a time budget, more molecules get scored)."""
+    if order == 'cheap':
+        return sorted(keys, key=lambda k: (cost.get(k, 0), keys.index(k)))
+    return list(keys)
+
+
+def worker_device(device: str, identity: int, n_gpus: int) -> str:
+    """Device of one pool worker: 'cpu' stays 'cpu'; 'cuda' spreads workers (identity 1, 2, ...) over the n_gpus
+    GPUs round-robin; 'cuda:k' pins every worker to GPU k; with no GPU visible everything falls back to 'cpu'."""
+    if device == 'cpu' or n_gpus <= 0:
+        return 'cpu'
+    if ':' in device:
+        return device
+    return f'cuda:{(max(int(identity), 1) - 1) % n_gpus}'
+
+
+def gpu_count(nvidia_smi_list: str) -> int:
+    """Number of GPUs in the output of `nvidia-smi -L` (one 'GPU k: ...' line each)."""
+    return sum(1 for line in (nvidia_smi_list or '').splitlines() if line.startswith('GPU '))
+
+
+def worker_env(device: str, identity: int, n_gpus: int):
+    """(environment, torch device, physical device) of one pool worker. A GPU worker sees only its own GPU
+    (CUDA_VISIBLE_DEVICES) and uses it as cuda:0: on the Kaggle T4 x2, a worker on cuda:1 hit 'illegal memory access'
+    because some ms-pred / DGL op allocates on the default device (bench v5, job 2250656)."""
+    dev = worker_device(device, identity, n_gpus)
+    if dev == 'cpu':
+        return {}, 'cpu', 'cpu'
+    return {'CUDA_VISIBLE_DEVICES': dev.split(':')[1]}, 'cuda:0', dev
+
+
+def _init_worker():
+    """Pool initializer: pins the worker's GPU before anything in it touches CUDA."""
+    import os
+    from multiprocessing import current_process
+    ident = (current_process()._identity or (1,))[0]
+    env, dev, phys = worker_env(G.get('device', 'cpu'), ident, G.get('n_gpus', 0))
+    os.environ.update(env)
+    G['dev'], G['phys'], G['ident'] = dev, phys, ident
+
+
 def _model():
     if 'model' not in G:
         import torch
         torch.set_num_threads(1)
         from ms_pred.iceberg import joint_model
+        dev = G.get('dev', 'cpu')
         m = joint_model.JointModel.from_checkpoints(G['gen'], G['inten'])
         m.eval()
         m.freeze()
+        if dev != 'cpu':
+            torch.cuda.set_device(0)
+            m = m.to(dev)
+            m.gen_model_obj.to(dev)
+            m.inten_model_obj.to(dev)
+            print(f'worker {G.get("ident")}: ICEBERG on {G.get("phys")} ({torch.cuda.get_device_name(0)}) as {dev}',
+                  flush=True)
         G['model'] = m
     return G['model']
 
@@ -92,7 +157,7 @@ def predict(smis, adduct, ce, batch):
             with torch.no_grad():
                 res = model.predict_mol([c[1] for c in chunk], collision_eng=[ce] * len(chunk),
                                         precursor_mz=[c[2] for c in chunk], adduct=[adduct] * len(chunk),
-                                        instrument=[G['instrument']] * len(chunk), threshold=0.0, device='cpu',
+                                        instrument=[G['instrument']] * len(chunk), threshold=0.0, device=G.get('dev', 'cpu'),
                                         max_nodes=G['max_nodes'], adduct_shift=True, canonical_root_smi=True,
                                         binned_out=False)
             for c, spec in zip(chunk, res['spec']):
@@ -160,6 +225,10 @@ def main():
     ap.add_argument('--sparse-k', type=int, default=100)
     ap.add_argument('--instrument', default='QTOF')
     ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--device', default='cpu', help="cpu (default), cuda (workers round-robin over the GPUs) or cuda:k")
+    ap.add_argument('--budget-s', type=float, default=0, help='stop taking results after this many seconds (0 = none); '
+                    'molecules not finished by then are left out of the output')
+    ap.add_argument('--order', choices=['input', 'cheap'], default='input', help='molecule order of the pool')
     ap.add_argument('--members-only', action='store_true', help='score only COCONUT members (in_coconut of the export)')
     ap.add_argument('--limit', type=int, default=0, help='first N molecules per seed (smoke / timing)')
     args = ap.parse_args()
@@ -177,7 +246,7 @@ def main():
     G.update(cands={k: v for k, v in cands.groupby(['seed', 'molecule_id'], sort=False)},
              spectra={k: v for k, v in spectra.groupby(['seed', 'molecule_id'], sort=False)},
              gen=args.gen_ckpt, inten=args.inten_ckpt, batch=args.batch, max_nodes=args.max_nodes,
-             sparse_k=args.sparse_k, instrument=args.instrument)
+             sparse_k=args.sparse_k, instrument=args.instrument, device=args.device)
     keys = [k for k in G['cands'] if k in G['spectra']]
     if args.limit:
         seen, sel = {}, []
@@ -186,17 +255,34 @@ def main():
                 seen[k[0]] = seen.get(k[0], 0) + 1
                 sel.append(k)
         keys = sel
-    print(f'{len(keys)} molecules, top {args.top}, workers {args.workers}', flush=True)
-    t0, rows, secs, used, preds = time.time(), [], [], 0, 0
-    with get_context('fork').Pool(args.workers) as pool:
+    cost = {k: molecule_cost(G['cands'][k], G['spectra'][k]) for k in keys}
+    keys = order_keys(keys, cost, args.order)
+    print(f'{len(keys)} molecules, top {args.top}, workers {args.workers}, device {args.device}, '
+          f'prediction bound {sum(cost.values())}, budget {args.budget_s or "none"}', flush=True)
+    t0, rows, secs, used, preds, done, hit = time.time(), [], [], 0, 0, 0, False
+    if args.device != 'cpu' and ':' not in args.device:   # how many GPUs the workers are spread over
+        import subprocess
+        try:
+            G['n_gpus'] = gpu_count(subprocess.run(['nvidia-smi', '-L'], capture_output=True, text=True, timeout=60).stdout)
+        except (OSError, subprocess.SubprocessError):
+            G['n_gpus'] = 0
+    elif ':' in args.device:
+        G['n_gpus'] = int(args.device.split(':')[1]) + 1
+    print(f'GPUs visible to the workers: {G.get("n_gpus", 0)}', flush=True)
+    with get_context('fork').Pool(args.workers, initializer=_init_worker) as pool:   # leaving the block terminates unfinished work
         for i, (r, s, n, p) in enumerate(pool.imap_unordered(work, keys), 1):
-            rows.extend(r); secs.append(s); used += n; preds += p
+            rows.extend(r); secs.append(s); used += n; preds += p; done = i
             if i % 100 == 0 or i == len(keys):
                 print(f'  {i}/{len(keys)} wall {time.time() - t0:.0f}s; per molecule median {np.median(secs):.1f}s '
                       f'p95 {np.percentile(secs, 95):.1f}s; predictions {preds}', flush=True)
-    df = pd.DataFrame(rows)
+            if args.budget_s and time.time() - t0 > args.budget_s and i < len(keys):
+                hit = True
+                print(f'  budget of {args.budget_s:.0f}s reached after {i}/{len(keys)} molecules', flush=True)
+                break
+    df = pd.DataFrame(rows, columns=['seed', 'molecule_id', 'smiles', 'ice_ent', 'ice_cos', 'ice_n'])
     df.to_parquet(out, index=False)
-    rep = {'molecules': len(keys), 'rows': len(df), 'scored': int(df['ice_ent'].notna().sum()),
+    rep = {'molecules': len(keys), 'molecules_done': done, 'budget_hit': hit, 'rows': len(df),
+           'scored': int(df['ice_ent'].notna().sum()),
            'spectra_used': used, 'predictions': preds, 'cpu_seconds': float(np.sum(secs)),
            'sec_per_prediction': float(np.sum(secs) / max(preds, 1)), 'wall': time.time() - t0, 'args': vars(args)}
     out.with_suffix('.json').write_text(json.dumps(rep, indent=1))

@@ -76,3 +76,57 @@ def test_normalize_record_rejections():
     no_prec = {k: v for k, v in a.items() if k != 'precursormz'}
     row, w = normalize_record(no_prec, 'x')                            # missing precursor: theoretical value
     assert w is None and abs(row['precursor_mz'] - (194.080376 + 1.007276)) < 1e-4
+
+
+MGF = f"""BEGIN IONS
+PEPMASS=195.0877
+CHARGE=0
+MSLEVEL=2
+SOURCE_INSTRUMENT=LC-ESI-qTof
+IONMODE=Positive
+ORGANISM=GNPS-LIBRARY
+NAME=Caffeine M+H
+SMILES={CAFFEINE}
+SPECTRUMID=CCMSLIB0001
+110.0713\t500.0
+138.0662\t999.0
+END IONS
+
+BEGIN IONS
+PEPMASS=193.0731
+MSLEVEL=2
+IONMODE=Negative
+ORGANISM=GNPS-NIST14-MATCHES
+NAME=Caffeine M-H
+SMILES={CAFFEINE}
+100.5\t10
+END IONS
+
+BEGIN IONS
+PEPMASS=195.0877
+MSLEVEL=2
+IONMODE=Positive
+ORGANISM=NIST20-SOMETHING
+NAME=Caffeine [M+H]+
+SMILES={CAFFEINE}
+110.0\t1
+END IONS
+"""
+
+
+def test_iter_mgf_maps_gnps_fields_to_msp_names():
+    from casmi.extlib import iter_mgf
+    a, b, c = list(iter_mgf(MGF.splitlines()))
+    assert a['library'] == 'GNPS-LIBRARY' and a['instrument_type'] == 'LC-ESI-qTof' and a['pepmass'] == '195.0877'
+    assert a['precursor_type'] == '[M+H]+' and a['mz'].tolist() == [110.0713, 138.0662]
+    assert b['precursor_type'] == '[M-H]-'          # the sign comes from IONMODE, not from the name
+    assert c['precursor_type'] == '[M+H]+'          # bracketed adduct in the name is kept
+
+
+def test_mgf_records_normalize_and_nist_rule():
+    from casmi.extlib import iter_mgf
+    a, b, c = list(iter_mgf(MGF.splitlines()))
+    row, why = normalize_record(a, 'gnps')
+    assert why is None and row['adduct'] == '[M+H]+' and row['ionization_mode'] == 'positive'
+    assert normalize_record(b, 'gnps')[1] is None and normalize_record(b, 'gnps')[0]['adduct'] == '[M-H]-'
+    assert normalize_record(c, 'gnps')[1] == 'nist'

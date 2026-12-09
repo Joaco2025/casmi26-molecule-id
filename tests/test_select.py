@@ -41,3 +41,28 @@ def test_select_rows_moves_selection_to_the_front_and_keeps_alignment():
     assert same is f and k == 8
     out, k = select_rows(f, None, n_rule=2, n_total=5, coco=True)                  # no encoder: rule only
     assert k == 2 and out['smiles'].tolist() == f['smiles'].tolist()
+
+
+def test_single_mode_total_switch(monkeypatch):
+    from casmi import select
+    pos = pd.DataFrame({'ionization_mode': ['positive', 'positive']})
+    both = pd.DataFrame({'ionization_mode': ['positive', 'negative']})
+    assert select.is_single_mode(pos) and not select.is_single_mode(both)
+    assert not select.is_single_mode(pd.DataFrame({'ionization_mode': []}))
+    monkeypatch.setattr(select, 'SINGLE_MODE_TOTAL', None)                           # default: unchanged
+    assert select.total_for(pos, 800) == 800 and select.total_for(both, 800) == 800
+    monkeypatch.setattr(select, 'SINGLE_MODE_TOTAL', 1600)
+    assert select.total_for(pos, 800) == 1600 and select.total_for(both, 800) == 800
+    assert select.total_for(pos, 800, single_total=1200) == 1200
+    monkeypatch.setattr(select, 'SINGLE_MODE_TOTAL', 400)                            # never below the model's total
+    assert select.total_for(pos, 800) == 800
+
+
+def test_single_mode_total_from_env(monkeypatch):
+    import importlib
+
+    from casmi import select
+    monkeypatch.setenv('CASMI_SELECT_SINGLE_TOTAL', '1600')
+    assert importlib.reload(select).SINGLE_MODE_TOTAL == 1600
+    monkeypatch.delenv('CASMI_SELECT_SINGLE_TOTAL')
+    assert importlib.reload(select).SINGLE_MODE_TOTAL is None

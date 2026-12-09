@@ -44,7 +44,8 @@ def process(task):
                                      exclude_lib_ik=h.exclude_lib_ik.get(mid), time_budget=G['budget'],
                                      top_n=G['top_n'], backup=None)
     return {'seed': seed, 'molecule_id': mid, 'cls': int(g['cls'].iat[0]), 'truth': truth,
-            'rr_base': rr_of(out, truth), 'seconds': time.time() - t0, 'n_out': len(out)}
+            'rr_base': rr_of(out, truth), 'seconds': time.time() - t0, 'n_out': len(out),
+            'top25': json.dumps([identity(s) for s in out[:25]])}   # metric identities of the submitted list
 
 
 def _safe(task):

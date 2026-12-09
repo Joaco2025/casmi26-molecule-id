@@ -203,3 +203,87 @@ def test_judge_stage_fused_scores_only_moves_the_top_rows():
     ties = fused_scores(np.array([1.0, 1.0, 1.0]), np.array([2.0, 0.0, 1.0]), [0.0, 0.0, 9.0], top=2, lam=1.0)
     assert ties[0] < min(ties[1], ties[2])           # head = the two rows with the best rule_rank (rows 1 and 2)
     assert fused_scores(np.array([3.0]), np.array([0.0]), [1.0], top=5, lam=1.0).tolist() == [3.0]
+
+
+def test_judge_score_select_rows_keeps_only_the_listed_rows_of_one_variant():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    from judge_score import select_rows
+    cands = pd.DataFrame({'seed': [0, 0, 0, 1, 1], 'molecule_id': ['a', 'a', 'a', 'b', 'b'],
+                          'smiles': ['C', 'CC', 'CCC', 'N', 'C'], 'base_rank': [0, 1, 2, 0, 1]})
+    rows = pd.DataFrame({'variant': ['v31', 'v31', 'v2h', 'v31'], 'seed': [0, 0, 0, 1],
+                         'molecule_id': ['a', 'a', 'a', 'b'], 'smiles': ['CCC', 'C', 'CC', 'C']})
+    got = select_rows(cands, rows, 'v31')
+    assert sorted(map(tuple, got[['seed', 'molecule_id', 'smiles']].itertuples(index=False))) == \
+        [(0, 'a', 'C'), (0, 'a', 'CCC'), (1, 'b', 'C')]
+    dup = pd.concat([cands, cands.iloc[[0]]], ignore_index=True)      # duplicated export rows are scored once
+    assert len(select_rows(dup, rows, 'v31')) == 3
+
+
+# ---------------------------------------------------------------- hard negatives (judge_hard_negatives_2026-12-01)
+
+def test_select_decoys_tiered_nearest_same_formula_first_then_random_pool():
+    from casmi.judge_data import select_decoys_tiered
+    rng = np.random.default_rng(0)
+    formulas = np.array(['A'] * 30 + ['B'] * 10, dtype=object)
+    tani = np.linspace(0.0, 1.0, 40)
+    idx, tier = select_decoys_tiered(formulas, tani, 'A', 20, 5, rng)
+    assert len(idx) == 20 and len(set(idx.tolist())) == 20 and len(tier) == 20
+    assert idx[:5].tolist() == [29, 28, 27, 26, 25] and (tier[:5] == 1).all()   # nearest same-formula, in order
+    assert (tier[5:] == 2).all() and (idx < 30).all()          # the pool: enough same-formula rows, no other formula
+    idx, tier = select_decoys_tiered(formulas, tani, 'B', 20, 5, rng)
+    assert idx[:5].tolist() == [39, 38, 37, 36, 35]
+    assert set(range(30, 40)) <= set(idx.tolist()) and len(idx) == 20   # all of B, filled with A at random
+    assert (tier[5:] == 2).all()
+    idx, tier = select_decoys_tiered(formulas[:3], tani[:3], 'A', 20, 5, rng)   # small window: everything, hard first
+    assert idx.tolist() == [2, 1, 0] and tier.tolist() == [1, 1, 1]
+    idx, tier = select_decoys_tiered(formulas, tani, 'C', 4, 5, rng)   # no same-formula row: all pool
+    assert len(idx) == 4 and (tier == 2).all()
+
+
+def test_mine_select_keeps_truth_and_tani_tier_then_judge_top_then_random():
+    from casmi.judge_data import TIER_MINED, TIER_RANDOM, mine_select
+    rng = np.random.default_rng(0)
+    #             truth  t1  t1  pool scores ...                         pad
+    tier = np.array([0, 1, 1, 2, 2, 2, 2, 2, 2, -1], np.int8)
+    scores = np.array([5.0, 0.0, 0.0, 1.0, 9.0, 4.0, 2.0, 3.0, 0.5, 99.0])
+    cols, new = mine_select(scores, tier, n_mine=2, n_out=7, rng=rng)
+    assert cols[:3].tolist() == [0, 1, 2] and new[:3].tolist() == [0, 1, 1]
+    assert cols[3:5].tolist() == [4, 5] and (new[3:5] == TIER_MINED).all()   # highest judge scores of the pool
+    assert len(cols) == 7 and set(cols[5:].tolist()) <= {3, 6, 7, 8} and (new[5:] == TIER_RANDOM).all()
+    assert 9 not in cols.tolist()                                           # padding never selected
+    cols, new = mine_select(scores, tier, n_mine=2, n_out=3, rng=rng)       # tani tier truncated to the list size
+    assert cols.tolist() == [0, 1, 2]
+    cols, new = mine_select(scores, tier, n_mine=20, n_out=30, rng=rng)     # pool smaller than asked: all of it
+    assert sorted(cols.tolist()) == list(range(9)) and (new[3:] == TIER_MINED).all()
+
+
+def test_build_judge_data_pack_keeps_tiers_only_when_present():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+    from build_judge_data import pack
+    it = {'ik': 'AAAAAAAAAAAAAA-BBBBBBBBBB-N', 'rows': np.array([3]), 'fp': np.ones((2, 32), np.uint64),
+          'ann': np.zeros((1, 2, 64), np.uint8), 'n_same': 1}
+    out = pack([it], 4, 2)
+    assert 'tier' not in out and 'same' not in out                      # default lists unchanged
+    out = pack([{**it, 'tier': np.array([0, 1], np.int8), 'same': np.array([True, False])}], 4, 2)
+    assert out['tier'].tolist() == [[0, 1, -1, -1]] and out['same'].tolist() == [[True, False, False, False]]
+
+
+def test_init_from_judge_copies_every_tensor_and_checks_the_shape(tmp_path):
+    torch = pytest.importorskip('torch')
+    from casmi.judge import IsomerJudge, JudgeConfig, init_from_judge, save_judge
+    torch.manual_seed(0)
+    cfg = JudgeConfig(d_model=32, n_layers=1, n_heads=4, d_ff=64, cand_hidden=32, dropout=0.2)
+    src = IsomerJudge(cfg)
+    save_judge(src, cfg, tmp_path / 'j', {})
+    dst = IsomerJudge(JudgeConfig(d_model=32, n_layers=1, n_heads=4, d_ff=64, cand_hidden=32, dropout=0.1))
+    n = init_from_judge(dst, tmp_path / 'j')
+    assert n == len(src.state_dict())
+    for (k, a), (_, b) in zip(src.state_dict().items(), dst.state_dict().items()):
+        assert torch.equal(a, b), k
+    with pytest.raises(ValueError):
+        init_from_judge(IsomerJudge(JudgeConfig(d_model=64, n_layers=1, n_heads=4, d_ff=64, cand_hidden=32)),
+                        tmp_path / 'j')

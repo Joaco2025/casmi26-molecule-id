@@ -22,12 +22,13 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from casmi.atlas import MODE_ADDUCT, fuse, molecule_tags, score_query  # noqa: E402
+from casmi.atlas import MODE_ADDUCT, fuse, fuse_slots, molecule_tags, score_query  # noqa: E402
 from casmi.validation import paired_bootstrap  # noqa: E402
 from ltr_offline_cv import list_rr  # noqa: E402
 
 SIGNALS = ['ent01', 'cos01', 'ent002', 'cosbest', 'cosall']   # cosbest / cosall ignore the query's collision energy:
 #                                                best single predicted energy / all predicted energies merged
+SLOT_SIGNALS = ['cosbest', 'cos01']
 
 
 def load_store(atlas_dir) -> dict:
@@ -149,6 +150,14 @@ def main():
             for lam in args.lams:
                 v[f'{s}@{lam}_none'] = fused_rr([], idents, base, sig[s], n_set, lam, truth)
                 v[f'{s}@{lam}_pfx'] = fused_rr(first, idents, base, sig[s], n_set, lam, truth)
+        set_mask = np.arange(len(g)) < n_set
+        for s in SLOT_SIGNALS:                                 # rows without a prediction keep their base position
+            for lam in args.lams:
+                seq = [idents[i] for i in fuse_slots(base, sig[s], set_mask, lam)]
+                v[f'{s}+slot@{lam}_none'] = list_rr([], seq, -np.arange(len(seq), dtype=float), truth)
+        t_rows = np.flatnonzero(is_truth[:n_set])
+        t_state = ('covered' if t_cov else 'not in the fetched set' if not t_in_set
+                   else f'no prediction ({int(status[t_rows].max())})')
         cov = np.isfinite(sig['ent01'][:n_set])
         if t_cov:                                              # channel strength among the candidates with a prediction
             idx = np.flatnonzero(cov)
@@ -160,7 +169,8 @@ def main():
         ces = [c for q in sp['collision_energy_ev'] for c in np.atleast_1d(q if q is not None else np.nan)]
         info[key] = {'n_set': n_set, 'covered': int(cov.sum()), 'truth_in_set': t_in_set, 'truth_covered': t_cov,
                      'nist_403': int((status[nongen] == 403).sum()),
-                     'tags': molecule_tags(sp['instrument_type'].tolist(), sp['adduct'].tolist(), ces)}
+                     'tags': {**molecule_tags(sp['instrument_type'].tolist(), sp['adduct'].tolist(), ces),
+                              'truth': t_state}}
         rows.append(pd.DataFrame({'seed': seed, 'molecule_id': mid, 'smiles': [smiles[i] for i in nongen],
                                   **{s: sig[s][nongen] for s in SIGNALS}, 'status': status[nongen]}))
     if not rr:
@@ -188,7 +198,6 @@ def main():
     for k in keys:
         for t, val in info[k]['tags'].items():
             groups.setdefault(f'{t}={val}', []).append(k)
-        groups.setdefault('truth_in_set=' + ('yes' if info[k]['truth_in_set'] else 'no'), []).append(k)
     if args.confirm_excluding:
         prev = pd.read_parquet(args.confirm_excluding, columns=['seed', 'molecule_id']).drop_duplicates()
         seen = {f'{s}:{m}' for s, m in zip(prev['seed'], prev['molecule_id'])}

@@ -18,7 +18,7 @@ cd "$ROOT/entrega"
 echo "job=$SLURM_JOB_ID nodo=$(hostname) inicio=$(date -Is) commit=$(git rev-parse --short HEAD)"
 
 # shellcheck disable=SC2086
-"$ROOT/code/.venv/bin/python" -c "import casmi, sys; print('casmi desde', casmi.__file__)" || true
+PYTHONPATH=src "$ROOT/code/.venv/bin/python" -c "import casmi, sys; print('casmi desde', casmi.__file__)" || true
 "$ROOT/code/.venv/bin/pytest" -q -p no:cacheprovider ${TESTS:-}
 
 echo "fin=$(date -Is)"

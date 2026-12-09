@@ -275,8 +275,122 @@ def _reachable(k: int) -> set:
 _REACH = {k: _reachable(k) for k in range(1, 4)}
 
 
+# ---------------------------------------------------------------- tier-only edits (virtual NP tier v2)
+# Single-step edits used ONLY by the offline virtual tier (one_step_products(edits=TIER_V2_EDITS)); never part of
+# EDITS, so generate() (inference) is unchanged. Acyl / sulfate / sugar / prenyl groups go on an alcohol or phenol
+# O-H (not on a carboxylic acid); C-substituents on an aromatic C-H.
+
+PENTOSE_F = 'C1OC(CO)C(O)C1O'               # arabinofuranosyl, +C5H8O4
+GLUCURONYL = 'C1OC(C(=O)O)C(O)C(O)C1O'      # glucuronopyranosyl, +C6H8O6
+MALONYL = 'C(=O)CC(=O)O'                    # +C3H2O3
+ACYLS = {'coumaroyl': 'C(=O)C=Cc1ccc(O)cc1', 'caffeoyl': 'C(=O)C=Cc1ccc(O)c(O)c1',
+         'feruloyl': 'C(=O)C=Cc1ccc(O)c(OC)c1', 'sinapoyl': 'C(=O)C=Cc1cc(OC)c(O)c(OC)c1',
+         'galloyl': 'C(=O)c1cc(O)c(O)c(O)c1', 'benzoyl': 'C(=O)c1ccccc1'}
+SULFATE = 'S(=O)(=O)O'                      # +SO3
+PRENYL = 'CC=C(C)C'                         # +C5H8
+# detach patterns: atom 0 is the atom that stays (ester / ether O or ring carbon), the rest is removed
+_ACYL_OUT = {'coumaroyl': 'C(=O)[CH]=[CH]c1[cH][cH]c([OH])[cH][cH]1',
+             'caffeoyl': 'C(=O)[CH]=[CH]c1[cH][cH]c([OH])c([OH])[cH]1',
+             'feruloyl': 'C(=O)[CH]=[CH]c1[cH][cH]c([OH])c(O[CH3])[cH]1',
+             'sinapoyl': 'C(=O)[CH]=[CH]c1[cH]c(O[CH3])c([OH])c(O[CH3])[cH]1',
+             'galloyl': 'C(=O)c1[cH]c([OH])c([OH])c([OH])[cH]1', 'benzoyl': 'C(=O)c1[cH][cH][cH][cH][cH]1'}
+_LINK = '[#6]-[OX2]'                      # detach: the carbon and the linker O stay (the O regains its H)
+
+
+def _alcohol_oh(a) -> bool:
+    if a.GetSymbol() != 'O' or a.GetDegree() != 1 or a.GetTotalNumHs() != 1:
+        return False
+    c = a.GetNeighbors()[0]
+    return c.GetSymbol() == 'C' and not any(b.GetBondType() == Chem.BondType.DOUBLE and
+                                            b.GetOtherAtom(c).GetSymbol() == 'O' for b in c.GetBonds())
+
+
+def _o_attach_alcohol(frag):
+    def edit(mol):
+        for a in mol.GetAtoms():
+            if _alcohol_oh(a):
+                yield _attach(mol, a.GetIdx(), frag)
+    return edit
+
+
+def _aromatic_ch_attach(frag):
+    def edit(mol):
+        for a in mol.GetAtoms():
+            if a.GetSymbol() == 'C' and a.GetIsAromatic() and a.GetTotalNumHs() > 0 and a.GetFormalCharge() == 0:
+                yield _attach(mol, a.GetIdx(), frag)
+    return edit
+
+
+def _detach(smarts, keep: int = 1):
+    """Remove every match of `smarts` except its first `keep` atoms (they stay; the cut atom regains its H)."""
+    patt = Chem.MolFromSmarts(smarts)
+
+    def edit(mol):
+        for match in mol.GetSubstructMatches(patt, uniquify=True):
+            yield _remove(mol, match[keep:])
+    return edit
+
+
+def _reduce_co(mol):
+    """Ketone / aldehyde C=O -> CH-OH (+H2); not acids, esters or amides."""
+    for b in mol.GetBonds():
+        if b.GetBondType() != Chem.BondType.DOUBLE or b.GetIsAromatic():
+            continue
+        a1, a2 = b.GetBeginAtom(), b.GetEndAtom()
+        o, c = (a1, a2) if a1.GetSymbol() == 'O' else (a2, a1)
+        if o.GetSymbol() == 'O' and c.GetSymbol() == 'C' and o.GetDegree() == 1 and \
+                all(n.GetSymbol() == 'C' or n.GetSymbol() == 'H' for n in c.GetNeighbors() if n.GetIdx() != o.GetIdx()):
+            rw = Chem.RWMol(mol)
+            rw.GetBondWithIdx(b.GetIdx()).SetBondType(Chem.BondType.SINGLE)
+            yield rw
+
+
+def _oxidize_choh(mol):
+    """Secondary / primary alcohol CH-OH -> C=O (-H2)."""
+    for a in mol.GetAtoms():
+        if a.GetSymbol() == 'O' and a.GetDegree() == 1 and a.GetTotalNumHs() == 1:
+            c = a.GetNeighbors()[0]
+            if c.GetSymbol() == 'C' and not c.GetIsAromatic() and c.GetTotalNumHs() >= 1 and \
+                    c.GetHybridization() == Chem.HybridizationType.SP3:
+                rw = Chem.RWMol(mol)
+                rw.GetBondBetweenAtoms(a.GetIdx(), c.GetIdx()).SetBondType(Chem.BondType.DOUBLE)
+                yield rw
+
+
+def _neg(d: tuple) -> tuple:
+    return tuple((e, -n) for e, n in d)
+
+
+TIER_EDITS = {
+    'penf': (_d(C=5, H=8, O=4), _o_attach_alcohol(PENTOSE_F)),
+    'glucuronyl': (_d(C=6, H=8, O=6), _o_attach_alcohol(GLUCURONYL)),
+    'deglucuronyl': (_d(C=-6, H=-8, O=-6), _detach(
+        _LINK + '-[C;R1]1-[O;R1]-[C;R1](C(=O)[OH])-[C;R1]([OH])-[C;R1]([OH])-[C;R1]1[OH]', keep=2)),
+    'malonyl': (_d(C=3, H=2, O=3), _o_attach_alcohol(MALONYL)),
+    'demalonyl': (_d(C=-3, H=-2, O=-3), _detach(_LINK + '-C(=O)[CH2]C(=O)[OH]', keep=2)),
+    'methoxy': (_d(C=1, H=2, O=1), _aromatic_ch_attach('OC')),
+    'demethoxy': (_d(C=-1, H=-2, O=-1), _detach('c-[OX2]-[CH3]')),
+    'glc_c': (_d(C=6, H=10, O=5), _aromatic_ch_attach(HEXOSE)),
+    'sulfate': (_d(O=3, S=1), _o_attach_alcohol(SULFATE)),
+    'desulfate': (_d(O=-3, S=-1), _detach(_LINK + '-S(=O)(=O)[OH]', keep=2)),
+    'prenyl_o': (_d(C=5, H=8), _o_attach_alcohol(PRENYL)),
+    'deprenyl_o': (_d(C=-5, H=-8), _detach(_LINK + '-[CH2][CH]=C([CH3])[CH3]', keep=2)),
+    'prenyl_c': (_d(C=5, H=8), _aromatic_ch_attach(PRENYL)),
+    'deprenyl_c': (_d(C=-5, H=-8), _detach('c-[CH2][CH]=C([CH3])[CH3]')),
+    'reduce_co': (_d(H=2), _reduce_co),
+    'oxidize_choh': (_d(H=-2), _oxidize_choh),
+    'decarboxyl': (_d(C=-1, O=-2), _detach('[#6]-[CX3](=O)[OX2H1]')),
+}
+for _n, _f in ACYLS.items():
+    _delta = delta_key(formula_counts(rdMolDescriptors.CalcMolFormula(Chem.MolFromSmiles(_f))) or {})
+    _delta = _add_keys(_delta, _d(H=-2))   # fragment as a molecule has an H at the attachment atom; the O-H loses one
+    TIER_EDITS[_n] = (_delta, _o_attach_alcohol(_f))
+    TIER_EDITS['de' + _n] = (_neg(_delta), _detach(_LINK + '-' + _ACYL_OUT[_n], keep=2))
+del _n, _f, _delta
+
+
 def _apply(mol, name):
-    fn = _deglycosylate if name == 'deglycosylate' else EDITS[name][1]
+    fn = _deglycosylate if name == 'deglycosylate' else (EDITS[name][1] if name in EDITS else TIER_EDITS[name][1])
     for rw in fn(mol):
         try:
             m = rw.GetMol()
@@ -298,6 +412,40 @@ def _clean_parent(smiles):
     if mol is None or len(Chem.GetMolFrags(mol)) != 1:
         return None
     return mol
+
+
+ONE_STEP_EDITS = list(EDITS) + ["deglycosylate"]
+TIER_V2_EDITS = ONE_STEP_EDITS + list(TIER_EDITS)   # virtual tier v2: the tier-only edits after the v1 set
+
+
+def one_step_products(smiles, max_products: int = None, edits=None) -> list:
+    """Every single-edit derivative of `smiles` as (canonical stereo-free SMILES, edit name, RDKit mol), unique,
+    parent excluded. Edit types are visited round robin (one product of each type in turn) so a cap keeps a mix
+    of edits instead of the first `max_products` methylation sites. Unparseable or multi-fragment parents -> [].
+    `edits` = edit names (default ONE_STEP_EDITS, the v1 tier; TIER_V2_EDITS adds the tier-only TIER_EDITS)."""
+    mol = _clean_parent(smiles)
+    if mol is None:
+        return []
+    seen = {Chem.MolToSmiles(mol)}
+    pf = _mol_formula(mol)
+    gens = [(name, _apply(mol, name)) for name in (ONE_STEP_EDITS if edits is None else edits)]
+    out = []
+    while gens:
+        alive = []
+        for name, it in gens:
+            for smi, m2 in it:
+                if smi in seen:
+                    continue
+                if name in TIER_EDITS and (pf is None or _sub(_mol_formula(m2) or {}, pf) != TIER_EDITS[name][0]):
+                    continue   # tier-only edits must change the formula by exactly their delta
+                seen.add(smi)
+                out.append((smi, name, m2))
+                alive.append((name, it))
+                break
+            if max_products is not None and len(out) >= max_products:
+                return out
+        gens = alive
+    return out
 
 
 def generate(parents, target_formulas, max_depth: int = 2, max_products: int = 50000,

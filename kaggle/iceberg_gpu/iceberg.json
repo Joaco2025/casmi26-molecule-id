@@ -1,0 +1,1 @@
+{"top": 50, "lam": 0.5, "lock_first": true, "batch": 32, "workers": 4, "deadline_s": 25200, "order": "cheap"}

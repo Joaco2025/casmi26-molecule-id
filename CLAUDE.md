@@ -20,6 +20,11 @@
   - leer secretos;
   - tocar `kaggle_data/`, `envs/` o `nllb/` del proyecto p082.
 - **Reproducibilidad (regla de la competencia):** todo peso o artefacto lo genera código de este repo a partir de datos públicos permitidos, registrados en `data/external/SOURCES.md`. Nada de intermedios de otros participantes. NIST está prohibido.
+- **Dos vías (decidido por el usuario el 2026-11-29):**
+  - **Vía propia** (este repo, `code/`): es la apuesta que se trabaja hasta la entrega con el profesor y la que se presenta. Aquí la regla de reproducibilidad de arriba no tiene excepción: ningún peso, tabla ni dataset de otros participantes entra a `code/`, a `data/` ni a los datasets `jqnx25/casmi26-ruta3-*` / `casmi26-gpu-*`.
+  - **Vía rápida** (`~/casmi26/rapida/`, con su propio repo git, sus propios datasets y kernels de Kaggle con prefijo `casmi26-rapida-`): busca plata u oro partiendo de la mejor libreta pública. **Solo en esa carpeta** se permiten datasets, pesos y tablas públicos de otros participantes, sabiendo que parte de ellos no tiene código generador y que el host puede retirar esa submission. NIST sigue prohibido también ahí. La vía rápida puede **leer** las listas que produce la vía propia (para fusionarla como motor independiente), pero no escribe en `code/` ni en `data/`.
+  - Cada vía la lleva una sesión distinta. Las 5 submissions diarias son compartidas: la vía rápida tiene prioridad en los envíos de score y la vía propia usa sobre todo diagnósticos. Todo lo que sube a Kaggle, de cualquiera de las dos, lo hace la sesión de envíos.
+  - Las 2 finales las elige el usuario; la propuesta es una de cada vía.
 - **Validación:**
   - Decide con el arnés local (`scripts/run_validation.py`, Clases 1, 2 y 3), no con el leaderboard público (~125 moléculas, ruido ±0.004 por molécula).
   - **Nunca** uses `in_train` como feature.

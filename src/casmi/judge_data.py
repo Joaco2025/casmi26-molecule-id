@@ -77,6 +77,55 @@ def select_decoys(formulas, tani, truth_formula, n: int, rng) -> np.ndarray:
     return np.concatenate([same, _pick(other, tani, n - len(same), rng)]).astype(np.int64)
 
 
+TIER_PAD, TIER_TRUTH, TIER_TANI, TIER_POOL, TIER_MINED, TIER_RANDOM = -1, 0, 1, 2, 3, 4
+
+
+def select_decoys_tiered(formulas, tani, truth_formula, n: int, n_hard: int, rng):
+    """(indices, tiers) of up to `n` decoys from a mass window for hard-negative lists: first the `n_hard` rows with
+    the truth's formula nearest to the truth by Tanimoto, in that order (TIER_TANI); then the pool (TIER_POOL), at
+    random among the remaining same-formula rows, other formulas only filling what those cannot."""
+    formulas = np.asarray(formulas, dtype=object)
+    tani = np.asarray(tani, float)
+    same = np.flatnonzero(formulas == truth_formula)
+    hard = same[np.argsort(-tani[same], kind='stable')][:max(0, min(n_hard, n))]
+    k = n - len(hard)
+    rest = np.setdiff1d(same, hard)
+    if len(rest) >= k:
+        pool = rng.choice(rest, k, replace=False) if k > 0 else rest[:0]
+    else:
+        other = np.flatnonzero(formulas != truth_formula)
+        fill = rng.choice(other, min(k - len(rest), len(other)), replace=False) if len(other) else other
+        pool = np.concatenate([rng.permutation(rest), fill])
+    idx = np.concatenate([hard, pool]).astype(np.int64)
+    tier = np.concatenate([np.full(len(hard), TIER_TANI), np.full(len(pool), TIER_POOL)]).astype(np.int8)
+    return idx, tier
+
+
+def mine_select(scores, tier, n_mine: int, n_out: int, rng):
+    """Columns of one tiered list kept in its hard-negative version and their new tiers: the truth (column 0), the
+    Tanimoto tier, the `n_mine` pool columns the judge scores highest (above the truth or nearest below it;
+    TIER_MINED), then pool columns at random up to `n_out` (TIER_RANDOM). Padding (TIER_PAD) is never kept."""
+    tier = np.asarray(tier)
+    scores = np.asarray(scores, float)
+    keep = [np.array([0])]
+    new = [np.array([TIER_TRUTH])]
+    tani = np.flatnonzero(tier == TIER_TANI)[:max(0, n_out - 1)]
+    keep.append(tani)
+    new.append(np.full(len(tani), TIER_TANI))
+    room = n_out - 1 - len(tani)
+    pool = np.flatnonzero(tier == TIER_POOL)
+    s = np.where(np.isfinite(scores[pool]), scores[pool], -np.inf)
+    top = pool[np.argsort(-s, kind='stable')][:max(0, min(n_mine, room))]
+    keep.append(top)
+    new.append(np.full(len(top), TIER_MINED))
+    left = np.setdiff1d(pool, top)
+    k = max(0, min(room - len(top), len(left)))
+    rnd = rng.choice(left, k, replace=False) if k else left[:0]
+    keep.append(rnd)
+    new.append(np.full(len(rnd), TIER_RANDOM))
+    return np.concatenate(keep).astype(np.int64), np.concatenate(new).astype(np.int8)
+
+
 def list_metrics(scores, valid) -> dict:
     """MRR and top-1 of the truth (candidate 0) within each list; ties count against the truth (pessimistic rank)."""
     s = np.where(np.asarray(valid, bool), np.asarray(scores, np.float64), -np.inf)

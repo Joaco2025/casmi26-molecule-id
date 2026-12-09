@@ -1,0 +1,198 @@
+<title>Agenda de research CASMI26</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+/* Layout: una sola columna de lectura (~68ch); cada tarea es una ficha con prioridad, entregable y fecha. */
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --fg: #1b1f1d;
+  --muted: #5b625e;
+  --line: #d9dedb;
+  --accent: #1f6f5c;
+  --accent-soft: #e2efe9;
+  --high: #a3401f;
+  --high-soft: #f6e4dc;
+  --mid: #7a5d12;
+  --mid-soft: #f3ecd6;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131715; --surface: #1b201e; --fg: #e6ebe8; --muted: #9aa49f; --line: #2e3532;
+    --accent: #6fc3a8; --accent-soft: #1d3029; --high: #f0957a; --high-soft: #3a231b;
+    --mid: #e0c070; --mid-soft: #332b17; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131715; --surface: #1b201e; --fg: #e6ebe8; --muted: #9aa49f; --line: #2e3532;
+  --accent: #6fc3a8; --accent-soft: #1d3029; --high: #f0957a; --high-soft: #3a231b;
+  --mid: #e0c070; --mid-soft: #332b17; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.6; }
+.wrap { max-width: 46rem; margin: 0 auto; padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { text-wrap: balance; line-height: 1.25; }
+h1 { font-family: var(--font-display); font-size: 2.1rem; margin: 0 0 .5rem; }
+h2 { font-family: var(--font-display); font-size: 1.45rem; margin: 2.8rem 0 .8rem; }
+h3 { font-size: 1.1rem; font-weight: 600; margin: 0; }
+p, ul, ol { margin: 0 0 .9rem; }
+ul, ol { padding-left: 1.3rem; }
+li { margin-bottom: .3rem; }
+.lede { color: var(--muted); font-size: 1.05rem; }
+.eyebrow { font-family: var(--font-mono); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: .4rem; }
+code, .mono { font-family: var(--font-mono); font-size: .88em; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin: 1.2rem 0 0; }
+.fact { border-top: 2px solid var(--accent); padding-top: .5rem; }
+.fact b { display: block; font-family: var(--font-mono); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.fact span { color: var(--muted); font-size: .85rem; }
+.task { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1.2rem 1.3rem; margin-bottom: 1rem; }
+.task-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .8rem; margin-bottom: .7rem; }
+.task-head h3 { flex: 1 1 18rem; min-width: 0; }
+.pill { font-family: var(--font-mono); font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; padding: .15rem .5rem; border-radius: 99px; white-space: nowrap; }
+.p-high { background: var(--high-soft); color: var(--high); }
+.p-mid { background: var(--mid-soft); color: var(--mid); }
+.due { font-family: var(--font-mono); font-size: .8rem; color: var(--muted); }
+.label { font-weight: 600; }
+.deliver { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: .6rem .9rem; border-radius: 0 4px 4px 0; margin-top: .6rem; }
+.deliver p:last-child, .deliver ul:last-child { margin-bottom: 0; }
+.table-box { overflow-x: auto; margin: .6rem 0 .9rem; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: .8rem; }
+td.mono { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rules li::marker { color: var(--high); }
+.small { font-size: .88rem; color: var(--muted); }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+  <div class="eyebrow">Enveda CASMI 2026 · Kaggle · equipo jqnx25</div>
+  <h1>Agenda de research CASMI26</h1>
+  <p class="lede">Bienvenido al equipo. No necesitas acceso al clúster: tu trabajo es traernos conocimiento que no tenemos y que nos ayude a decidir qué probar en las dos semanas que quedan. Nosotros medimos y tú investigas.</p>
+
+  <h2>El concurso en un minuto</h2>
+  <p>Te dan los espectros MS/MS de una molécula, medidos en un timsTOF de Bruker. Hay que entregar hasta 25 estructuras (SMILES) ordenadas de la más a la menos probable. La métrica es el <b>MRR@25</b>: si la respuesta correcta queda en el puesto 1 vale 1, en el 2 vale 0.5, en el 5 vale 0.2. La comparación se hace por <b>InChIKey14</b>, el primer bloque, que ignora la estereoquímica, y antes se canonicalizan los tautómeros.</p>
+  <p>El test oculto tiene unas 400 moléculas, divididas en tres clases:</p>
+  <ul>
+    <li><b>Clase 1:</b> la molécula ya tiene espectros en librerías públicas. Aquí andamos casi perfectos.</li>
+    <li><b>Clase 2:</b> está en PubChem o COCONUT, pero nadie publicó su espectro. Casi todo lo que perdemos aquí son <b>isómeros con la misma fórmula</b>: tenemos la fórmula correcta, pero elegimos el isómero equivocado.</li>
+    <li><b>Clase 3:</b> es una estructura nueva que no aparece en ninguna base. Hasta ahora nadie ha demostrado ganar puntos en esta clase.</li>
+  </ul>
+  <div class="facts">
+    <div class="fact"><b>0.353</b><span>nuestro mejor público</span></div>
+    <div class="fact"><b>~0.495</b><span>receta pública copiada por cientos</span></div>
+    <div class="fact"><b>0.52–0.55</b><span>los primeros lugares</span></div>
+    <div class="fact"><b>12-07</b><span>cierran fusiones de equipo</span></div>
+    <div class="fact"><b>12-14</b><span>cierre, 23:59 UTC</span></div>
+  </div>
+  <p class="small" style="margin-top:.8rem">El tablero público usa unas 125 moléculas, así que una molécula mueve ~0.004. Es casi ruido. Por eso las decisiones las tomamos con un arnés de validación local, no mirando el tablero.</p>
+
+  <h2>Lo que ya sabemos (para que no lo repitas)</h2>
+  <ul>
+    <li>Leímos 174 hilos del foro hasta el <b>2026-11-19</b>. Lo que se publicó después no lo hemos leído.</li>
+    <li>Rerankear con LLMs fracasa, sobre todo con glicósidos. Un fine-tune de Qwen 4B salió pobre.</li>
+    <li>Afinar los modelos de fragmentación (ICEBERG) con espectros timsTOF bajó el público, a otros y a nosotros.</li>
+    <li>Agregar bases curadas (ChEBI, LIPID MAPS, LOTUS) suma apenas ~0.1 % de cobertura sobre PubChem ∪ COCONUT. Usarlas como bandera para premiar candidatos empeoró el tablero.</li>
+    <li>La comunidad estima que la clase 3 es entre el 39 y el 52 % del test, y sospecha que pesa más en el privado. No está confirmado.</li>
+    <li>La receta pública de 0.495 gana sobre todo por cómo combina dos motores de ranking (fusión por rango recíproco), no por tener mejores modelos.</li>
+  </ul>
+
+  <h2>Reglas que no se negocian</h2>
+  <ul class="rules">
+    <li><b>NIST está prohibido</b>, y también cualquier librería que derive de NIST.</li>
+    <li><b>Nada de pesos, tablas ni intermedios de otros participantes.</b> Las ideas sí se valen, porque las reimplementamos nosotros. Todo lo que usemos tiene que poder regenerarse con nuestro código y con datos públicos permitidos.</li>
+    <li>Los datos o modelos externos se permiten si son públicos y gratuitos (CC-BY-NC incluido), pero cada uno lo aprueba jcastro antes de traerlo. Tú propones; no descargues nada para el equipo por tu cuenta.</li>
+    <li>No envíes submissions a Kaggle. Las del equipo las manejamos nosotros.</li>
+  </ul>
+
+  <h2>Cómo entregar</h2>
+  <p>Un archivo Markdown por tarea, que le mandas a jcastro. En cada hallazgo pon:</p>
+  <ol>
+    <li><b>Qué dice</b>, con la fuente: un link al hilo del foro, al paper o al repo.</li>
+    <li><b>Si es dato o es opinión:</b> distingue lo medido de lo que alguien cree.</li>
+    <li><b>Qué cambiaría en nuestro pipeline</b> y <b>cómo lo mediríamos</b>: por ejemplo, «sube la clase 2 si el juez de isómeros usa esta pérdida neutra».</li>
+    <li><b>Cuánto confías</b>: alta, media o baja.</li>
+  </ol>
+  <p>Mejor corto y con fuentes que largo y sin ellas. Si te topas con algo urgente, como un cambio de reglas o un fallo del host, avisa en el momento, sin esperar al entregable.</p>
+
+  <h2>Las tareas</h2>
+  <p class="small">Van en orden de prioridad. La 3 rinde más si tienes formación en química; si no, empieza con la 1 y la 2.</p>
+
+  <div class="task">
+    <div class="task-head"><h3>1 · Vigía del foro y los notebooks públicos</h3><span class="pill p-high">Alta · recurrente</span><span class="due">primera entrega 12-01, luego lunes y jueves</span></div>
+    <p>Lee el foro y los notebooks del concurso publicados desde el 2026-11-19 y sigue revisándolos dos veces por semana hasta el cierre. Busca sobre todo:</p>
+    <ul>
+      <li><b>Fallos del host:</b> reproducibilidad, datos externos, qué se les va a pedir a los ganadores, uso de GPU, límites de tiempo del kernel.</li>
+      <li><b>Notebooks públicos que pasen de 0.495:</b> qué pieza nueva traen, explicada en una frase y sin copiar sus tablas.</li>
+      <li><b>Cualquier ganancia reportada en clase 3</b> o en isómeros, con números.</li>
+      <li><b>Pistas sobre el privado:</b> proporción de clases, señales de shake-up, cómo se mueve la punta del tablero.</li>
+    </ul>
+    <div class="deliver"><p><span class="label">Entregable:</span> <code>foro_AAAA-MM-DD.md</code> con solo lo nuevo, ordenado por impacto y con el link de cada hilo.</p></div>
+  </div>
+
+  <div class="task">
+    <div class="task-head"><h3>2 · Clase 3: ¿hay algún método que podamos correr de verdad?</h3><span class="pill p-high">Alta</span><span class="due">borrador 12-02</span></div>
+    <p>Queremos saber si existe un método de generación de estructuras <i>de novo</i>, o de edición de análogos, que cumpla las cuatro condiciones:</p>
+    <ul>
+      <li>tiene <b>código de entrenamiento público</b>;</li>
+      <li>se entrena con <b>datos permitidos, sin NIST</b>;</li>
+      <li>su inferencia <b>cabe en un kernel de Kaggle con 2 GPU T4</b> en pocas horas para ~400 moléculas;</li>
+      <li>tiene <b>números honestos</b>: top-1 y similitud Tanimoto en el benchmark <i>de novo</i> de MassSpecGym.</li>
+    </ul>
+    <p>Candidatos para empezar: MIST + MolForge (decoder de huella a estructura), DiffMS, MADGEN, FRIGID, MS-BART, MSNovelist y las reglas de biotransformación (tipo BioTransformer). Agrega lo que encuentres de 2025–2026.</p>
+    <p>La segunda pregunta pesa igual: <b>¿cuándo confiar en un candidato generado?</b> Meter uno malo arriba de una respuesta correcta en el puesto 1 cuesta 0.5, y recuperar una clase 3 en el puesto 5 vale apenas 0.2. Busca cómo calibran la confianza esos métodos o cómo deciden abstenerse.</p>
+    <div class="deliver">
+      <p><span class="label">Entregable:</span> una tabla con estas columnas y una recomendación de una línea por método (sí, no o tal vez, y por qué).</p>
+      <div class="table-box"><table>
+        <tr><th>método</th><th>licencia y código</th><th>datos de entrenamiento</th><th>GPU / tiempo</th><th>top-1 / Tanimoto MSG</th><th>señal de confianza</th></tr>
+        <tr><td>p. ej. DiffMS</td><td>…</td><td>…</td><td>…</td><td>…</td><td>…</td></tr>
+      </table></div>
+    </div>
+  </div>
+
+  <div class="task">
+    <div class="task-head"><h3>3 · Ojo químico sobre nuestros errores de isómeros</h3><span class="pill p-high">Alta si sabes química</span><span class="due">2 a 3 días desde que recibas el archivo</span></div>
+    <p>Te vamos a mandar un CSV con unos 40 casos de clase 2 que fallamos. Cada caso trae la estructura correcta, la que pusimos en el puesto 1 (misma fórmula), la masa del precursor y los picos principales del espectro. Lo que queremos de ti:</p>
+    <ul>
+      <li><b>Clasifica los tipos de confusión:</b> glicósido en otra posición, C- contra O-glicósido, regioisómero aromático, otro esqueleto, etc. Di cuántos casos caen en cada tipo.</li>
+      <li><b>Para los dos o tres tipos más frecuentes:</b> ¿qué fragmento o pérdida neutra diagnóstica usaría un químico para separarlos en MS/MS positivo? Pon cita de literatura cuando la haya.</li>
+      <li><b>Señala si alguna regla</b> se puede escribir como feature calculable a partir de la estructura y de la lista de picos.</li>
+    </ul>
+    <div class="deliver"><p><span class="label">Entregable:</span> tabla de tipos de confusión con su conteo y, por tipo, las reglas diagnósticas con su referencia.</p></div>
+  </div>
+
+  <div class="task">
+    <div class="task-head"><h3>4 · timsTOF contra Orbitrap y QTOF: ¿por qué transfieren mal los modelos?</h3><span class="pill p-mid">Media</span><span class="due">12-04</span></div>
+    <p>Los modelos públicos de fragmentación (ICEBERG, GLACIER, MIST) se entrenan con espectros de otros instrumentos, y afinarlos con timsTOF empeoró los resultados. Queremos entender por qué y qué hacer en vez de eso:</p>
+    <ul>
+      <li>¿En qué cambia la fragmentación CID en timsTOF, con su rampa de energía de colisión acoplada a la movilidad, frente a HCD en Orbitrap o CID en QTOF? Piensa en intensidades relativas, fragmentos de baja masa y picos del precursor.</li>
+      <li>¿Hay trabajos sobre transferir modelos o similitudes espectrales entre instrumentos, como normalizar la energía, transformar intensidades o filtrar picos?</li>
+      <li>¿Existen espectros timsTOF públicos de productos naturales, sin NIST, que no estemos usando?</li>
+    </ul>
+    <div class="deliver"><p><span class="label">Entregable:</span> 3 a 5 hipótesis concretas que podamos probar en el arnés. Por ejemplo: «usar la raíz cuadrada de la intensidad antes del coseno», «descartar picos por debajo del 2 %».</p></div>
+  </div>
+
+  <div class="task">
+    <div class="task-head"><h3>5 · Expediente de reproducibilidad y licencias</h3><span class="pill p-mid">Media</span><span class="due">12-06</span></div>
+    <p>Si quedamos en premios, el host va a revisar que todo se pueda reproducir. Para cada recurso que usamos, revisa la licencia, si mezcla datos de NIST y qué dijo el host en el foro:</p>
+    <ul>
+      <li>los datos y modelos: MassSpecGym y los checkpoints de ms-pred (ICEBERG y GLACIER);</li>
+      <li>las bases: PubChem, COCONUT, LOTUS, PubChemLite, ChEBI, LIPID MAPS y las librerías de GNPS.</li>
+    </ul>
+    <p>Busca también qué piden las reglas de Kaggle a los ganadores: el código, la documentación, la licencia y en qué plazo.</p>
+    <div class="deliver"><p><span class="label">Entregable:</span> una tabla de semáforo (verde, amarillo o rojo) por recurso con su fuente, más una lista de lo que tendríamos que preparar si ganamos.</p></div>
+  </div>
+
+  <div class="task">
+    <div class="task-head"><h3>6 · Cómo elegir las 2 submissions finales</h3><span class="pill p-mid">Media</span><span class="due">12-10</span></div>
+    <p>Con un tablero público tan ruidoso, ¿cómo conviene elegir las dos finales? Hay dos caminos: la mejor en público y la mejor en validación local, o dos que cubran escenarios distintos (por ejemplo, un privado con mucha o con poca clase 3). Junta lo que digan el foro y los write-ups de concursos parecidos con pocas muestras públicas y shake-up fuerte.</p>
+    <div class="deliver"><p><span class="label">Entregable:</span> una página con las opciones, a qué escenario del privado apuesta cada una y tu recomendación. La decisión final es de jcastro.</p></div>
+  </div>
+
+  <h2>Si vas a aparecer en el equipo de Kaggle</h2>
+  <p>Únete al concurso con tu cuenta y acepta las reglas. La fusión de equipos cierra el <b>2026-12-07</b>. Con la cuenta también puedes bajar los datos de la competencia, por ejemplo para revisar los metadatos de <code>train.parquet</code> en la tarea 4. Para el research no hace falta nada más.</p>
+</div>
