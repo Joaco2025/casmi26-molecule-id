@@ -10,4 +10,4 @@
 Nuestro equipo aparece en la tabla con 0.511 por un clon de una libreta pública enviado como referencia; no es parte
 del proyecto (README, sección 6). El resultado del proyecto es el 0.375: lugar equivalente 4,626 de 7,092.
 
-El historial de los envíos, con lo que se esperaba de cada uno, está en `../reports/lb_log.md`.
+El veredicto de cada envío está en `../experimentos.csv`.

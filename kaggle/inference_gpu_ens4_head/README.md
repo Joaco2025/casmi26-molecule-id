@@ -3,7 +3,7 @@
 Es el kernel `casmi26-gpu-infer-ens4` (ranker reentrenado sobre el ensamble `encoder_augreg_v31_s1..s4` + ICEBERG con
 el rank 1 bloqueado) más la etapa de cabeza que dio 0.366 sobre el 0.353 (`casmi26-gpu-infer-head`), con el modelo de
 cabeza reentrenado sobre el orden del ranker ens4 (`data/artifacts/head_v1_iceonly_ens4`, umbral 1.2947, 2 % de cambios
-de líder fuera de fold). Detalle y números: `reports/lessons/ens4_head_candidate_2026-11-30.md`.
+de líder fuera de fold). Números: E74 en `experimentos.csv`.
 
 ## Datasets
 

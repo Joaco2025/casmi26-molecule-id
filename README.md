@@ -13,20 +13,17 @@ Proyecto integrador de **Reconocimiento de Patrones**: participación en la comp
 Mapa del repositorio (estructura pedida por el curso):
 
 ```
-README.md            este reporte
-pyproject.toml       entorno (uv) con versiones fijas
-datos/descargar.py   descarga los datos con la API de Kaggle
+README.md                    este reporte
+pyproject.toml               entorno (uv) con versiones fijas
+datos/descargar.py           descarga los datos con la API de Kaggle
 datos/descargar_modelos.py   descarga los modelos entrenados (dataset público de Kaggle)
-libretas/            01-exploracion · 02-validacion-y-linea-base · 03-modelos · 04-envio-final
-src/casmi/           funciones reutilizables: métrica, química, espectros, pool de candidatos,
-                     ranker, LTR, encoder, validación, envío
-scripts/             un script por paso del pipeline (construir librería, pool, holdouts, entrenar, validar)
-jobs/                los mismos pasos como jobs de SLURM, tal como se corrieron en el clúster Yuca
-kaggle/              los kernels de inferencia que corren en Kaggle; el final es kaggle/inference_gpu_ens4_head/
-tests/               ~785 pruebas (pytest)
-experimentos.csv     bitácora: un renglón por experimento
-reports/             informes y ledgers de cada fase (la bitácora larga)
-leaderboard/         capturas de la tabla y de los envíos
+libretas/                    01-exploracion · 02-validacion-y-linea-base · 03-modelos · 04-envio-final
+src/casmi/                   funciones reutilizables: métrica, química, espectros, pool de candidatos,
+                             ranker, LTR, encoder, validación, envío
+experimentos.csv             bitácora: un renglón por experimento
+leaderboard/                 tabla pública, lista de envíos y capturas
+scripts/                     un script por paso del pipeline (los comandos de la sección 9)
+kaggle/inference_gpu_ens4_head/   el kernel de Kaggle que produce el envío final
 ```
 
 ---
@@ -60,8 +57,7 @@ El test oculto mezcla tres tipos de moléculas, y eso decide todo el diseño:
 
 ## 2. Los datos
 
-Lo que encontramos en la exploración y **qué cambió** (detalle y gráficas en `libretas/01-exploracion.ipynb`;
-análisis del foro y de los notebooks públicos en `research/`):
+Lo que encontramos en la exploración y **qué cambió** (detalle y gráficas en `libretas/01-exploracion.ipynb`):
 
 - **El test es otro dominio.** El test es timsTOF de extractos de productos naturales. En train solo dos librerías
   son timsTOF: `enveda-180` (183 mil moléculas) y `enveda-np-examples` (250 productos naturales); el resto es
@@ -83,8 +79,7 @@ análisis del foro y de los notebooks públicos en `research/`):
 - **Popularidad.** Las verdades del test tienden a ser estructuras "conocidas" (muchas referencias en PubChem).
   → La popularidad es una feature crucial; quitarla costó −0.018 en el LB (experimento E10).
 - **Fuga potencial: `in_train`.** En nuestros holdouts, las verdades de clase 2 y 3 siempre vienen de train, así que
-  "estar en train" delataría la respuesta. → **Nunca** se usa `in_train` como feature (lo protege la prueba
-  `test_ranking_ignores_in_train_flag`).
+  "estar en train" delataría la respuesta. → **Nunca** se usa `in_train` como feature.
 
 ## 3. La validación
 
@@ -128,7 +123,7 @@ envíos tiene sd ≈ 0.02. Elegir mirando el LB sería sobreajustarlo. Por eso t
 
 Además enviamos seis **diagnósticos** que no son candidatos: responden solo una parte de las moléculas para medir de
 dónde sale el score (por ejemplo, las moléculas con hit de librería aportan 0.103 del 0.321 y 0.108 del 0.375; los
-puestos 2–25 valen 0.078 del 0.353). Están en `reports/lb_log.md` con lo que se esperaba de cada uno.
+puestos 2–25 valen 0.078 del 0.353). Están en `experimentos.csv` con su veredicto.
 
 **¿Se parecen? Al principio no, y eso guió cómo cambiamos el arnés:**
 
@@ -154,7 +149,8 @@ puestos 2–25 valen 0.078 del 0.353). Están en `reports/lb_log.md` con lo que 
 ## 4. Línea base y ruta de mejora
 
 Cada renglón cambia **una sola cosa** frente al anterior; la bitácora completa (90 experimentos, incluidos los que no
-funcionaron) está en `experimentos.csv`.
+funcionaron) está en `experimentos.csv`. Su columna `fuente` nombra los informes internos de cada medición, que no
+forman parte de la entrega.
 
 | paso | qué cambia | validación local | LB |
 |---|---|---|---|
@@ -170,7 +166,7 @@ funcionaron) está en `experimentos.csv`.
 | + etapa de cabeza | segundo modelo sobre el top 10 que cambia al líder solo si supera un umbral (~2 % de las moléculas) | v3.2 +0.0037 [+0.0021, +0.0055] | 0.366 |
 | + ensamble de 4 encoders | cuatro semillas del encoder grande en lugar de un encoder; ranker y cabeza reentrenados encima | v3.2 +0.0064 [+0.0014, +0.0112] | **0.375** |
 
-**Lo que no funcionó** (detalle en `experimentos.csv` y `reports/`):
+**Lo que no funcionó** (detalle en `experimentos.csv`):
 
 - **Ajustar hiperparámetros**: la rejilla de pesos de la regla (+0.006) y un barrido de 20 configuraciones del LTR
   no superaron con IC > 0 a lo que había.
@@ -216,7 +212,7 @@ Pipeline de recuperación + ranking en cinco etapas (`kaggle/inference_gpu_ens4_
 6. **Etapa de cabeza** (`src/casmi/head_stage.py`): un LightGBM pequeño sobre los 10 primeros (98 features) que
    cambia al líder solo si su puntuación supera un umbral (1.2947), lo que ocurre en ~2 % de las moléculas.
 
-**Cómo se eligieron los hiperparámetros:** barrido de 20 configuraciones del LTR (`reports/fase3_ltr_sweep.md`)
+**Cómo se eligieron los hiperparámetros:** barrido de 20 configuraciones del LTR (E09 en la bitácora)
 evaluadas en el arnés con bootstrap pareado; se quedó la de truncamiento 60 (mejor en c2 reponderado). K = 800 y
 top-100 salieron de curvas de recall por etapa (`scripts/recall_stages.py`). El número de rondas, de un barrido de
 capacidad (E32). En ICEBERG, el top 50 frente a 100–200 (E44) y el líder bloqueado frente a libre (E45). En la cabeza,
@@ -238,7 +234,7 @@ del límite de 9 h.
 | Lugar de la línea base | 5,956 de 7,092 (percentil 84) |
 | Línea base trivial | nuestra Fase 1 (búsqueda en librería): 0.166 |
 
-Historial completo de los 25 envíos en `reports/lb_log.md` y la tabla de la sección 3.
+Historial completo de los 25 envíos en `leaderboard/envios_2026-12-07.csv` y la tabla de la sección 3.
 
 **Aviso sobre el lugar en la tabla.** El 2026-11-30 enviamos, solo como referencia, un **clon sin cambios de una
 libreta pública** (`alexchilton/casmi26-0-511-what-moved-the-board-77-arms`), que dio **0.511** (ref 59139655), y dos
@@ -268,11 +264,10 @@ el **lugar equivalente del 0.375**: los equipos con puntuación mayor, más uno,
 
 **Uso de IA.** Usamos Claude Code (Anthropic) como asistente de programación y de análisis:
 escribir código y pruebas (TDD), resumir el foro y los notebooks
-públicos para investigación (`research/`), y redactar informes. Las decisiones (qué probar, qué enviar, qué recursos
+públicos para investigación, y redactar informes. Las decisiones (qué probar, qué enviar, qué recursos
 externos usar) las tomó el equipo.
 
-**Ideas y recursos de terceros.** Leímos los notebooks y el foro públicos (`research/analisis_notebooks.md`,
-`research/forum_digest.md`); de ahí salieron ideas como la propagación por análogos y la importancia de la
+**Ideas y recursos de terceros.** Leímos los notebooks y el foro públicos de la competencia; de ahí salieron ideas como la propagación por análogos y la importancia de la
 popularidad. El código del pipeline es propio. Lo que **no** es nuestro y usamos tal cual:
 
 - **ICEBERG** (código de [ms-pred](https://github.com/coleygroup/ms-pred) y pesos entrenados con MassSpecGym),
@@ -331,11 +326,10 @@ PyTorch para correr sin internet). Qué debe decir el log para que el envío sea
 ### Camino completo: desde los datos crudos
 
 Se necesita Python 3.12, [uv](https://docs.astral.sh/uv/) y una máquina grande (32 CPU, ~100 GB de RAM, ~30 GB de
-disco) con GPU para los encoders. Cada paso tiene su job en `jobs/` con los comandos exactos.
+disco) con GPU para los encoders. Los argumentos de cada script se ven con `--help`.
 
 ```bash
 bash scripts/download_external.sh          # PubChem + COCONUT → data/external/ (~7 GB)
-uv run pytest -q                           # ~785 pruebas
 uv run python scripts/build_library.py --out data/artifacts/library              # librería espectral
 uv run python scripts/build_candidates.py ...                                     # pool de 92 M candidatos
 uv run python scripts/make_holdouts_v3.py ...                                     # holdouts del arnés (5 semillas)
@@ -347,6 +341,4 @@ uv run python scripts/run_validation.py ...                                     
 bash scripts/stage_kaggle_assets.sh <versión>                                     # arma el dataset de assets para Kaggle
 ```
 
-Jobs de referencia: `jobs/casmi_phase1.slurm`, `jobs/casmi_fase2_enc_ltr.slurm`, `jobs/casmi_selG_chain.slurm`,
-`jobs/casmi_head_ens4.slurm` e `jobs/casmi_infer_head_local.slurm` (inferencia local con ICEBERG en CPU). La libreta
-`libretas/04-envio-final.ipynb` resume este camino.
+La libreta `libretas/04-envio-final.ipynb` revisa la salida de este camino.

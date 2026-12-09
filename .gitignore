@@ -50,3 +50,13 @@ docs/CONTEXTO_YUCA.md
 docs/slides/
 docs/slides-cortas/
 docs/glosario-corto.pdf
+
+# material de trabajo que no forma parte de la entrega: se queda en la máquina
+deploy/
+docs/
+jobs/
+reports/
+research/
+tests/
+kaggle/*
+!kaggle/inference_gpu_ens4_head/
